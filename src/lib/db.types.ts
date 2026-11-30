@@ -1,0 +1,2181 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "17.1"
+  }
+  public: {
+    Tables: {
+      audit_log: {
+        Row: {
+          action: string
+          actor: string | null
+          created_at: string
+          entity: string | null
+          entity_id: string | null
+          id: number
+          meta: Json | null
+        }
+        Insert: {
+          action: string
+          actor?: string | null
+          created_at?: string
+          entity?: string | null
+          entity_id?: string | null
+          id?: number
+          meta?: Json | null
+        }
+        Update: {
+          action?: string
+          actor?: string | null
+          created_at?: string
+          entity?: string | null
+          entity_id?: string | null
+          id?: number
+          meta?: Json | null
+        }
+        Relationships: []
+      }
+      blur_requests: {
+        Row: {
+          created_at: string
+          id: string
+          lineup_id: string | null
+          match_id: string
+          profile_id: string | null
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          lineup_id?: string | null
+          match_id: string
+          profile_id?: string | null
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          lineup_id?: string | null
+          match_id?: string
+          profile_id?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "blur_requests_lineup_id_fkey"
+            columns: ["lineup_id"]
+            isOneToOne: false
+            referencedRelation: "match_lineups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "blur_requests_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "blur_requests_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "blur_requests_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      calibrations: {
+        Row: {
+          confidence: number | null
+          created_at: string
+          frame_idx: number
+          homography: number[]
+          id: string
+          keypoints: Json | null
+          method: Database["public"]["Enums"]["src_quality_t"]
+          recording_id: string
+        }
+        Insert: {
+          confidence?: number | null
+          created_at?: string
+          frame_idx: number
+          homography: number[]
+          id?: string
+          keypoints?: Json | null
+          method?: Database["public"]["Enums"]["src_quality_t"]
+          recording_id: string
+        }
+        Update: {
+          confidence?: number | null
+          created_at?: string
+          frame_idx?: number
+          homography?: number[]
+          id?: string
+          keypoints?: Json | null
+          method?: Database["public"]["Enums"]["src_quality_t"]
+          recording_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "calibrations_recording_id_fkey"
+            columns: ["recording_id"]
+            isOneToOne: false
+            referencedRelation: "recordings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clips: {
+        Row: {
+          aspect: string
+          created_at: string
+          duration_ms: number | null
+          end_ms: number | null
+          id: string
+          kind: string
+          lineup_id: string | null
+          match_id: string
+          start_ms: number | null
+          status: string
+          template: string | null
+          thumb_uri: string | null
+          uri: string | null
+          views: number
+        }
+        Insert: {
+          aspect?: string
+          created_at?: string
+          duration_ms?: number | null
+          end_ms?: number | null
+          id?: string
+          kind: string
+          lineup_id?: string | null
+          match_id: string
+          start_ms?: number | null
+          status?: string
+          template?: string | null
+          thumb_uri?: string | null
+          uri?: string | null
+          views?: number
+        }
+        Update: {
+          aspect?: string
+          created_at?: string
+          duration_ms?: number | null
+          end_ms?: number | null
+          id?: string
+          kind?: string
+          lineup_id?: string | null
+          match_id?: string
+          start_ms?: number | null
+          status?: string
+          template?: string | null
+          thumb_uri?: string | null
+          uri?: string | null
+          views?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clips_lineup_id_fkey"
+            columns: ["lineup_id"]
+            isOneToOne: false
+            referencedRelation: "match_lineups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clips_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      competitions: {
+        Row: {
+          branding: Json
+          created_at: string
+          format: string | null
+          id: string
+          name: string
+          org_id: string | null
+          season: string | null
+          slug: string | null
+          sport: Database["public"]["Enums"]["sport_t"]
+          visibility: Database["public"]["Enums"]["visibility_t"]
+        }
+        Insert: {
+          branding?: Json
+          created_at?: string
+          format?: string | null
+          id?: string
+          name: string
+          org_id?: string | null
+          season?: string | null
+          slug?: string | null
+          sport?: Database["public"]["Enums"]["sport_t"]
+          visibility?: Database["public"]["Enums"]["visibility_t"]
+        }
+        Update: {
+          branding?: Json
+          created_at?: string
+          format?: string | null
+          id?: string
+          name?: string
+          org_id?: string | null
+          season?: string | null
+          slug?: string | null
+          sport?: Database["public"]["Enums"]["sport_t"]
+          visibility?: Database["public"]["Enums"]["visibility_t"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "competitions_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      consents: {
+        Row: {
+          evidence_uri: string | null
+          granted: boolean
+          granted_at: string
+          guardian_contact: string | null
+          guardian_name: string | null
+          id: string
+          kind: Database["public"]["Enums"]["consent_kind_t"]
+          profile_id: string
+          revoked_at: string | null
+        }
+        Insert: {
+          evidence_uri?: string | null
+          granted: boolean
+          granted_at?: string
+          guardian_contact?: string | null
+          guardian_name?: string | null
+          id?: string
+          kind: Database["public"]["Enums"]["consent_kind_t"]
+          profile_id: string
+          revoked_at?: string | null
+        }
+        Update: {
+          evidence_uri?: string | null
+          granted?: boolean
+          granted_at?: string
+          guardian_contact?: string | null
+          guardian_name?: string | null
+          id?: string
+          kind?: Database["public"]["Enums"]["consent_kind_t"]
+          profile_id?: string
+          revoked_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "consents_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "consents_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      credits_ledger: {
+        Row: {
+          created_at: string
+          delta: number
+          id: number
+          owner_id: string | null
+          owner_org_id: string | null
+          reason: string
+          ref_match: string | null
+        }
+        Insert: {
+          created_at?: string
+          delta: number
+          id?: number
+          owner_id?: string | null
+          owner_org_id?: string | null
+          reason: string
+          ref_match?: string | null
+        }
+        Update: {
+          created_at?: string
+          delta?: number
+          id?: number
+          owner_id?: string | null
+          owner_org_id?: string | null
+          reason?: string
+          ref_match?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "credits_ledger_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "credits_ledger_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "credits_ledger_owner_org_id_fkey"
+            columns: ["owner_org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "credits_ledger_ref_match_fkey"
+            columns: ["ref_match"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      events: {
+        Row: {
+          confidence: number | null
+          end_x_m: number | null
+          end_y_m: number | null
+          half: number
+          id: number
+          lineup_id: string | null
+          match_id: string
+          meta: Json
+          outcome: string | null
+          side: string | null
+          source: Database["public"]["Enums"]["src_quality_t"]
+          t_ms: number
+          track_id: number | null
+          type: Database["public"]["Enums"]["event_t"]
+          validated_by: string | null
+          x_m: number | null
+          xg: number | null
+          y_m: number | null
+        }
+        Insert: {
+          confidence?: number | null
+          end_x_m?: number | null
+          end_y_m?: number | null
+          half?: number
+          id?: number
+          lineup_id?: string | null
+          match_id: string
+          meta?: Json
+          outcome?: string | null
+          side?: string | null
+          source?: Database["public"]["Enums"]["src_quality_t"]
+          t_ms: number
+          track_id?: number | null
+          type: Database["public"]["Enums"]["event_t"]
+          validated_by?: string | null
+          x_m?: number | null
+          xg?: number | null
+          y_m?: number | null
+        }
+        Update: {
+          confidence?: number | null
+          end_x_m?: number | null
+          end_y_m?: number | null
+          half?: number
+          id?: number
+          lineup_id?: string | null
+          match_id?: string
+          meta?: Json
+          outcome?: string | null
+          side?: string | null
+          source?: Database["public"]["Enums"]["src_quality_t"]
+          t_ms?: number
+          track_id?: number | null
+          type?: Database["public"]["Enums"]["event_t"]
+          validated_by?: string | null
+          x_m?: number | null
+          xg?: number | null
+          y_m?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "events_lineup_id_fkey"
+            columns: ["lineup_id"]
+            isOneToOne: false
+            referencedRelation: "match_lineups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "events_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "events_validated_by_fkey"
+            columns: ["validated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "events_validated_by_fkey"
+            columns: ["validated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      jobs: {
+        Row: {
+          attempts: number
+          cost_cents: number
+          error: string | null
+          finished_at: string | null
+          gpu_seconds: number
+          id: number
+          locked_until: string | null
+          match_id: string | null
+          max_attempts: number
+          payload: Json
+          priority: number
+          provider: string | null
+          queued_at: string
+          recording_id: string | null
+          started_at: string | null
+          status: Database["public"]["Enums"]["job_status_t"]
+          type: Database["public"]["Enums"]["job_type_t"]
+        }
+        Insert: {
+          attempts?: number
+          cost_cents?: number
+          error?: string | null
+          finished_at?: string | null
+          gpu_seconds?: number
+          id?: number
+          locked_until?: string | null
+          match_id?: string | null
+          max_attempts?: number
+          payload?: Json
+          priority?: number
+          provider?: string | null
+          queued_at?: string
+          recording_id?: string | null
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["job_status_t"]
+          type: Database["public"]["Enums"]["job_type_t"]
+        }
+        Update: {
+          attempts?: number
+          cost_cents?: number
+          error?: string | null
+          finished_at?: string | null
+          gpu_seconds?: number
+          id?: number
+          locked_until?: string | null
+          match_id?: string | null
+          max_attempts?: number
+          payload?: Json
+          priority?: number
+          provider?: string | null
+          queued_at?: string
+          recording_id?: string | null
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["job_status_t"]
+          type?: Database["public"]["Enums"]["job_type_t"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "jobs_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "jobs_recording_id_fkey"
+            columns: ["recording_id"]
+            isOneToOne: false
+            referencedRelation: "recordings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      live_sessions: {
+        Row: {
+          cf_live_input_id: string | null
+          ended_at: string | null
+          hls_url: string | null
+          id: string
+          match_id: string
+          minutes_delivered: number
+          peak_viewers: number
+          started_at: string | null
+          status: string
+          whep_url: string | null
+        }
+        Insert: {
+          cf_live_input_id?: string | null
+          ended_at?: string | null
+          hls_url?: string | null
+          id?: string
+          match_id: string
+          minutes_delivered?: number
+          peak_viewers?: number
+          started_at?: string | null
+          status?: string
+          whep_url?: string | null
+        }
+        Update: {
+          cf_live_input_id?: string | null
+          ended_at?: string | null
+          hls_url?: string | null
+          id?: string
+          match_id?: string
+          minutes_delivered?: number
+          peak_viewers?: number
+          started_at?: string | null
+          status?: string
+          whep_url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "live_sessions_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      match_lineups: {
+        Row: {
+          guest_name: string | null
+          id: string
+          match_id: string
+          match_team_id: string
+          minute_in: number
+          minute_out: number | null
+          profile_id: string | null
+          role: string
+          shirt_number: number | null
+        }
+        Insert: {
+          guest_name?: string | null
+          id?: string
+          match_id: string
+          match_team_id: string
+          minute_in?: number
+          minute_out?: number | null
+          profile_id?: string | null
+          role?: string
+          shirt_number?: number | null
+        }
+        Update: {
+          guest_name?: string | null
+          id?: string
+          match_id?: string
+          match_team_id?: string
+          minute_in?: number
+          minute_out?: number | null
+          profile_id?: string | null
+          role?: string
+          shirt_number?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_lineups_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_lineups_match_team_id_fkey"
+            columns: ["match_team_id"]
+            isOneToOne: false
+            referencedRelation: "match_teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_lineups_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_lineups_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      match_stats: {
+        Row: {
+          computed_at: string
+          confidence: number | null
+          formation_a: string | null
+          formation_b: string | null
+          intensity_uri: string | null
+          match_id: string
+          pass_acc_a: number | null
+          pass_acc_b: number | null
+          pass_network_uri: string | null
+          passes_a: number | null
+          passes_b: number | null
+          possession_a: number | null
+          possession_b: number | null
+          shotmap_uri: string | null
+          shots_a: number | null
+          shots_b: number | null
+          xg_a: number | null
+          xg_b: number | null
+        }
+        Insert: {
+          computed_at?: string
+          confidence?: number | null
+          formation_a?: string | null
+          formation_b?: string | null
+          intensity_uri?: string | null
+          match_id: string
+          pass_acc_a?: number | null
+          pass_acc_b?: number | null
+          pass_network_uri?: string | null
+          passes_a?: number | null
+          passes_b?: number | null
+          possession_a?: number | null
+          possession_b?: number | null
+          shotmap_uri?: string | null
+          shots_a?: number | null
+          shots_b?: number | null
+          xg_a?: number | null
+          xg_b?: number | null
+        }
+        Update: {
+          computed_at?: string
+          confidence?: number | null
+          formation_a?: string | null
+          formation_b?: string | null
+          intensity_uri?: string | null
+          match_id?: string
+          pass_acc_a?: number | null
+          pass_acc_b?: number | null
+          pass_network_uri?: string | null
+          passes_a?: number | null
+          passes_b?: number | null
+          possession_a?: number | null
+          possession_b?: number | null
+          shotmap_uri?: string | null
+          shots_a?: number | null
+          shots_b?: number | null
+          xg_a?: number | null
+          xg_b?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_stats_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      match_teams: {
+        Row: {
+          color: string | null
+          id: string
+          label: string
+          match_id: string
+          score: number
+          side: string
+          team_id: string | null
+        }
+        Insert: {
+          color?: string | null
+          id?: string
+          label: string
+          match_id: string
+          score?: number
+          side: string
+          team_id?: string | null
+        }
+        Update: {
+          color?: string | null
+          id?: string
+          label?: string
+          match_id?: string
+          score?: number
+          side?: string
+          team_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_teams_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_teams_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      matches: {
+        Row: {
+          competition_id: string | null
+          confidence: number | null
+          created_at: string
+          format: Database["public"]["Enums"]["match_format_t"]
+          half_minutes: number
+          halves: number
+          id: string
+          join_code: string | null
+          kickoff_at: string | null
+          owner_id: string | null
+          owner_org_id: string | null
+          pipeline_profile: string
+          pitch_profile_id: string | null
+          score_a: number
+          score_b: number
+          score_source: Database["public"]["Enums"]["src_quality_t"]
+          sport: Database["public"]["Enums"]["sport_t"]
+          status: string
+          venue_id: string | null
+          visibility: Database["public"]["Enums"]["visibility_t"]
+        }
+        Insert: {
+          competition_id?: string | null
+          confidence?: number | null
+          created_at?: string
+          format?: Database["public"]["Enums"]["match_format_t"]
+          half_minutes?: number
+          halves?: number
+          id?: string
+          join_code?: string | null
+          kickoff_at?: string | null
+          owner_id?: string | null
+          owner_org_id?: string | null
+          pipeline_profile?: string
+          pitch_profile_id?: string | null
+          score_a?: number
+          score_b?: number
+          score_source?: Database["public"]["Enums"]["src_quality_t"]
+          sport?: Database["public"]["Enums"]["sport_t"]
+          status?: string
+          venue_id?: string | null
+          visibility?: Database["public"]["Enums"]["visibility_t"]
+        }
+        Update: {
+          competition_id?: string | null
+          confidence?: number | null
+          created_at?: string
+          format?: Database["public"]["Enums"]["match_format_t"]
+          half_minutes?: number
+          halves?: number
+          id?: string
+          join_code?: string | null
+          kickoff_at?: string | null
+          owner_id?: string | null
+          owner_org_id?: string | null
+          pipeline_profile?: string
+          pitch_profile_id?: string | null
+          score_a?: number
+          score_b?: number
+          score_source?: Database["public"]["Enums"]["src_quality_t"]
+          sport?: Database["public"]["Enums"]["sport_t"]
+          status?: string
+          venue_id?: string | null
+          visibility?: Database["public"]["Enums"]["visibility_t"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "matches_competition_id_fkey"
+            columns: ["competition_id"]
+            isOneToOne: false
+            referencedRelation: "competitions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_owner_org_id_fkey"
+            columns: ["owner_org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_pitch_profile_id_fkey"
+            columns: ["pitch_profile_id"]
+            isOneToOne: false
+            referencedRelation: "pitch_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_venue_id_fkey"
+            columns: ["venue_id"]
+            isOneToOne: false
+            referencedRelation: "venues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      org_members: {
+        Row: {
+          created_at: string
+          org_id: string
+          profile_id: string
+          role: string
+        }
+        Insert: {
+          created_at?: string
+          org_id: string
+          profile_id: string
+          role?: string
+        }
+        Update: {
+          created_at?: string
+          org_id?: string
+          profile_id?: string
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "org_members_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "org_members_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "org_members_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organizations: {
+        Row: {
+          city: string | null
+          country: string | null
+          created_at: string
+          id: string
+          kind: Database["public"]["Enums"]["org_kind_t"]
+          logo_url: string | null
+          name: string
+          owner_id: string | null
+          slug: string
+        }
+        Insert: {
+          city?: string | null
+          country?: string | null
+          created_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["org_kind_t"]
+          logo_url?: string | null
+          name: string
+          owner_id?: string | null
+          slug: string
+        }
+        Update: {
+          city?: string | null
+          country?: string | null
+          created_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["org_kind_t"]
+          logo_url?: string | null
+          name?: string
+          owner_id?: string | null
+          slug?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organizations_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "organizations_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pitch_profiles: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          goal_h_m: number
+          goal_w_m: number
+          id: string
+          is_estimated: boolean
+          label: string | null
+          length_m: number
+          marking: Database["public"]["Enums"]["pitch_marking_t"]
+          surface: string
+          width_m: number
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          goal_h_m?: number
+          goal_w_m?: number
+          id?: string
+          is_estimated?: boolean
+          label?: string | null
+          length_m?: number
+          marking?: Database["public"]["Enums"]["pitch_marking_t"]
+          surface?: string
+          width_m?: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          goal_h_m?: number
+          goal_w_m?: number
+          id?: string
+          is_estimated?: boolean
+          label?: string | null
+          length_m?: number
+          marking?: Database["public"]["Enums"]["pitch_marking_t"]
+          surface?: string
+          width_m?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pitch_profiles_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pitch_profiles_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      player_identities: {
+        Row: {
+          confidence: number | null
+          id: string
+          lineup_id: string | null
+          match_id: string
+          method: Database["public"]["Enums"]["src_quality_t"]
+          shirt_number: number | null
+          side: string | null
+          track_id: number
+        }
+        Insert: {
+          confidence?: number | null
+          id?: string
+          lineup_id?: string | null
+          match_id: string
+          method?: Database["public"]["Enums"]["src_quality_t"]
+          shirt_number?: number | null
+          side?: string | null
+          track_id: number
+        }
+        Update: {
+          confidence?: number | null
+          id?: string
+          lineup_id?: string | null
+          match_id?: string
+          method?: Database["public"]["Enums"]["src_quality_t"]
+          shirt_number?: number | null
+          side?: string | null
+          track_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_identities_lineup_id_fkey"
+            columns: ["lineup_id"]
+            isOneToOne: false
+            referencedRelation: "match_lineups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "player_identities_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      player_match_stats: {
+        Row: {
+          assists: number | null
+          avg_x_m: number | null
+          avg_y_m: number | null
+          confidence: number | null
+          distance_m: number | null
+          duels: number | null
+          duels_won: number | null
+          fouls: number | null
+          goals: number | null
+          heatmap_uri: string | null
+          interceptions: number | null
+          key_passes: number | null
+          lineup_id: string
+          match_id: string
+          minutes: number | null
+          passes: number | null
+          passes_ok: number | null
+          possession_s: number | null
+          rating: number | null
+          shots: number | null
+          shots_on: number | null
+          sprints: number | null
+          tackles: number | null
+          top_speed_kmh: number | null
+          touches: number | null
+        }
+        Insert: {
+          assists?: number | null
+          avg_x_m?: number | null
+          avg_y_m?: number | null
+          confidence?: number | null
+          distance_m?: number | null
+          duels?: number | null
+          duels_won?: number | null
+          fouls?: number | null
+          goals?: number | null
+          heatmap_uri?: string | null
+          interceptions?: number | null
+          key_passes?: number | null
+          lineup_id: string
+          match_id: string
+          minutes?: number | null
+          passes?: number | null
+          passes_ok?: number | null
+          possession_s?: number | null
+          rating?: number | null
+          shots?: number | null
+          shots_on?: number | null
+          sprints?: number | null
+          tackles?: number | null
+          top_speed_kmh?: number | null
+          touches?: number | null
+        }
+        Update: {
+          assists?: number | null
+          avg_x_m?: number | null
+          avg_y_m?: number | null
+          confidence?: number | null
+          distance_m?: number | null
+          duels?: number | null
+          duels_won?: number | null
+          fouls?: number | null
+          goals?: number | null
+          heatmap_uri?: string | null
+          interceptions?: number | null
+          key_passes?: number | null
+          lineup_id?: string
+          match_id?: string
+          minutes?: number | null
+          passes?: number | null
+          passes_ok?: number | null
+          possession_s?: number | null
+          rating?: number | null
+          shots?: number | null
+          shots_on?: number | null
+          sprints?: number | null
+          tackles?: number | null
+          top_speed_kmh?: number | null
+          touches?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_match_stats_lineup_id_fkey"
+            columns: ["lineup_id"]
+            isOneToOne: false
+            referencedRelation: "match_lineups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "player_match_stats_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      possession_segments: {
+        Row: {
+          confidence: number | null
+          end_ms: number
+          id: number
+          lineup_id: string | null
+          match_id: string
+          side: string | null
+          start_ms: number
+        }
+        Insert: {
+          confidence?: number | null
+          end_ms: number
+          id?: number
+          lineup_id?: string | null
+          match_id: string
+          side?: string | null
+          start_ms: number
+        }
+        Update: {
+          confidence?: number | null
+          end_ms?: number
+          id?: number
+          lineup_id?: string | null
+          match_id?: string
+          side?: string | null
+          start_ms?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "possession_segments_lineup_id_fkey"
+            columns: ["lineup_id"]
+            isOneToOne: false
+            referencedRelation: "match_lineups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "possession_segments_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          avatar_url: string | null
+          birth_year: number | null
+          country: string | null
+          created_at: string
+          display_name: string
+          handle: string | null
+          id: string
+          phone: string | null
+          position: string | null
+          preferred_foot: string | null
+        }
+        Insert: {
+          avatar_url?: string | null
+          birth_year?: number | null
+          country?: string | null
+          created_at?: string
+          display_name: string
+          handle?: string | null
+          id: string
+          phone?: string | null
+          position?: string | null
+          preferred_foot?: string | null
+        }
+        Update: {
+          avatar_url?: string | null
+          birth_year?: number | null
+          country?: string | null
+          created_at?: string
+          display_name?: string
+          handle?: string | null
+          id?: string
+          phone?: string | null
+          position?: string | null
+          preferred_foot?: string | null
+        }
+        Relationships: []
+      }
+      provider_keys: {
+        Row: {
+          created_at: string
+          id: string
+          is_default: boolean
+          key_encrypted: string
+          label: string | null
+          owner_id: string | null
+          owner_org_id: string | null
+          provider: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          key_encrypted: string
+          label?: string | null
+          owner_id?: string | null
+          owner_org_id?: string | null
+          provider: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_default?: boolean
+          key_encrypted?: string
+          label?: string | null
+          owner_id?: string | null
+          owner_org_id?: string | null
+          provider?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "provider_keys_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "provider_keys_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "provider_keys_owner_org_id_fkey"
+            columns: ["owner_org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recording_segments: {
+        Row: {
+          bytes: number | null
+          checksum: string | null
+          duration_ms: number | null
+          id: string
+          idx: number
+          recording_id: string
+          started_at: string | null
+          uploaded: boolean
+          uri: string | null
+        }
+        Insert: {
+          bytes?: number | null
+          checksum?: string | null
+          duration_ms?: number | null
+          id?: string
+          idx: number
+          recording_id: string
+          started_at?: string | null
+          uploaded?: boolean
+          uri?: string | null
+        }
+        Update: {
+          bytes?: number | null
+          checksum?: string | null
+          duration_ms?: number | null
+          id?: string
+          idx?: number
+          recording_id?: string
+          started_at?: string | null
+          uploaded?: boolean
+          uri?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recording_segments_recording_id_fkey"
+            columns: ["recording_id"]
+            isOneToOne: false
+            referencedRelation: "recordings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      recordings: {
+        Row: {
+          bytes: number | null
+          created_at: string
+          device_label: string | null
+          duration_ms: number | null
+          fps: number | null
+          height: number | null
+          hls_uri: string | null
+          id: string
+          master_uri: string | null
+          match_id: string
+          offset_ms: number
+          position: Database["public"]["Enums"]["rec_position_t"]
+          proxy_uri: string | null
+          source: Database["public"]["Enums"]["rec_source_t"]
+          started_at: string | null
+          status: string
+          width: number | null
+        }
+        Insert: {
+          bytes?: number | null
+          created_at?: string
+          device_label?: string | null
+          duration_ms?: number | null
+          fps?: number | null
+          height?: number | null
+          hls_uri?: string | null
+          id?: string
+          master_uri?: string | null
+          match_id: string
+          offset_ms?: number
+          position?: Database["public"]["Enums"]["rec_position_t"]
+          proxy_uri?: string | null
+          source?: Database["public"]["Enums"]["rec_source_t"]
+          started_at?: string | null
+          status?: string
+          width?: number | null
+        }
+        Update: {
+          bytes?: number | null
+          created_at?: string
+          device_label?: string | null
+          duration_ms?: number | null
+          fps?: number | null
+          height?: number | null
+          hls_uri?: string | null
+          id?: string
+          master_uri?: string | null
+          match_id?: string
+          offset_ms?: number
+          position?: Database["public"]["Enums"]["rec_position_t"]
+          proxy_uri?: string | null
+          source?: Database["public"]["Enums"]["rec_source_t"]
+          started_at?: string | null
+          status?: string
+          width?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recordings_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      subscriptions: {
+        Row: {
+          id: string
+          owner_id: string | null
+          owner_org_id: string | null
+          plan: string
+          provider: string | null
+          provider_ref: string | null
+          renews_at: string | null
+          seats: number
+          status: string
+        }
+        Insert: {
+          id?: string
+          owner_id?: string | null
+          owner_org_id?: string | null
+          plan?: string
+          provider?: string | null
+          provider_ref?: string | null
+          renews_at?: string | null
+          seats?: number
+          status?: string
+        }
+        Update: {
+          id?: string
+          owner_id?: string | null
+          owner_org_id?: string | null
+          plan?: string
+          provider?: string | null
+          provider_ref?: string | null
+          renews_at?: string | null
+          seats?: number
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subscriptions_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subscriptions_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subscriptions_owner_org_id_fkey"
+            columns: ["owner_org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      team_members: {
+        Row: {
+          position: string | null
+          profile_id: string
+          shirt_number: number | null
+          status: string
+          team_id: string
+        }
+        Insert: {
+          position?: string | null
+          profile_id: string
+          shirt_number?: number | null
+          status?: string
+          team_id: string
+        }
+        Update: {
+          position?: string | null
+          profile_id?: string
+          shirt_number?: number | null
+          status?: string
+          team_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "team_members_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_members_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "team_members_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      teams: {
+        Row: {
+          colors: Json
+          created_at: string
+          created_by: string | null
+          id: string
+          kind: Database["public"]["Enums"]["team_kind_t"]
+          logo_url: string | null
+          name: string
+          org_id: string | null
+        }
+        Insert: {
+          colors?: Json
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: Database["public"]["Enums"]["team_kind_t"]
+          logo_url?: string | null
+          name: string
+          org_id?: string | null
+        }
+        Update: {
+          colors?: Json
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          kind?: Database["public"]["Enums"]["team_kind_t"]
+          logo_url?: string | null
+          name?: string
+          org_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "teams_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "teams_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "teams_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tracking_artifacts: {
+        Row: {
+          bytes: number | null
+          created_at: string
+          id: string
+          kind: string
+          match_id: string
+          recording_id: string | null
+          rows: number | null
+          uri: string
+        }
+        Insert: {
+          bytes?: number | null
+          created_at?: string
+          id?: string
+          kind: string
+          match_id: string
+          recording_id?: string | null
+          rows?: number | null
+          uri: string
+        }
+        Update: {
+          bytes?: number | null
+          created_at?: string
+          id?: string
+          kind?: string
+          match_id?: string
+          recording_id?: string | null
+          rows?: number | null
+          uri?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tracking_artifacts_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tracking_artifacts_recording_id_fkey"
+            columns: ["recording_id"]
+            isOneToOne: false
+            referencedRelation: "recordings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      venues: {
+        Row: {
+          city: string | null
+          created_at: string
+          created_by: string | null
+          default_pitch_profile: string | null
+          id: string
+          lat: number | null
+          lon: number | null
+          name: string
+        }
+        Insert: {
+          city?: string | null
+          created_at?: string
+          created_by?: string | null
+          default_pitch_profile?: string | null
+          id?: string
+          lat?: number | null
+          lon?: number | null
+          name: string
+        }
+        Update: {
+          city?: string | null
+          created_at?: string
+          created_by?: string | null
+          default_pitch_profile?: string | null
+          id?: string
+          lat?: number | null
+          lon?: number | null
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "venues_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "venues_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "venues_default_pitch_profile_fkey"
+            columns: ["default_pitch_profile"]
+            isOneToOne: false
+            referencedRelation: "pitch_profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+    }
+    Views: {
+      my_provider_keys: {
+        Row: {
+          created_at: string | null
+          id: string | null
+          is_default: boolean | null
+          label: string | null
+          provider: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string | null
+          is_default?: boolean | null
+          label?: string | null
+          provider?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string | null
+          is_default?: boolean | null
+          label?: string | null
+          provider?: string | null
+        }
+        Relationships: []
+      }
+      profiles_public: {
+        Row: {
+          avatar_url: string | null
+          display_name: string | null
+          handle: string | null
+          id: string | null
+          position: string | null
+          preferred_foot: string | null
+        }
+        Insert: {
+          avatar_url?: string | null
+          display_name?: string | null
+          handle?: string | null
+          id?: string | null
+          position?: string | null
+          preferred_foot?: string | null
+        }
+        Update: {
+          avatar_url?: string | null
+          display_name?: string | null
+          handle?: string | null
+          id?: string | null
+          position?: string | null
+          preferred_foot?: string | null
+        }
+        Relationships: []
+      }
+    }
+    Functions: {
+      add_manual_event: {
+        Args: {
+          p_half?: number
+          p_lineup?: string
+          p_match: string
+          p_side?: string
+          p_t_ms: number
+          p_type: Database["public"]["Enums"]["event_t"]
+        }
+        Returns: number
+      }
+      can_read_match: { Args: { p_match: string }; Returns: boolean }
+      can_write_match: { Args: { p_match: string }; Returns: boolean }
+      claim_next_job: {
+        Args: { p_lease_seconds?: number; p_provider?: string }
+        Returns: {
+          attempts: number
+          cost_cents: number
+          error: string | null
+          finished_at: string | null
+          gpu_seconds: number
+          id: number
+          locked_until: string | null
+          match_id: string | null
+          max_attempts: number
+          payload: Json
+          priority: number
+          provider: string | null
+          queued_at: string
+          recording_id: string | null
+          started_at: string | null
+          status: Database["public"]["Enums"]["job_status_t"]
+          type: Database["public"]["Enums"]["job_type_t"]
+        }
+        SetofOptions: {
+          from: "*"
+          to: "jobs"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      complete_job: {
+        Args: {
+          p_cost_cents?: number
+          p_gpu_seconds?: number
+          p_job_id: number
+        }
+        Returns: undefined
+      }
+      credits_balance: {
+        Args: { p_org?: string; p_owner?: string }
+        Returns: number
+      }
+      debit_credits: {
+        Args: {
+          p_match: string
+          p_minutes: number
+          p_org: string
+          p_owner: string
+        }
+        Returns: boolean
+      }
+      enqueue_job: {
+        Args: {
+          p_match_id: string
+          p_payload?: Json
+          p_priority?: number
+          p_recording_id?: string
+          p_type: Database["public"]["Enums"]["job_type_t"]
+        }
+        Returns: number
+      }
+      fail_job: {
+        Args: {
+          p_cost_cents?: number
+          p_error: string
+          p_gpu_seconds?: number
+          p_job_id: number
+        }
+        Returns: undefined
+      }
+      is_minor: { Args: { p_birth_year: number }; Returns: boolean }
+      is_my_lineup: { Args: { p_lineup: string }; Returns: boolean }
+      is_org_admin: { Args: { p_org: string }; Returns: boolean }
+      is_org_member: { Args: { p_org: string }; Returns: boolean }
+      match_by_code: {
+        Args: { p_code: string }
+        Returns: {
+          competition_id: string | null
+          confidence: number | null
+          created_at: string
+          format: Database["public"]["Enums"]["match_format_t"]
+          half_minutes: number
+          halves: number
+          id: string
+          join_code: string | null
+          kickoff_at: string | null
+          owner_id: string | null
+          owner_org_id: string | null
+          pipeline_profile: string
+          pitch_profile_id: string | null
+          score_a: number
+          score_b: number
+          score_source: Database["public"]["Enums"]["src_quality_t"]
+          sport: Database["public"]["Enums"]["sport_t"]
+          status: string
+          venue_id: string | null
+          visibility: Database["public"]["Enums"]["visibility_t"]
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "matches"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      safe_uuid: { Args: { p_text: string }; Returns: string }
+      undo_last_manual_event: { Args: { p_match: string }; Returns: boolean }
+    }
+    Enums: {
+      consent_kind_t:
+        | "image_rights"
+        | "minor_guardian"
+        | "appearance_embedding"
+        | "marketing"
+      event_t:
+        | "goal"
+        | "shot"
+        | "shot_on_target"
+        | "save"
+        | "pass"
+        | "pass_failed"
+        | "cross"
+        | "header"
+        | "drive"
+        | "tackle"
+        | "interception"
+        | "block"
+        | "foul"
+        | "card_yellow"
+        | "card_red"
+        | "throw_in"
+        | "corner"
+        | "offside_hint"
+        | "free_kick"
+        | "penalty"
+        | "out"
+        | "kickoff"
+        | "half_start"
+        | "half_end"
+        | "sub"
+      job_status_t: "queued" | "running" | "done" | "failed" | "cancelled"
+      job_type_t:
+        | "ingest"
+        | "calibrate"
+        | "detect"
+        | "track"
+        | "identify"
+        | "events"
+        | "stats"
+        | "render"
+        | "live"
+        | "export"
+        | "purge"
+      match_format_t:
+        | "11v11"
+        | "9v9"
+        | "8v8"
+        | "7v7"
+        | "6v6"
+        | "5v5"
+        | "4v4"
+        | "3v3"
+        | "2v2"
+        | "1v1"
+        | "other"
+      org_kind_t:
+        | "club"
+        | "organization"
+        | "school"
+        | "academy"
+        | "federation"
+        | "other"
+      pitch_marking_t: "full" | "half" | "small" | "none"
+      rec_position_t:
+        | "sideline_center"
+        | "sideline_offset"
+        | "behind_goal"
+        | "corner"
+        | "elevated"
+        | "handheld"
+        | "unknown"
+      rec_source_t:
+        | "phone_app"
+        | "phone_upload"
+        | "action_cam"
+        | "panoramic"
+        | "veo"
+        | "drone"
+        | "rtmp"
+        | "screen_capture"
+      sport_t:
+        | "football"
+        | "futsal"
+        | "basket"
+        | "handball"
+        | "rugby"
+        | "efootball"
+        | "other"
+      src_quality_t: "auto" | "assisted" | "validated" | "manual"
+      team_kind_t: "fixed" | "adhoc"
+      visibility_t: "private" | "team" | "org" | "link" | "public"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  public: {
+    Enums: {
+      consent_kind_t: [
+        "image_rights",
+        "minor_guardian",
+        "appearance_embedding",
+        "marketing",
+      ],
+      event_t: [
+        "goal",
+        "shot",
+        "shot_on_target",
+        "save",
+        "pass",
+        "pass_failed",
+        "cross",
+        "header",
+        "drive",
+        "tackle",
+        "interception",
+        "block",
+        "foul",
+        "card_yellow",
+        "card_red",
+        "throw_in",
+        "corner",
+        "offside_hint",
+        "free_kick",
+        "penalty",
+        "out",
+        "kickoff",
+        "half_start",
+        "half_end",
+        "sub",
+      ],
+      job_status_t: ["queued", "running", "done", "failed", "cancelled"],
+      job_type_t: [
+        "ingest",
+        "calibrate",
+        "detect",
+        "track",
+        "identify",
+        "events",
+        "stats",
+        "render",
+        "live",
+        "export",
+        "purge",
+      ],
+      match_format_t: [
+        "11v11",
+        "9v9",
+        "8v8",
+        "7v7",
+        "6v6",
+        "5v5",
+        "4v4",
+        "3v3",
+        "2v2",
+        "1v1",
+        "other",
+      ],
+      org_kind_t: [
+        "club",
+        "organization",
+        "school",
+        "academy",
+        "federation",
+        "other",
+      ],
+      pitch_marking_t: ["full", "half", "small", "none"],
+      rec_position_t: [
+        "sideline_center",
+        "sideline_offset",
+        "behind_goal",
+        "corner",
+        "elevated",
+        "handheld",
+        "unknown",
+      ],
+      rec_source_t: [
+        "phone_app",
+        "phone_upload",
+        "action_cam",
+        "panoramic",
+        "veo",
+        "drone",
+        "rtmp",
+        "screen_capture",
+      ],
+      sport_t: [
+        "football",
+        "futsal",
+        "basket",
+        "handball",
+        "rugby",
+        "efootball",
+        "other",
+      ],
+      src_quality_t: ["auto", "assisted", "validated", "manual"],
+      team_kind_t: ["fixed", "adhoc"],
+      visibility_t: ["private", "team", "org", "link", "public"],
+    },
+  },
+} as const
