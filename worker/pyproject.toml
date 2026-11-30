@@ -1,0 +1,34 @@
+[project]
+name = "eav-worker"
+version = "0.1.0"
+description = "SUNU MATCH — worker d'analyse vidéo de matchs de football"
+requires-python = ">=3.12"
+dependencies = [
+  "numpy>=1.26",
+  "polars>=1.0",
+  "pyarrow>=17.0",
+  "opencv-python-headless>=4.10",
+  "httpx>=0.27",
+  "boto3>=1.35",
+  "pydantic>=2.8",
+]
+
+[project.optional-dependencies]
+# Inférence : séparée des dépendances de base pour que les étapes géométriques
+# et l'ingestion restent testables sans GPU ni poids de modèle.
+infer = ["rfdetr>=1.0", "supervision>=0.24", "torch>=2.4", "transformers>=4.44"]
+dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.11"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

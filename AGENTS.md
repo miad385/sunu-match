@@ -46,7 +46,9 @@ Marché principal : Sénégal / Afrique de l'Ouest. Langue de l'interface : fran
 ## Méthode de travail avec moi
 1. Tu commences TOUJOURS par un PLAN court (20 lignes maximum), sans code. J'approuve.
 2. Tu écris ensuite le code complet, fichier par fichier.
-3. Tu ne lances pas les migrations ni les déploiements : tu me donnes les commandes exactes.
+3. Migrations et déploiements : par défaut tu me donnes les commandes exactes et je les lance.
+   Exception : un agent connecté directement à Supabase, Netlify ou GitHub (session Claude avec
+   connecteurs) peut les appliquer lui-même quand je le demande explicitement.
 4. Tu ne lis pas les fichiers vidéo, les Parquet ni les journaux complets. Tu écris des
    scripts qui les lisent.
 5. Si une spécification de docs/ te semble fausse, tu le dis AVANT d'écrire le code.

@@ -1,0 +1,97 @@
+"""Client de la file de travaux Postgres, via l'API REST de Supabase.
+
+Le worker ne se connecte pas directement à la base : il appelle les fonctions
+`claim_next_job`, `complete_job` et `fail_job` avec la clé service_role. Toute
+la logique de concurrence vit en SQL (FOR UPDATE SKIP LOCKED).
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from .config import SETTINGS
+
+
+@dataclass
+class Job:
+    id: int
+    type: str
+    match_id: str | None
+    recording_id: str | None
+    payload: dict[str, Any]
+    attempts: int
+
+
+class JobClient:
+    def __init__(self, settings=SETTINGS) -> None:
+        self.s = settings
+        if not settings.supabase_url or not settings.supabase_service_key:
+            raise RuntimeError("SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY sont requis")
+        import httpx
+
+        self._http = httpx.Client(
+            base_url=f"{settings.supabase_url}/rest/v1",
+            headers={
+                "apikey": settings.supabase_service_key,
+                "authorization": f"Bearer {settings.supabase_service_key}",
+                "content-type": "application/json",
+            },
+            timeout=30.0,
+        )
+
+    def _rpc(self, name: str, params: dict[str, Any]) -> Any:
+        r = self._http.post(f"/rpc/{name}", json=params)
+        r.raise_for_status()
+        return r.json() if r.content else None
+
+    def claim(self, provider: str = "modal", lease_seconds: int = 1800) -> Job | None:
+        row = self._rpc("claim_next_job", {"p_provider": provider, "p_lease_seconds": lease_seconds})
+        if not row:
+            return None
+        row = row[0] if isinstance(row, list) else row
+        return Job(
+            id=int(row["id"]),
+            type=str(row["type"]),
+            match_id=row.get("match_id"),
+            recording_id=row.get("recording_id"),
+            payload=row.get("payload") or {},
+            attempts=int(row.get("attempts", 0)),
+        )
+
+    def complete(self, job_id: int, cost_cents: float = 0.0, gpu_seconds: float = 0.0) -> None:
+        self._rpc("complete_job", {"p_job_id": job_id, "p_cost_cents": cost_cents,
+                                   "p_gpu_seconds": gpu_seconds})
+
+    def fail(self, job_id: int, error: str, cost_cents: float = 0.0, gpu_seconds: float = 0.0) -> None:
+        self._rpc("fail_job", {"p_job_id": job_id, "p_error": error[:2000],
+                               "p_cost_cents": cost_cents, "p_gpu_seconds": gpu_seconds})
+
+    def insert(self, table: str, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        # Par lots : une insertion de 50 000 événements en une requête échoue.
+        for i in range(0, len(rows), 500):
+            r = self._http.post(f"/{table}", json=rows[i : i + 500])
+            r.raise_for_status()
+
+    def update(self, table: str, match: dict[str, Any], values: dict[str, Any]) -> None:
+        params = {k: f"eq.{v}" for k, v in match.items()}
+        r = self._http.patch(f"/{table}", params=params, json=values)
+        r.raise_for_status()
+
+
+class CostMeter:
+    """Mesure du temps et du coût réels, pour alimenter les COGS."""
+
+    def __init__(self, cost_per_second: float = SETTINGS.gpu_cost_per_second) -> None:
+        self.cost_per_second = cost_per_second
+        self._start = time.monotonic()
+
+    @property
+    def seconds(self) -> float:
+        return time.monotonic() - self._start
+
+    @property
+    def cost_cents(self) -> float:
+        return round(self.seconds * self.cost_per_second * 100.0, 4)

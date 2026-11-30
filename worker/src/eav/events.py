@@ -1,0 +1,398 @@
+"""Étape 8 — Événements : géométrie d'abord, modèle ensuite.
+
+Toutes les règles ci-dessous travaillent sur des trajectoires EN MÈTRES et
+produisent des événements horodatés portant une confiance. Aucune ne prétend
+remplacer un arbitre : les seuils sont explicites, documentés et réglables.
+
+Repère : x de 0 (but de l'équipe A) à length_m (but de l'équipe B), y de 0 à width_m.
+L'équipe A attaque donc vers les x croissants.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+NO_CARRIER = -1
+
+
+@dataclass
+class Event:
+    t_ms: int
+    type: str
+    side: str | None = None
+    track_id: int | None = None
+    x_m: float | None = None
+    y_m: float | None = None
+    end_x_m: float | None = None
+    end_y_m: float | None = None
+    confidence: float = 0.5
+    outcome: str | None = None
+    xg: float | None = None
+    meta: dict = field(default_factory=dict)
+
+
+@dataclass
+class PossessionSegment:
+    start_ms: int
+    end_ms: int
+    side: str | None
+    track_id: int | None
+    confidence: float
+
+
+def carrier_series(
+    ball_m: np.ndarray,
+    players_m: dict[int, np.ndarray],
+    max_dist_m: float = 2.0,
+) -> np.ndarray:
+    """Qui porte le ballon à chaque image.
+
+    Le porteur est le joueur le plus proche du ballon sous `max_dist_m`. Au-delà,
+    personne ne le porte : c'est une passe en cours, un dégagement, ou le ballon
+    est perdu de vue. On ne devine pas.
+    """
+    n = len(ball_m)
+    out = np.full(n, NO_CARRIER, dtype=np.int64)
+    if not players_m:
+        return out
+    ids = list(players_m.keys())
+    stack = np.stack([players_m[i] for i in ids])  # (P, N, 2)
+    for t in range(n):
+        b = ball_m[t]
+        if not np.all(np.isfinite(b)):
+            continue
+        d = np.hypot(stack[:, t, 0] - b[0], stack[:, t, 1] - b[1])
+        d = np.where(np.isfinite(d), d, np.inf)
+        k = int(np.argmin(d))
+        if d[k] <= max_dist_m:
+            out[t] = ids[k]
+    return out
+
+
+def possession_segments(
+    carrier: np.ndarray,
+    sides: dict[int, str],
+    dt: float,
+    min_hold_s: float = 0.4,
+) -> list[PossessionSegment]:
+    """Segments de possession, en fusionnant les porteurs d'une même équipe.
+
+    Un contrôle de moins de `min_hold_s` n'est pas une possession : c'est une
+    déviation. Sans ce seuil, la possession oscille à chaque image.
+    """
+    segs: list[PossessionSegment] = []
+    min_frames = max(1, int(round(min_hold_s / dt)))
+    start = 0
+    current = carrier[0] if len(carrier) else NO_CARRIER
+    for t in range(1, len(carrier) + 1):
+        changed = t == len(carrier) or carrier[t] != current
+        if not changed:
+            continue
+        length = t - start
+        if current != NO_CARRIER and length >= min_frames:
+            segs.append(
+                PossessionSegment(
+                    start_ms=int(start * dt * 1000),
+                    end_ms=int(t * dt * 1000),
+                    side=sides.get(int(current)),
+                    track_id=int(current),
+                    confidence=round(min(0.9, 0.5 + 0.1 * (length / min_frames)), 2),
+                )
+            )
+        if t < len(carrier):
+            current = carrier[t]
+            start = t
+
+    # Fusion des possessions consécutives d'une même équipe (enchaînement de passes).
+    merged: list[PossessionSegment] = []
+    for s in segs:
+        if merged and merged[-1].side == s.side and s.start_ms - merged[-1].end_ms < 1500:
+            prev = merged[-1]
+            merged[-1] = PossessionSegment(prev.start_ms, s.end_ms, prev.side, prev.track_id,
+                                           round((prev.confidence + s.confidence) / 2, 2))
+        else:
+            merged.append(s)
+    return merged
+
+
+def possession_share(segments: list[PossessionSegment]) -> tuple[float | None, float | None, float]:
+    """Pourcentages de possession A/B, et confiance.
+
+    Si moins de 40 % du temps de jeu est attribué, on renvoie None plutôt qu'un
+    chiffre trompeur : « non mesurable » est une réponse honnête.
+    """
+    total = sum(s.end_ms - s.start_ms for s in segments)
+    if total == 0:
+        return None, None, 0.0
+    a = sum(s.end_ms - s.start_ms for s in segments if s.side == "A")
+    b = sum(s.end_ms - s.start_ms for s in segments if s.side == "B")
+    if a + b == 0:
+        return None, None, 0.0
+    share_a = 100.0 * a / (a + b)
+    conf = round(min(0.9, (a + b) / total), 2)
+    return round(share_a, 1), round(100.0 - share_a, 1), conf
+
+
+def detect_passes(
+    carrier: np.ndarray,
+    sides: dict[int, str],
+    ball_m: np.ndarray,
+    dt: float,
+    min_dist_m: float = 3.0,
+) -> list[Event]:
+    """Passes et pertes de balle, déduites des changements de porteur.
+
+    Changement entre deux joueurs du même côté = passe. Entre deux côtés
+    opposés = perte de balle. Déplacement du ballon inférieur à `min_dist_m` :
+    ni l'un ni l'autre, c'est un duel ou un contre.
+    """
+    events: list[Event] = []
+    changes = [t for t in range(1, len(carrier)) if carrier[t] != carrier[t - 1]]
+    last_holder: int | None = None
+    last_t: int | None = None
+
+    for t in changes:
+        prev, cur = int(carrier[t - 1]), int(carrier[t])
+        if prev != NO_CARRIER:
+            last_holder, last_t = prev, t - 1
+        if cur == NO_CARRIER or last_holder is None or last_t is None or cur == last_holder:
+            continue
+
+        p0, p1 = ball_m[last_t], ball_m[t]
+        if not (np.all(np.isfinite(p0)) and np.all(np.isfinite(p1))):
+            continue
+        dist = float(np.hypot(p1[0] - p0[0], p1[1] - p0[1]))
+        if dist < min_dist_m:
+            continue
+
+        same_team = sides.get(last_holder) == sides.get(cur) and sides.get(last_holder) is not None
+        events.append(
+            Event(
+                t_ms=int(last_t * dt * 1000),
+                type="pass" if same_team else "pass_failed",
+                side=sides.get(last_holder),
+                track_id=last_holder,
+                x_m=round(float(p0[0]), 2), y_m=round(float(p0[1]), 2),
+                end_x_m=round(float(p1[0]), 2), end_y_m=round(float(p1[1]), 2),
+                confidence=round(min(0.85, 0.45 + dist / 60.0), 2),
+                outcome="completed" if same_team else "lost",
+                meta={"distance_m": round(dist, 1), "receiver_track": cur},
+            )
+        )
+        last_holder, last_t = cur, t
+    return events
+
+
+def detect_shots(
+    ball_m: np.ndarray,
+    carrier: np.ndarray,
+    sides: dict[int, str],
+    dt: float,
+    length_m: float,
+    width_m: float,
+    min_speed_ms: float = 9.0,
+    max_distance_m: float = 40.0,
+) -> list[Event]:
+    """Tirs : ballon FRAPPÉ vers la cage adverse, depuis une distance plausible.
+
+    Point important appris en test : exiger seulement « ballon rapide et aligné
+    sur le but » fait compter un dégagement de gardien de 80 m comme un tir, au
+    moment où le ballon entre dans la zone des 40 m. Un tir commence au pied
+    d'un joueur. On exige donc une frappe, c'est-à-dire l'un des deux signes :
+      - un porteur identifié dans les 0,6 s qui précèdent ;
+      - une accélération nette du ballon (il était au moins deux fois plus lent).
+    Un ballon déjà lancé qui traverse le cadre ne déclenche plus rien.
+    """
+    events: list[Event] = []
+    goals = {"A": np.array([length_m, width_m / 2.0]), "B": np.array([0.0, width_m / 2.0])}
+    lookback = max(1, int(round(0.6 / dt)))
+    cooldown = 0
+    for t in range(1, len(ball_m)):
+        if cooldown > 0:
+            cooldown -= 1
+            continue
+        p0, p1 = ball_m[t - 1], ball_m[t]
+        if not (np.all(np.isfinite(p0)) and np.all(np.isfinite(p1))):
+            continue
+        v = (p1 - p0) / dt
+        speed = float(np.hypot(v[0], v[1]))
+        if speed < min_speed_ms:
+            continue
+
+        # Signe de frappe n°1 : un joueur portait le ballon juste avant.
+        lo = max(0, t - 1 - lookback)
+        had_carrier = bool(np.any(carrier[lo:t] != NO_CARRIER)) if len(carrier) else False
+
+        # Signe de frappe n°2 : accélération franche du ballon.
+        accelerated = False
+        if t >= 2:
+            pm = ball_m[t - 2]
+            if np.all(np.isfinite(pm)):
+                prev_speed = float(np.hypot(*(p0 - pm))) / dt
+                accelerated = prev_speed < 0.5 * speed
+
+        if not (had_carrier or accelerated):
+            continue
+
+        holder = int(carrier[t - 1])
+        side = sides.get(holder) if holder != NO_CARRIER else None
+        if side is None:
+            # Sans porteur identifié, on déduit l'intention du sens du tir.
+            side = "A" if v[0] > 0 else "B"
+        target = goals[side]
+        to_goal = target - p0
+        dist = float(np.hypot(to_goal[0], to_goal[1]))
+        if dist > max_distance_m or dist < 0.5:
+            continue
+        # Alignement entre la vitesse du ballon et la direction du but.
+        cos = float(np.dot(v, to_goal) / (speed * dist))
+        if cos < 0.8:
+            continue
+
+        events.append(
+            Event(
+                t_ms=int((t - 1) * dt * 1000),
+                type="shot",
+                side=side,
+                track_id=holder if holder != NO_CARRIER else None,
+                x_m=round(float(p0[0]), 2), y_m=round(float(p0[1]), 2),
+                confidence=round(min(0.8, 0.35 + cos * 0.4), 2),
+                xg=xg_simple(float(p0[0]), float(p0[1]), side, length_m, width_m),
+                meta={"speed_ms": round(speed, 1), "distance_m": round(dist, 1)},
+            )
+        )
+        cooldown = int(round(1.5 / dt))
+    return events
+
+
+def xg_simple(x_m: float, y_m: float, side: str, length_m: float, width_m: float) -> float:
+    """Probabilité de but, modèle élémentaire distance + angle.
+
+    C'est une ESTIMATION, à afficher comme telle. Un vrai xG demande des milliers
+    de tirs annotés ; celui-ci donne un ordre de grandeur cohérent.
+    """
+    gx = length_m if side == "A" else 0.0
+    gy = width_m / 2.0
+    dist = float(np.hypot(gx - x_m, gy - y_m))
+    goal_w = min(7.32, width_m * 0.12)
+    half = goal_w / 2.0
+    # Angle d'ouverture vu du point de tir.
+    a = np.arctan2(half - (y_m - gy), max(0.5, abs(gx - x_m)))
+    b = np.arctan2(half + (y_m - gy), max(0.5, abs(gx - x_m)))
+    angle = float(abs(a + b))
+    raw = 1.0 / (1.0 + np.exp(-(-1.0 - 0.09 * dist + 2.2 * angle)))
+    return round(float(min(0.95, max(0.01, raw))), 3)
+
+
+def detect_goals(
+    ball_m: np.ndarray,
+    carrier: np.ndarray,
+    sides: dict[int, str],
+    dt: float,
+    length_m: float,
+    width_m: float,
+    audio_peaks_s: list[float] | None = None,
+) -> list[Event]:
+    """Buts, par triple confirmation.
+
+    1. le ballon franchit la ligne de but dans la largeur de la cage ;
+    2. le jeu s'arrête (le ballon cesse d'avancer) ;
+    3. le jeu repart du centre dans les 90 secondes.
+    Un pic d'ambiance sonore au même instant ajoute de la confiance sans être
+    nécessaire. C'est cette redondance qui permet de viser 80 % de rappel sur
+    une vidéo de téléphone, là où un seul critère donnerait trop de faux buts.
+    """
+    events: list[Event] = []
+    peaks = audio_peaks_s or []
+    goal_w = min(7.32, width_m * 0.12)
+    y_lo, y_hi = width_m / 2 - goal_w / 2, width_m / 2 + goal_w / 2
+    n = len(ball_m)
+    t = 1
+    while t < n:
+        p0, p1 = ball_m[t - 1], ball_m[t]
+        if not (np.all(np.isfinite(p0)) and np.all(np.isfinite(p1))):
+            t += 1
+            continue
+
+        crossed_right = p0[0] < length_m <= p1[0]
+        crossed_left = p0[0] > 0 >= p1[0]
+        if not (crossed_right or crossed_left):
+            t += 1
+            continue
+        # Interpolation du point de franchissement pour vérifier la largeur de cage.
+        line_x = length_m if crossed_right else 0.0
+        denom = (p1[0] - p0[0]) or 1e-9
+        ratio = (line_x - p0[0]) / denom
+        y_cross = float(p0[1] + ratio * (p1[1] - p0[1]))
+        if not (y_lo <= y_cross <= y_hi):
+            t += 1
+            continue
+
+        side = "A" if crossed_right else "B"
+        confidence = 0.55
+        reasons = ["franchissement"]
+
+        # Confirmation 2 : arrêt du jeu dans les 5 secondes qui suivent.
+        win = slice(t, min(n, t + int(round(5.0 / dt))))
+        seg = ball_m[win]
+        finite = seg[np.all(np.isfinite(seg), axis=1)]
+        if len(finite) >= 2:
+            travel = float(np.sum(np.hypot(np.diff(finite[:, 0]), np.diff(finite[:, 1]))))
+            if travel < 10.0:
+                confidence += 0.15
+                reasons.append("arret_du_jeu")
+
+        # Confirmation 3 : reprise au centre dans les 90 secondes.
+        restart = slice(t, min(n, t + int(round(90.0 / dt))))
+        rseg = ball_m[restart]
+        rfinite = rseg[np.all(np.isfinite(rseg), axis=1)]
+        if len(rfinite):
+            d_center = np.hypot(rfinite[:, 0] - length_m / 2, rfinite[:, 1] - width_m / 2)
+            if np.any(d_center < 3.0):
+                confidence += 0.2
+                reasons.append("reprise_au_centre")
+
+        # Indice sonore : la foule ne se trompe pas sur un but.
+        t_s = (t - 1) * dt
+        if any(abs(pk - t_s) <= 6.0 for pk in peaks):
+            confidence += 0.1
+            reasons.append("pic_audio")
+
+        holder = int(carrier[t - 1]) if t - 1 < len(carrier) else NO_CARRIER
+        events.append(
+            Event(
+                t_ms=int((t - 1) * dt * 1000),
+                type="goal",
+                side=side,
+                track_id=holder if holder != NO_CARRIER else None,
+                x_m=round(float(p0[0]), 2), y_m=round(float(p0[1]), 2),
+                confidence=round(min(0.95, confidence), 2),
+                meta={"confirmations": reasons, "y_crossing_m": round(y_cross, 2)},
+            )
+        )
+        t += int(round(10.0 / dt))  # on ne redétecte pas le même but
+    return events
+
+
+def audio_only_highlights(peaks_s: list[float], known_events: list[Event], window_s: float = 8.0) -> list[Event]:
+    """Temps forts repérés par le son seul, là où la vision n'a rien vu.
+
+    C'est le filet de sécurité des vidéos de mauvaise qualité : on ne prétend pas
+    savoir ce qui s'est passé, on marque un moment à montrer.
+    """
+    known = [e.t_ms / 1000.0 for e in known_events]
+    out: list[Event] = []
+    for pk in peaks_s:
+        if any(abs(pk - k) <= window_s for k in known):
+            continue
+        out.append(
+            Event(
+                t_ms=int(pk * 1000),
+                type="shot",  # classé comme occasion probable, confiance basse
+                confidence=0.35,
+                outcome="audio_only",
+                meta={"source_indice": "energie_audio"},
+            )
+        )
+    return out

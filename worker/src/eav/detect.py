@@ -1,0 +1,127 @@
+"""Étape 3 — Détection des joueurs, gardiens, arbitres et ballon.
+
+CONTRAINTE DE LICENCE (AGENTS.md) : le détecteur de production est RF-DETR,
+sous Apache 2.0. Ultralytics / YOLO est en AGPL-3.0 et ne doit JAMAIS entrer
+dans le chemin de production d'un SaaS propriétaire.
+
+Le ballon est traité à part : sur une vidéo de téléphone il fait une quinzaine
+de pixels, invisible pour une inférence plein cadre redimensionnée. On passe
+donc par une inférence en fenêtre glissante, en pleine résolution locale.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator
+
+import numpy as np
+
+CLASSES = ("player", "goalkeeper", "referee", "ball")
+
+
+@dataclass
+class Detection:
+    frame: int
+    cls: str
+    conf: float
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+
+    @property
+    def foot_point(self) -> tuple[float, float]:
+        """Point d'appui au sol : c'est lui qu'on projette, pas le centre du corps."""
+        return ((self.x1 + self.x2) / 2.0, self.y2)
+
+
+class Detector:
+    """Enveloppe du modèle. L'import est différé pour que le reste du worker
+    reste utilisable sans GPU ni poids téléchargés."""
+
+    def __init__(self, weights: str | None = None, device: str = "cuda", conf: float = 0.35) -> None:
+        self.weights = weights
+        self.device = device
+        self.conf = conf
+        self._model = None
+
+    def load(self) -> None:
+        if self._model is not None:
+            return
+        from rfdetr import RFDETRBase  # dépendance optionnelle « infer »
+
+        self._model = RFDETRBase(pretrain_weights=self.weights) if self.weights else RFDETRBase()
+
+    def infer_batch(self, frames: list[np.ndarray], start_index: int) -> list[Detection]:
+        self.load()
+        assert self._model is not None
+        out: list[Detection] = []
+        for offset, frame in enumerate(frames):
+            res = self._model.predict(frame, threshold=self.conf)
+            for box, score, label in zip(res.xyxy, res.confidence, res.class_id):
+                name = CLASSES[int(label)] if int(label) < len(CLASSES) else "player"
+                out.append(
+                    Detection(
+                        frame=start_index + offset,
+                        cls=name,
+                        conf=float(score),
+                        x1=float(box[0]), y1=float(box[1]), x2=float(box[2]), y2=float(box[3]),
+                    )
+                )
+        return out
+
+
+def iter_frames(video: str | Path, stride: int = 1, max_frames: int | None = None) -> Iterator[tuple[int, np.ndarray]]:
+    """Parcourt la vidéo en sautant `stride` images. Jamais tout en mémoire."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(video))
+    if not cap.isOpened():
+        raise RuntimeError(f"vidéo illisible : {video}")
+    i = 0
+    yielded = 0
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if i % stride == 0:
+                yield i, frame
+                yielded += 1
+                if max_frames and yielded >= max_frames:
+                    break
+            i += 1
+    finally:
+        cap.release()
+
+
+def sliding_windows(width: int, height: int, tile: int = 640, overlap: float = 0.2) -> list[tuple[int, int, int, int]]:
+    """Découpe une image en tuiles qui se chevauchent, pour retrouver le ballon.
+
+    Sans ce découpage, un ballon de 15 px disparaît au redimensionnement du
+    modèle. Avec, il est détecté dans sa résolution d'origine.
+    """
+    step = int(tile * (1 - overlap))
+    boxes: list[tuple[int, int, int, int]] = []
+    for y in range(0, max(1, height - tile + step), step):
+        for x in range(0, max(1, width - tile + step), step):
+            x2, y2 = min(x + tile, width), min(y + tile, height)
+            boxes.append((max(0, x2 - tile), max(0, y2 - tile), x2, y2))
+    return boxes
+
+
+def detections_to_table(dets: list[Detection]) -> "object":
+    """Sortie en Parquet : jamais de tracking brut dans Postgres."""
+    import polars as pl
+
+    return pl.DataFrame(
+        {
+            "frame": [d.frame for d in dets],
+            "cls": [d.cls for d in dets],
+            "conf": [d.conf for d in dets],
+            "x1": [d.x1 for d in dets],
+            "y1": [d.y1 for d in dets],
+            "x2": [d.x2 for d in dets],
+            "y2": [d.y2 for d in dets],
+        }
+    )
