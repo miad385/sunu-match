@@ -1,0 +1,20 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-night text-white antialiased; }
+  /* Cibles tactiles : 44 px minimum, on travaille au pouce au bord d'un terrain. */
+  button, a[role='button'] { @apply min-h-[44px]; }
+}
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold transition active:scale-[0.98] disabled:opacity-40; }
+  .btn-primary { @apply btn bg-pitch text-white; }
+  .btn-ghost { @apply btn border border-line bg-card text-white; }
+  .btn-danger { @apply btn bg-alert text-white; }
+  .card { @apply rounded-2xl border border-line bg-card p-4; }
+  .label { @apply mb-1 block text-sm text-white/60; }
+  .input { @apply w-full rounded-xl border border-line bg-night px-4 py-3 text-white outline-none focus:border-pitch; }
+}

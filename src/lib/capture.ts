@@ -1,0 +1,217 @@
+/**
+ * Capture vidéo sur téléphone.
+ *
+ * Le problème central : MediaRecorder est documenté comme instable sur iOS pour
+ * les enregistrements longs (page rechargée, fichier tronqué). Filmer 90 minutes
+ * d'un seul bloc dans le navigateur, c'est perdre le match.
+ *
+ * Deux voies, choisies automatiquement :
+ *  - iOS  : capture native (<input type="file" capture>) — l'application Caméra
+ *           du système enregistre de façon fiable, l'utilisateur importe ensuite.
+ *  - Autres : enregistrement SEGMENTÉ. On arrête et on relance le recorder
+ *           toutes les 5 minutes, ce qui produit des fichiers complets et
+ *           lisibles indépendamment (contrairement aux morceaux de `timeslice`,
+ *           qui ne sont pas des fichiers valides pris isolément).
+ */
+
+export type CaptureMode = 'segmented' | 'native'
+
+export interface PlatformInfo {
+  isIOS: boolean
+  isAndroid: boolean
+  isStandalone: boolean
+  supportsMediaRecorder: boolean
+  recommendedMode: CaptureMode
+  reason: string
+}
+
+export function detectPlatform(): PlatformInfo {
+  const ua = navigator.userAgent
+  const isIOS =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const isAndroid = /Android/.test(ua)
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone === true
+  const supportsMediaRecorder =
+    typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function'
+
+  let recommendedMode: CaptureMode = 'segmented'
+  let reason = 'Enregistrement segmenté dans l’application, upload au fil du match.'
+  if (isIOS) {
+    recommendedMode = 'native'
+    reason =
+      'Sur iPhone et iPad, l’enregistrement long dans le navigateur n’est pas fiable : on passe par l’application Caméra, puis on importe.'
+  } else if (!supportsMediaRecorder) {
+    recommendedMode = 'native'
+    reason = 'Ce navigateur ne sait pas enregistrer : on utilise la caméra du système.'
+  }
+  return { isIOS, isAndroid, isStandalone, supportsMediaRecorder, recommendedMode, reason }
+}
+
+/** Choisit le meilleur conteneur disponible, du plus souhaitable au plus universel. */
+export function pickMimeType(): string {
+  const candidates = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2', // lisible partout, pas de transcodage
+    'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+  ]
+  for (const c of candidates) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(c)) return c
+  }
+  return ''
+}
+
+export interface SegmentPayload {
+  idx: number
+  blob: Blob
+  startedAt: number
+  durationMs: number
+  mimeType: string
+}
+
+export interface SegmentedRecorderOptions {
+  /** Durée d'un segment. 5 minutes : assez court pour limiter la perte, assez long pour ne pas multiplier les fichiers. */
+  segmentMs?: number
+  videoBitsPerSecond?: number
+  onSegment: (s: SegmentPayload) => void
+  onError?: (e: Error) => void
+  onStateChange?: (state: RecorderState) => void
+}
+
+export type RecorderState = 'idle' | 'recording' | 'rotating' | 'stopped' | 'error'
+
+export class SegmentedRecorder {
+  private stream: MediaStream | null = null
+  private recorder: MediaRecorder | null = null
+  private chunks: Blob[] = []
+  private idx = 0
+  private segmentStart = 0
+  private rotateTimer: number | null = null
+  private wakeLock: { release: () => Promise<void> } | null = null
+  private stopping = false
+  private readonly segmentMs: number
+  private readonly opts: SegmentedRecorderOptions
+  state: RecorderState = 'idle'
+
+  constructor(opts: SegmentedRecorderOptions) {
+    this.opts = opts
+    this.segmentMs = opts.segmentMs ?? 5 * 60 * 1000
+  }
+
+  private setState(s: RecorderState) {
+    this.state = s
+    this.opts.onStateChange?.(s)
+  }
+
+  async start(): Promise<MediaStream> {
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 30, max: 30 },
+      },
+      audio: true, // l'audio sert aussi à détecter les temps forts et à synchroniser plusieurs téléphones
+    })
+    await this.acquireWakeLock()
+    document.addEventListener('visibilitychange', this.onVisibility)
+    this.startSegment()
+    return this.stream
+  }
+
+  private onVisibility = () => {
+    // L'onglet passe en arrière-plan (appel entrant, écran verrouillé) :
+    // on clôture proprement le segment en cours pour ne rien perdre.
+    if (document.hidden && this.state === 'recording') this.rotate()
+  }
+
+  private startSegment() {
+    if (!this.stream) return
+    const mimeType = pickMimeType()
+    try {
+      this.recorder = new MediaRecorder(
+        this.stream,
+        mimeType
+          ? { mimeType, videoBitsPerSecond: this.opts.videoBitsPerSecond ?? 4_000_000 }
+          : undefined,
+      )
+    } catch (e) {
+      this.setState('error')
+      this.opts.onError?.(e as Error)
+      return
+    }
+    this.chunks = []
+    this.segmentStart = Date.now()
+    this.recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) this.chunks.push(ev.data)
+    }
+    this.recorder.onerror = (ev) => {
+      this.setState('error')
+      this.opts.onError?.(new Error(`MediaRecorder: ${(ev as unknown as { error?: Error }).error?.message ?? 'erreur'}`))
+    }
+    this.recorder.onstop = () => {
+      const blob = new Blob(this.chunks, { type: this.recorder?.mimeType || mimeType || 'video/webm' })
+      const durationMs = Date.now() - this.segmentStart
+      if (blob.size > 0) {
+        this.opts.onSegment({
+          idx: this.idx++,
+          blob,
+          startedAt: this.segmentStart,
+          durationMs,
+          mimeType: blob.type,
+        })
+      }
+      this.chunks = []
+      if (!this.stopping) this.startSegment()
+      else this.setState('stopped')
+    }
+    this.recorder.start()
+    this.setState('recording')
+    this.rotateTimer = window.setTimeout(() => this.rotate(), this.segmentMs)
+  }
+
+  /** Clôture le segment courant et en ouvre un nouveau, sans perdre une image utile. */
+  rotate() {
+    if (this.rotateTimer) {
+      clearTimeout(this.rotateTimer)
+      this.rotateTimer = null
+    }
+    if (this.recorder && this.recorder.state !== 'inactive') {
+      this.setState('rotating')
+      this.recorder.stop() // onstop relance automatiquement le segment suivant
+    }
+  }
+
+  async stop() {
+    this.stopping = true
+    if (this.rotateTimer) clearTimeout(this.rotateTimer)
+    document.removeEventListener('visibilitychange', this.onVisibility)
+    if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop()
+    this.stream?.getTracks().forEach((t) => t.stop())
+    await this.releaseWakeLock()
+  }
+
+  private async acquireWakeLock() {
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> }
+      }
+      if (nav.wakeLock) this.wakeLock = await nav.wakeLock.request('screen')
+    } catch {
+      // Pas de wakeLock : on prévient l'utilisateur dans l'interface, on ne bloque pas.
+    }
+  }
+
+  private async releaseWakeLock() {
+    try {
+      await this.wakeLock?.release()
+    } catch {
+      /* sans conséquence */
+    }
+    this.wakeLock = null
+  }
+}
