@@ -219,7 +219,7 @@ def movement_stats(
     top = float(np.max(speed[valid])) if np.any(valid) else 0.0
 
     # Un sprint : au moins 1 seconde consécutive au-dessus du seuil.
-    min_len = max(1, int(round(1.0 / dt)))
+    min_len = max(1, round(1.0 / dt))
     sprints, run = 0, 0
     for s, ok in zip(speed, valid):
         if ok and s >= sprint_threshold_ms:

@@ -10,9 +10,9 @@ donc par une inférence en fenêtre glissante, en pleine résolution locale.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
 
 import numpy as np
 
@@ -110,7 +110,7 @@ def sliding_windows(width: int, height: int, tile: int = 640, overlap: float = 0
     return boxes
 
 
-def detections_to_table(dets: list[Detection]) -> "object":
+def detections_to_table(dets: list[Detection]) -> object:
     """Sortie en Parquet : jamais de tracking brut dans Postgres."""
     import polars as pl
 

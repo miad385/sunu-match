@@ -21,9 +21,11 @@ def make_clip(path: Path, seconds: int = 30) -> Path:
         "-f", "lavfi", "-i", f"color=c=0x0d2a1b:s=960x540:r=25:d={seconds}",
         "-f", "lavfi", "-i", f"anoisesrc=c=pink:r=8000:d={seconds}:a=0.05",
         "-filter_complex",
-        "[0:v]drawbox=x='60+28*t':y=260:w=14:h=14:color=white@1.0:t=fill,"
-        "drawbox=x='200+10*t':y=160:w=10:h=26:color=yellow@1.0:t=fill[v];"
-        "[1:a]volume='if(between(t,15,18),0.9,0.05)':eval=frame[a]",
+        # Positions bornées avec min() : les builds récents de ffmpeg rejettent
+        # une expression de position qui peut sortir du cadre, dès la configuration.
+        ("[0:v]drawbox=x='min(60+28*t,930)':y=260:w=14:h=14:color=white@1.0:t=fill,"
+         "drawbox=x='min(200+10*t,920)':y=160:w=10:h=26:color=yellow@1.0:t=fill[v];"
+         "[1:a]volume='if(between(t,15,18),0.9,0.05)':eval=frame[a]"),
         "-map", "[v]", "-map", "[a]",
         "-c:v", "libx264", "-crf", "30", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "64k", "-shortest", str(path),

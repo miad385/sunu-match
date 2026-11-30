@@ -16,3 +16,4 @@ data/
 .DS_Store
 .netlify/
 supabase/.temp/
+*.egg-info/

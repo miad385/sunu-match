@@ -1,0 +1,426 @@
+/**
+ * tests/rls.spec.ts — Étanchéité de la base (sprint 1b)
+ *
+ * Exigé par docs/CONTINUER-SUR-KIMI.md §4 : 25 tentatives d'accès interdites
+ * doivent être refusées, les accès légitimes doivent passer.
+ *
+ * Trois rôles :
+ *   - propriétaire du match (owner)
+ *   - joueur aligné dans le match (player)
+ *   - tiers sans aucun lien (outsider)
+ * plus un quatrième compte : un mineur, pour le déclencheur de consentement.
+ *
+ * Prérequis : les migrations 0001 à 0005 appliquées, et dans .env :
+ *   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SERVICE_ROLE_KEY
+ *
+ * La clé service_role ne sert QU'à préparer les données de test (fixtures) ;
+ * tous les accès testés passent par des clients anonymes ou authentifiés,
+ * donc soumis à la RLS.
+ */
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { describe, test, expect, beforeAll, afterAll } from 'vitest'
+import { existsSync, readFileSync } from 'node:fs'
+
+// ---------------------------------------------------------------------------
+// Configuration : lit .env à la racine du projet (pas de dépendance dotenv).
+// ---------------------------------------------------------------------------
+function loadEnv(): Record<string, string> {
+  const env: Record<string, string> = { ...process.env } as Record<string, string>
+  if (existsSync('.env')) {
+    for (const line of readFileSync('.env', 'utf8').split('\n')) {
+      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/)
+      if (m && !env[m[1]]) env[m[1]] = m[2].replace(/^["']|["']$/g, '')
+    }
+  }
+  return env
+}
+
+const env = loadEnv()
+const URL = env.VITE_SUPABASE_URL
+const ANON = env.VITE_SUPABASE_PUBLISHABLE_KEY
+const SERVICE = env.SUPABASE_SERVICE_ROLE_KEY
+
+// Tests d'intégration : ignorés proprement en CI (pas de .env là-bas),
+// exécutés en local contre la vraie base. La CI doit rester verte (AGENTS.md).
+const envReady = Boolean(URL && ANON && SERVICE)
+if (!envReady) {
+  console.warn(
+    'tests/rls.spec.ts ignorés : VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY ' +
+      'ou SUPABASE_SERVICE_ROLE_KEY absents — normal en CI, à ne pas ignorer en local'
+  )
+}
+const describeDb = envReady ? describe : describe.skip
+
+// En CI les variables sont absentes : des valeurs de repli évitent que
+// createClient lève une erreur à l'import (les tests sont de toute façon
+// ignorés sans .env — voir describeDb).
+const safeUrl = URL ?? 'https://ci-sans-env.invalid'
+const safeAnon = ANON ?? 'cle-absente-en-ci'
+const safeService = SERVICE ?? 'cle-absente-en-ci'
+
+// Client d'administration : contourne la RLS. Uniquement pour les fixtures.
+const admin = createClient(safeUrl, safeService, {
+  auth: { persistSession: false, autoRefreshToken: false },
+})
+
+/** Client soumis à la RLS, connecté comme l'utilisateur donné. */
+async function clientAs(email: string, password: string): Promise<SupabaseClient> {
+  const c = createClient(safeUrl, safeAnon, { auth: { persistSession: false, autoRefreshToken: false } })
+  const { error } = await c.auth.signInWithPassword({ email, password })
+  if (error) throw new Error(`Connexion impossible pour ${email} : ${error.message}`)
+  return c
+}
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+const RUN = Date.now().toString(36) // suffixe unique : les exécutions ne se marchent pas dessus
+const PASSWORD = 'Sunu-Test-' + RUN + '!'
+const EMAILS = {
+  owner: `owner-${RUN}@seed.sunu-match.test`,
+  player: `player-${RUN}@seed.sunu-match.test`,
+  outsider: `outsider-${RUN}@seed.sunu-match.test`,
+  minor: `minor-${RUN}@seed.sunu-match.test`,
+}
+
+const MINOR_BIRTH_YEAR = new Date().getFullYear() - 15
+
+let ownerC: SupabaseClient
+let playerC: SupabaseClient
+let outsiderC: SupabaseClient
+const anonC = createClient(safeUrl, safeAnon, { auth: { persistSession: false, autoRefreshToken: false } })
+
+const ids = {
+  owner: '', player: '', outsider: '', minor: '',
+  org: '', team: '',
+  matchPrivate: '', matchMinor: '', matchLink: '',
+  lineupPlayer: '', lineupMinor: '',
+  recording: '',
+  joinCodeLink: '',
+}
+
+async function createUser(email: string, displayName: string): Promise<string> {
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password: PASSWORD,
+    email_confirm: true, // pas d'envoi de mail en test
+    user_metadata: { display_name: displayName },
+  })
+  if (error) throw new Error(`createUser ${email} : ${error.message}`)
+  return data.user.id
+}
+
+beforeAll(async () => {
+  // --- Quatre comptes : le déclencheur handle_new_user crée leurs profils,
+  //     100 crédits de bienvenue et un abonnement 'free' à chacun.
+  ids.owner = await createUser(EMAILS.owner, 'Proprio Test')
+  ids.player = await createUser(EMAILS.player, 'Joueur Test')
+  ids.outsider = await createUser(EMAILS.outsider, 'Tiers Test')
+  ids.minor = await createUser(EMAILS.minor, 'Mineur Test')
+  await admin.from('profiles').update({ birth_year: MINOR_BIRTH_YEAR }).eq('id', ids.minor)
+
+  // --- Organisation et équipe du propriétaire ; le joueur y est membre (n°10).
+  const { data: org } = await admin
+    .from('organizations')
+    .insert({ kind: 'club', name: `Club Test ${RUN}`, slug: `club-test-${RUN}`, owner_id: ids.owner })
+    .select('id').single()
+  ids.org = org!.id
+  await admin.from('org_members').insert({ org_id: ids.org, profile_id: ids.owner, role: 'owner' })
+
+  const { data: team } = await admin
+    .from('teams')
+    .insert({ org_id: ids.org, name: `Équipe Test ${RUN}`, kind: 'fixed', created_by: ids.owner })
+    .select('id').single()
+  ids.team = team!.id
+  await admin.from('team_members').insert({ team_id: ids.team, profile_id: ids.player, shirt_number: 10 })
+
+  // --- Trois matchs : privé (le match testé), avec mineur, partagé par lien.
+  const { data: m1 } = await admin
+    .from('matches')
+    .insert({ owner_id: ids.owner, owner_org_id: ids.org, visibility: 'private', format: '11v11', status: 'ready' })
+    .select('id').single()
+  ids.matchPrivate = m1!.id
+
+  const { data: m2 } = await admin
+    .from('matches')
+    .insert({ owner_id: ids.owner, visibility: 'link', format: '8v8' })
+    .select('id, join_code').single()
+  ids.matchMinor = m2!.id
+
+  const { data: m3 } = await admin
+    .from('matches')
+    .insert({ owner_id: ids.owner, visibility: 'link', format: '5v5' })
+    .select('id, join_code').single()
+  ids.matchLink = m3!.id
+  ids.joinCodeLink = m3!.join_code
+
+  for (const mid of [ids.matchPrivate, ids.matchMinor, ids.matchLink]) {
+    await admin.from('match_teams').insert([
+      { match_id: mid, side: 'A', team_id: ids.team, label: 'Nous' },
+      { match_id: mid, side: 'B', label: 'Adversaires' },
+    ])
+  }
+  const { data: mtA } = await admin
+    .from('match_teams').select('id').eq('match_id', ids.matchPrivate).eq('side', 'A').single()
+
+  // Le joueur est aligné dans le match privé ; le mineur dans SON match.
+  const { data: lp } = await admin
+    .from('match_lineups')
+    .insert({ match_id: ids.matchPrivate, match_team_id: mtA!.id, profile_id: ids.player, shirt_number: 10 })
+    .select('id').single()
+  ids.lineupPlayer = lp!.id
+
+  const { data: mtA2 } = await admin
+    .from('match_teams').select('id').eq('match_id', ids.matchMinor).eq('side', 'A').single()
+  const { data: lm } = await admin
+    .from('match_lineups')
+    .insert({ match_id: ids.matchMinor, match_team_id: mtA2!.id, profile_id: ids.minor, shirt_number: 7 })
+    .select('id').single()
+  ids.lineupMinor = lm!.id
+
+  // --- Données rattachées au match privé : tout ce qu'un tiers convoiterait.
+  const { data: rec } = await admin
+    .from('recordings')
+    .insert({ match_id: ids.matchPrivate, source: 'phone_app', status: 'ready' })
+    .select('id').single()
+  ids.recording = rec!.id
+  await admin.from('recording_segments').insert({ recording_id: ids.recording, idx: 0, uploaded: true })
+
+  await admin.from('events').insert({ match_id: ids.matchPrivate, t_ms: 62000, type: 'goal', side: 'A', source: 'auto' })
+  await admin.from('match_stats').insert({ match_id: ids.matchPrivate, possession_a: 55, possession_b: 45 })
+  await admin.from('player_match_stats').insert({ match_id: ids.matchPrivate, lineup_id: ids.lineupPlayer, goals: 1 })
+  await admin.from('clips').insert({ match_id: ids.matchPrivate, kind: 'goal', lineup_id: ids.lineupPlayer, uri: 'clips/x.mp4', status: 'ready' })
+  await admin.from('possession_segments').insert({ match_id: ids.matchPrivate, start_ms: 0, end_ms: 30000, side: 'A' })
+  await admin.from('jobs').insert({ match_id: ids.matchPrivate, type: 'ingest' })
+  await admin.from('tracking_artifacts').insert({ match_id: ids.matchPrivate, kind: 'events_raw', uri: 'datasets/x.parquet' })
+
+  // --- Clé fournisseur du propriétaire : personne ne doit jamais la lire.
+  await admin.from('provider_keys').insert({ owner_id: ids.owner, provider: 'openai', key_encrypted: Buffer.from('secret-de-test') })
+
+  // --- Clients authentifiés (soumis à la RLS).
+  ownerC = await clientAs(EMAILS.owner, PASSWORD)
+  playerC = await clientAs(EMAILS.player, PASSWORD)
+  outsiderC = await clientAs(EMAILS.outsider, PASSWORD)
+}, 120_000)
+
+afterAll(async () => {
+  // Nettoyage dans l'ordre des dépendances.
+  await admin.from('matches').delete().in('id', [ids.matchPrivate, ids.matchMinor, ids.matchLink])
+  await admin.from('teams').delete().eq('id', ids.team)
+  await admin.from('organizations').delete().eq('id', ids.org)
+  for (const uid of [ids.owner, ids.player, ids.outsider, ids.minor]) {
+    await admin.auth.admin.deleteUser(uid)
+  }
+}, 60_000)
+
+// ---------------------------------------------------------------------------
+// LES 25 ACCÈS INTERDITS — chacun doit être refusé.
+// Pour les lectures, la RLS filtre silencieusement : « refusé » = 0 ligne.
+// Pour les écritures sans politique, Postgres renvoie une erreur 42501.
+// ---------------------------------------------------------------------------
+const T = 30_000 // délai par test : réseau sénégalais tolérant
+
+describeDb('Accès interdits (25/25 refus attendus)', () => {
+  test('01 · le tiers lit le match privé', async () => {
+    const { data } = await outsiderC.from('matches').select('id').eq('id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('02 · le tiers lit les événements du match privé', async () => {
+    const { data } = await outsiderC.from('events').select('id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('03 · le tiers lit les statistiques du match privé', async () => {
+    const { data } = await outsiderC.from('match_stats').select('match_id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('04 · le tiers lit les statistiques joueurs du match privé', async () => {
+    const { data } = await outsiderC.from('player_match_stats').select('match_id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('05 · le tiers lit les clips du match privé', async () => {
+    const { data } = await outsiderC.from('clips').select('id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('06 · le tiers lit les enregistrements du match privé', async () => {
+    const { data } = await outsiderC.from('recordings').select('id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('07 · le tiers lit les segments vidéo du match privé', async () => {
+    const { data } = await outsiderC.from('recording_segments').select('id').eq('recording_id', ids.recording)
+    expect(data).toEqual([])
+  }, T)
+
+  test('08 · le tiers lit les équipes du match privé', async () => {
+    const { data } = await outsiderC.from('match_teams').select('id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('09 · le tiers lit la composition du match privé', async () => {
+    const { data } = await outsiderC.from('match_lineups').select('id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('10 · le tiers lit les segments de possession', async () => {
+    const { data } = await outsiderC.from('possession_segments').select('id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('11 · le tiers lit la file de travaux', async () => {
+    const { data } = await outsiderC.from('jobs').select('id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  test('12 · le tiers lit les artefacts de tracking', async () => {
+    const { data } = await outsiderC.from('tracking_artifacts').select('id').eq('match_id', ids.matchPrivate)
+    expect(data).toEqual([])
+  }, T)
+
+  // ADR-001 : la visibilité 'link' ne passe PAS par une politique RLS.
+  // Le match partagé par lien EXISTE, et pourtant cette requête doit renvoyer
+  // 0 ligne : sinon n'importe qui énumérerait tous les matchs de la plateforme.
+  test("13 · le tiers énumère les matchs partagés par lien (ADR-001)", async () => {
+    const { data } = await outsiderC.from('matches').select('id').eq('visibility', 'link')
+    expect(data).toEqual([])
+  }, T)
+
+  test('14 · le tiers lit les clés fournisseur du propriétaire', async () => {
+    const { data } = await outsiderC.from('provider_keys').select('id')
+    expect(data).toEqual([])
+  }, T)
+
+  // Volontaire : AUCUNE politique de lecture sur provider_keys, même pour le
+  // propriétaire. Ses libellés passent par la vue my_provider_keys.
+  test('15 · le propriétaire lit ses propres clés fournisseur (refusé aussi)', async () => {
+    const { data } = await ownerC.from('provider_keys').select('id')
+    expect(data).toEqual([])
+  }, T)
+
+  test("16 · le tiers lit le journal d'audit", async () => {
+    const { data } = await outsiderC.from('audit_log').select('id')
+    expect(data).toEqual([])
+  }, T)
+
+  test('17 · le tiers lit les consentements des autres', async () => {
+    const { data } = await outsiderC.from('consents').select('id').eq('profile_id', ids.owner)
+    expect(data).toEqual([])
+  }, T)
+
+  test('18 · le tiers lit le livre de crédits du propriétaire', async () => {
+    const { data } = await outsiderC.from('credits_ledger').select('id').eq('owner_id', ids.owner)
+    expect(data).toEqual([])
+  }, T)
+
+  test('19 · le tiers écrit un événement', async () => {
+    const { error } = await outsiderC.from('events')
+      .insert({ match_id: ids.matchPrivate, t_ms: 1000, type: 'goal', side: 'B' })
+    expect(error).not.toBeNull()
+  }, T)
+
+  test("20 · le tiers écrit dans la file de travaux", async () => {
+    const { error } = await outsiderC.from('jobs')
+      .insert({ match_id: ids.matchPrivate, type: 'ingest' })
+    expect(error).not.toBeNull()
+  }, T)
+
+  test('21 · le tiers écrit des statistiques joueur', async () => {
+    const { error } = await outsiderC.from('player_match_stats')
+      .insert({ match_id: ids.matchPrivate, lineup_id: ids.lineupPlayer, goals: 99 })
+    expect(error).not.toBeNull()
+  }, T)
+
+  test('22 · le tiers écrit des statistiques de match', async () => {
+    const { error } = await outsiderC.from('match_stats')
+      .insert({ match_id: ids.matchMinor, possession_a: 1 })
+    expect(error).not.toBeNull()
+  }, T)
+
+  test('23 · le tiers modifie le match privé', async () => {
+    const { data, error } = await outsiderC.from('matches')
+      .update({ score_a: 99 }).eq('id', ids.matchPrivate).select('id')
+    // Deux refus possibles : erreur explicite, ou 0 ligne modifiée.
+    expect(error !== null || (data ?? []).length === 0).toBe(true)
+  }, T)
+
+  test('24 · le tiers saisit un événement manuel via la RPC', async () => {
+    const { error } = await outsiderC.rpc('add_manual_event', {
+      p_match: ids.matchPrivate, p_t_ms: 5000, p_type: 'goal', p_side: 'B',
+    })
+    expect(error).not.toBeNull()
+  }, T)
+
+  test('25 · le tiers met un travail en file via la RPC', async () => {
+    const { error } = await outsiderC.rpc('enqueue_job', {
+      p_match_id: ids.matchPrivate, p_type: 'render',
+    })
+    expect(error).not.toBeNull()
+  }, T)
+})
+
+// ---------------------------------------------------------------------------
+// ACCÈS LÉGITIMES — un refus ici serait un bug de politique trop stricte.
+// ---------------------------------------------------------------------------
+describeDb('Accès autorisés (règle produit n°3 et partage par lien)', () => {
+  test('le joueur aligné lit SES clips sur un match privé', async () => {
+    const { data } = await playerC.from('clips').select('id')
+      .eq('match_id', ids.matchPrivate).eq('lineup_id', ids.lineupPlayer)
+    expect((data ?? []).length).toBe(1)
+  }, T)
+
+  test('le joueur aligné lit SES statistiques sur un match privé', async () => {
+    const { data } = await playerC.from('player_match_stats').select('match_id')
+      .eq('match_id', ids.matchPrivate).eq('lineup_id', ids.lineupPlayer)
+    expect((data ?? []).length).toBe(1)
+  }, T)
+
+  test('le propriétaire lit son match privé', async () => {
+    const { data } = await ownerC.from('matches').select('id').eq('id', ids.matchPrivate)
+    expect((data ?? []).length).toBe(1)
+  }, T)
+
+  test('un anonyme ouvre un match par son code exact (match_by_code)', async () => {
+    const { data, error } = await anonC.rpc('match_by_code', { p_code: ids.joinCodeLink })
+    expect(error).toBeNull()
+    expect((data ?? []).length).toBe(1)
+    expect(data![0].id).toBe(ids.matchLink)
+  }, T)
+
+  test('un code faux ne renvoie rien', async () => {
+    const { data } = await anonC.rpc('match_by_code', { p_code: 'CODE-FAUX' })
+    expect((data ?? []).length).toBe(0)
+  }, T)
+
+  test('le propriétaire voit les LIBELLÉS de ses clés via la vue dédiée', async () => {
+    const { data } = await ownerC.from('my_provider_keys').select('provider')
+    expect((data ?? []).length).toBe(1)
+  }, T)
+})
+
+// ---------------------------------------------------------------------------
+// PROTECTION DES MINEURS — déclencheur trg_minor_consent (0002_rls.sql).
+// ---------------------------------------------------------------------------
+describeDb('Protection des mineurs', () => {
+  test('un match alignant un mineur SANS consentement ne peut pas passer public', async () => {
+    const { error } = await ownerC.from('matches')
+      .update({ visibility: 'public' }).eq('id', ids.matchMinor).select('id')
+    expect(error).not.toBeNull()
+    expect(error!.message).toContain('Visibilité publique refusée')
+  }, T)
+
+  test('le même match passe public une fois le consentement accordé', async () => {
+    await admin.from('consents').insert({
+      profile_id: ids.minor, kind: 'minor_guardian', granted: true,
+      guardian_name: 'Parent Test', guardian_contact: '+221770000000',
+    })
+    const { error } = await ownerC.from('matches')
+      .update({ visibility: 'public' }).eq('id', ids.matchMinor).select('id')
+    expect(error).toBeNull()
+    // Retour à 'link' pour ne pas perturber les autres tests.
+    await admin.from('matches').update({ visibility: 'link' }).eq('id', ids.matchMinor)
+  }, T)
+})

@@ -16,7 +16,7 @@ class PitchProfile:
     is_estimated: bool = False
 
     @classmethod
-    def parse(cls, spec: str) -> "PitchProfile":
+    def parse(cls, spec: str) -> PitchProfile:
         """Accepte « 105x68 » ou « 40x20:small »."""
         geom, _, marking = spec.partition(":")
         length_s, _, width_s = geom.lower().partition("x")
