@@ -14,6 +14,48 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_sessions: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          kind: string
+          profile_id: string
+          revoked_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          expires_at: string
+          id?: string
+          kind: string
+          profile_id: string
+          revoked_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          kind?: string
+          profile_id?: string
+          revoked_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "admin_sessions_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "admin_sessions_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_log: {
         Row: {
           action: string
@@ -207,44 +249,232 @@ export type Database = {
           },
         ]
       }
+      competition_groups: {
+        Row: {
+          created_at: string
+          id: string
+          idx: number
+          name: string
+          phase_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          idx?: number
+          name: string
+          phase_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          idx?: number
+          name?: string
+          phase_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "competition_groups_phase_id_fkey"
+            columns: ["phase_id"]
+            isOneToOne: false
+            referencedRelation: "competition_phases"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      competition_phases: {
+        Row: {
+          competition_id: string
+          created_at: string
+          id: string
+          idx: number
+          kind: string
+          name: string
+        }
+        Insert: {
+          competition_id: string
+          created_at?: string
+          id?: string
+          idx?: number
+          kind?: string
+          name: string
+        }
+        Update: {
+          competition_id?: string
+          created_at?: string
+          id?: string
+          idx?: number
+          kind?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "competition_phases_competition_id_fkey"
+            columns: ["competition_id"]
+            isOneToOne: false
+            referencedRelation: "competitions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      competition_staff: {
+        Row: {
+          competition_id: string
+          created_at: string
+          profile_id: string
+          role: string
+        }
+        Insert: {
+          competition_id: string
+          created_at?: string
+          profile_id: string
+          role: string
+        }
+        Update: {
+          competition_id?: string
+          created_at?: string
+          profile_id?: string
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "competition_staff_competition_id_fkey"
+            columns: ["competition_id"]
+            isOneToOne: false
+            referencedRelation: "competitions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "competition_staff_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "competition_staff_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      competition_teams: {
+        Row: {
+          competition_id: string
+          created_at: string
+          group_id: string | null
+          status: string
+          team_id: string
+        }
+        Insert: {
+          competition_id: string
+          created_at?: string
+          group_id?: string | null
+          status?: string
+          team_id: string
+        }
+        Update: {
+          competition_id?: string
+          created_at?: string
+          group_id?: string | null
+          status?: string
+          team_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "competition_teams_competition_id_fkey"
+            columns: ["competition_id"]
+            isOneToOne: false
+            referencedRelation: "competitions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "competition_teams_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "competition_groups"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "competition_teams_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       competitions: {
         Row: {
           branding: Json
           created_at: string
+          created_by: string | null
+          deleted_at: string | null
+          ends_on: string | null
           format: string | null
           id: string
+          kind: string
           name: string
           org_id: string | null
           season: string | null
+          settings: Json
           slug: string | null
           sport: Database["public"]["Enums"]["sport_t"]
+          starts_on: string | null
           visibility: Database["public"]["Enums"]["visibility_t"]
         }
         Insert: {
           branding?: Json
           created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          ends_on?: string | null
           format?: string | null
           id?: string
+          kind?: string
           name: string
           org_id?: string | null
           season?: string | null
+          settings?: Json
           slug?: string | null
           sport?: Database["public"]["Enums"]["sport_t"]
+          starts_on?: string | null
           visibility?: Database["public"]["Enums"]["visibility_t"]
         }
         Update: {
           branding?: Json
           created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          ends_on?: string | null
           format?: string | null
           id?: string
+          kind?: string
           name?: string
           org_id?: string | null
           season?: string | null
+          settings?: Json
           slug?: string | null
           sport?: Database["public"]["Enums"]["sport_t"]
+          starts_on?: string | null
           visibility?: Database["public"]["Enums"]["visibility_t"]
         }
         Relationships: [
+          {
+            foreignKeyName: "competitions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "competitions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "competitions_org_id_fkey"
             columns: ["org_id"]
@@ -456,6 +686,66 @@ export type Database = {
           },
         ]
       }
+      invitations: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          expires_at: string
+          id: string
+          invited_email: string | null
+          max_uses: number
+          revoked_at: string | null
+          role: string
+          scope_id: string
+          scope_type: string
+          token_hash: string
+          used_count: number
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          expires_at: string
+          id?: string
+          invited_email?: string | null
+          max_uses?: number
+          revoked_at?: string | null
+          role: string
+          scope_id: string
+          scope_type: string
+          token_hash: string
+          used_count?: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string
+          id?: string
+          invited_email?: string | null
+          max_uses?: number
+          revoked_at?: string | null
+          role?: string
+          scope_id?: string
+          scope_type?: string
+          token_hash?: string
+          used_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invitations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invitations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       jobs: {
         Row: {
           attempts: number
@@ -582,6 +872,7 @@ export type Database = {
         Row: {
           guest_name: string | null
           id: string
+          is_captain: boolean
           match_id: string
           match_team_id: string
           minute_in: number
@@ -593,6 +884,7 @@ export type Database = {
         Insert: {
           guest_name?: string | null
           id?: string
+          is_captain?: boolean
           match_id: string
           match_team_id: string
           minute_in?: number
@@ -604,6 +896,7 @@ export type Database = {
         Update: {
           guest_name?: string | null
           id?: string
+          is_captain?: boolean
           match_id?: string
           match_team_id?: string
           minute_in?: number
@@ -636,6 +929,101 @@ export type Database = {
           },
           {
             foreignKeyName: "match_lineups_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      match_score_confirmations: {
+        Row: {
+          created_at: string
+          id: string
+          match_id: string
+          profile_id: string
+          score_a: number
+          score_b: number
+          side: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          match_id: string
+          profile_id: string
+          score_a: number
+          score_b: number
+          side: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          match_id?: string
+          profile_id?: string
+          score_a?: number
+          score_b?: number
+          side?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_score_confirmations_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_score_confirmations_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_score_confirmations_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      match_staff: {
+        Row: {
+          created_at: string
+          match_id: string
+          profile_id: string
+          role: string
+        }
+        Insert: {
+          created_at?: string
+          match_id: string
+          profile_id: string
+          role: string
+        }
+        Update: {
+          created_at?: string
+          match_id?: string
+          profile_id?: string
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_staff_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_staff_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_staff_profile_id_fkey"
             columns: ["profile_id"]
             isOneToOne: false
             referencedRelation: "profiles_public"
@@ -764,6 +1152,7 @@ export type Database = {
           competition_id: string | null
           confidence: number | null
           created_at: string
+          deleted_at: string | null
           format: Database["public"]["Enums"]["match_format_t"]
           half_minutes: number
           halves: number
@@ -776,6 +1165,7 @@ export type Database = {
           pitch_profile_id: string | null
           score_a: number
           score_b: number
+          score_set_by: string | null
           score_source: Database["public"]["Enums"]["src_quality_t"]
           sport: Database["public"]["Enums"]["sport_t"]
           status: string
@@ -786,6 +1176,7 @@ export type Database = {
           competition_id?: string | null
           confidence?: number | null
           created_at?: string
+          deleted_at?: string | null
           format?: Database["public"]["Enums"]["match_format_t"]
           half_minutes?: number
           halves?: number
@@ -798,6 +1189,7 @@ export type Database = {
           pitch_profile_id?: string | null
           score_a?: number
           score_b?: number
+          score_set_by?: string | null
           score_source?: Database["public"]["Enums"]["src_quality_t"]
           sport?: Database["public"]["Enums"]["sport_t"]
           status?: string
@@ -808,6 +1200,7 @@ export type Database = {
           competition_id?: string | null
           confidence?: number | null
           created_at?: string
+          deleted_at?: string | null
           format?: Database["public"]["Enums"]["match_format_t"]
           half_minutes?: number
           halves?: number
@@ -820,6 +1213,7 @@ export type Database = {
           pitch_profile_id?: string | null
           score_a?: number
           score_b?: number
+          score_set_by?: string | null
           score_source?: Database["public"]["Enums"]["src_quality_t"]
           sport?: Database["public"]["Enums"]["sport_t"]
           status?: string
@@ -860,6 +1254,20 @@ export type Database = {
             columns: ["pitch_profile_id"]
             isOneToOne: false
             referencedRelation: "pitch_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_score_set_by_fkey"
+            columns: ["score_set_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_score_set_by_fkey"
+            columns: ["score_set_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
             referencedColumns: ["id"]
           },
           {
@@ -919,6 +1327,7 @@ export type Database = {
           city: string | null
           country: string | null
           created_at: string
+          deleted_at: string | null
           id: string
           kind: Database["public"]["Enums"]["org_kind_t"]
           logo_url: string | null
@@ -930,6 +1339,7 @@ export type Database = {
           city?: string | null
           country?: string | null
           created_at?: string
+          deleted_at?: string | null
           id?: string
           kind?: Database["public"]["Enums"]["org_kind_t"]
           logo_url?: string | null
@@ -941,6 +1351,7 @@ export type Database = {
           city?: string | null
           country?: string | null
           created_at?: string
+          deleted_at?: string | null
           id?: string
           kind?: Database["public"]["Enums"]["org_kind_t"]
           logo_url?: string | null
@@ -1016,6 +1427,39 @@ export type Database = {
           {
             foreignKeyName: "pitch_profiles_created_by_fkey"
             columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      platform_roles: {
+        Row: {
+          created_at: string
+          profile_id: string
+          role: string
+        }
+        Insert: {
+          created_at?: string
+          profile_id: string
+          role: string
+        }
+        Update: {
+          created_at?: string
+          profile_id?: string
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_roles_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "platform_roles_profile_id_fkey"
+            columns: ["profile_id"]
             isOneToOne: false
             referencedRelation: "profiles_public"
             referencedColumns: ["id"]
@@ -1210,6 +1654,53 @@ export type Database = {
             columns: ["match_id"]
             isOneToOne: false
             referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profile_guardians: {
+        Row: {
+          created_at: string
+          guardian_id: string
+          profile_id: string
+        }
+        Insert: {
+          created_at?: string
+          guardian_id: string
+          profile_id: string
+        }
+        Update: {
+          created_at?: string
+          guardian_id?: string
+          profile_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_guardians_guardian_id_fkey"
+            columns: ["guardian_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_guardians_guardian_id_fkey"
+            columns: ["guardian_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_guardians_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profile_guardians_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
             referencedColumns: ["id"]
           },
         ]
@@ -1482,6 +1973,7 @@ export type Database = {
         Row: {
           position: string | null
           profile_id: string
+          roles: string[]
           shirt_number: number | null
           status: string
           team_id: string
@@ -1489,6 +1981,7 @@ export type Database = {
         Insert: {
           position?: string | null
           profile_id: string
+          roles?: string[]
           shirt_number?: number | null
           status?: string
           team_id: string
@@ -1496,6 +1989,7 @@ export type Database = {
         Update: {
           position?: string | null
           profile_id?: string
+          roles?: string[]
           shirt_number?: number | null
           status?: string
           team_id?: string
@@ -1529,31 +2023,37 @@ export type Database = {
           colors: Json
           created_at: string
           created_by: string | null
+          deleted_at: string | null
           id: string
           kind: Database["public"]["Enums"]["team_kind_t"]
           logo_url: string | null
           name: string
           org_id: string | null
+          visibility: string
         }
         Insert: {
           colors?: Json
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
           id?: string
           kind?: Database["public"]["Enums"]["team_kind_t"]
           logo_url?: string | null
           name: string
           org_id?: string | null
+          visibility?: string
         }
         Update: {
           colors?: Json
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
           id?: string
           kind?: Database["public"]["Enums"]["team_kind_t"]
           logo_url?: string | null
           name?: string
           org_id?: string | null
+          visibility?: string
         }
         Relationships: [
           {
@@ -1735,8 +2235,40 @@ export type Database = {
         }
         Relationships: []
       }
+      standings: {
+        Row: {
+          competition_id: string | null
+          drawn: number | null
+          goal_diff: number | null
+          goals_against: number | null
+          goals_for: number | null
+          lost: number | null
+          played: number | null
+          points: number | null
+          team_id: string | null
+          team_label: string | null
+          won: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_teams_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_competition_id_fkey"
+            columns: ["competition_id"]
+            isOneToOne: false
+            referencedRelation: "competitions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
+      accept_invitation: { Args: { p_token: string }; Returns: Json }
       add_manual_event: {
         Args: {
           p_half?: number
@@ -1748,6 +2280,8 @@ export type Database = {
         }
         Returns: number
       }
+      admin_mode_active: { Args: never; Returns: boolean }
+      can_read_competition: { Args: { p_comp: string }; Returns: boolean }
       can_read_match: { Args: { p_match: string }; Returns: boolean }
       can_write_match: { Args: { p_match: string }; Returns: boolean }
       claim_next_job: {
@@ -1786,6 +2320,20 @@ export type Database = {
         }
         Returns: undefined
       }
+      create_invitation: {
+        Args: {
+          p_invited_email?: string
+          p_max_uses?: number
+          p_role: string
+          p_scope_id: string
+          p_scope_type: string
+          p_ttl_hours?: number
+        }
+        Returns: {
+          id: string
+          token: string
+        }[]
+      }
       credits_balance: {
         Args: { p_org?: string; p_owner?: string }
         Returns: number
@@ -1799,6 +2347,8 @@ export type Database = {
         }
         Returns: boolean
       }
+      disable_admin_mode: { Args: never; Returns: boolean }
+      enable_admin_mode: { Args: { p_kind?: string }; Returns: string }
       enqueue_job: {
         Args: {
           p_match_id: string
@@ -1818,16 +2368,23 @@ export type Database = {
         }
         Returns: undefined
       }
+      has_role: {
+        Args: { p_roles: string[]; p_scope_id: string; p_scope_type: string }
+        Returns: boolean
+      }
       is_minor: { Args: { p_birth_year: number }; Returns: boolean }
       is_my_lineup: { Args: { p_lineup: string }; Returns: boolean }
       is_org_admin: { Args: { p_org: string }; Returns: boolean }
       is_org_member: { Args: { p_org: string }; Returns: boolean }
+      is_super_admin: { Args: never; Returns: boolean }
+      is_team_member: { Args: { p_team: string }; Returns: boolean }
       match_by_code: {
         Args: { p_code: string }
         Returns: {
           competition_id: string | null
           confidence: number | null
           created_at: string
+          deleted_at: string | null
           format: Database["public"]["Enums"]["match_format_t"]
           half_minutes: number
           halves: number
@@ -1840,6 +2397,7 @@ export type Database = {
           pitch_profile_id: string | null
           score_a: number
           score_b: number
+          score_set_by: string | null
           score_source: Database["public"]["Enums"]["src_quality_t"]
           sport: Database["public"]["Enums"]["sport_t"]
           status: string
@@ -1853,8 +2411,35 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      moderate_unpublish_competition: {
+        Args: { p_comp: string }
+        Returns: boolean
+      }
+      moderate_unpublish_match: { Args: { p_match: string }; Returns: boolean }
+      my_role_level: {
+        Args: { p_scope_id: string; p_scope_type: string }
+        Returns: number
+      }
+      propose_score: {
+        Args: { p_match: string; p_score_a: number; p_score_b: number }
+        Returns: string
+      }
+      revoke_invitation: { Args: { p_invitation: string }; Returns: boolean }
+      role_level: {
+        Args: { p_role: string; p_scope_type: string }
+        Returns: number
+      }
       safe_uuid: { Args: { p_text: string }; Returns: string }
+      soft_delete_competition: { Args: { p_comp: string }; Returns: boolean }
+      soft_delete_match: { Args: { p_match: string }; Returns: string }
+      soft_delete_organization: { Args: { p_org: string }; Returns: boolean }
+      soft_delete_team: { Args: { p_team: string }; Returns: boolean }
+      support_mode_active: { Args: never; Returns: boolean }
       undo_last_manual_event: { Args: { p_match: string }; Returns: boolean }
+      validate_score: {
+        Args: { p_match: string; p_score_a: number; p_score_b: number }
+        Returns: boolean
+      }
     }
     Enums: {
       consent_kind_t:
