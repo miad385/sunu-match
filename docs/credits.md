@@ -3,3 +3,5 @@
 | Date | Sprint | Modèle | Tokens in | Tokens out | Coût estimé HT | Ce qui a coûté le plus cher |
 |------|--------|--------|-----------|------------|----------------|------------------------------|
 |      | 0      |        |           |            |                |                              |
+| 2026-11-30 | 1b (partiel : code seulement, base non appliquée) | Kimi Work (agent local) | n/d | n/d | n/d (abonnement local, pas de compteur tokens exposé) | Lecture des 5 migrations (1 122 lignes) pour écrire rls.spec.ts au plus près du schéma |
+| 2026-11-30 | 1b-exec (migrations appliquées, 33/33 RLS, seed+purge, 0006, préview Netlify) | Kimi Work (agent local) | n/d | n/d | n/d (abonnement local) + 0 $ côté Supabase/Netlify (offres existantes, aucun achat) | Installation npm (509 paquets) et venv worker ; diagnostics d'accès sans Docker |
