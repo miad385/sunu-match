@@ -207,7 +207,7 @@ def cut_clip(
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
         str(out_path),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"montage du clip impossible : {proc.stderr[-600:]}")
     return out_path
@@ -236,7 +236,7 @@ def build_reel(
     proc = subprocess.run(
         ["ffmpeg", "-hide_banner", "-v", "error", "-y", "-f", "concat", "-safe", "0",
          "-i", str(listing), "-c", "copy", "-movflags", "+faststart", str(out_path)],
-        capture_output=True, text=True, timeout=900,
+        capture_output=True, text=True, timeout=900, check=False,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"assemblage de la bobine impossible : {proc.stderr[-600:]}")

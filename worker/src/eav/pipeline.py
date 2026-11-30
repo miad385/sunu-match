@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .config import PitchProfile, SETTINGS
+from .config import SETTINGS, PitchProfile
 from .ingest import audio_energy, concat_segments, estimate_shake, make_hls, make_proxy, make_thumbs, probe
 from .jobs import CostMeter
 

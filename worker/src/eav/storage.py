@@ -65,7 +65,7 @@ class Storage:
             try:
                 self.cold.upload_file(str(local), "masters", key)
                 return PutResult(uri=f"cold://masters/{key}", tier="cold", bytes=local.stat().st_size)
-            except Exception:  # noqa: BLE001 — toute panne du serveur maison est traitée pareil
+            except Exception:  # noqa: BLE001, S110 — panne du serveur maison : repli voulu vers le chaud
                 pass
         res = self.put_hot(local, f"pending-cold/{key}", "video/mp4")
         return PutResult(uri=res.uri, tier=res.tier, bytes=res.bytes, pending_cold_move=True)

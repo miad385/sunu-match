@@ -23,7 +23,7 @@ class FfmpegError(RuntimeError):
 
 
 def _run(cmd: list[str], timeout: int = 3600) -> str:
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
     if proc.returncode != 0:
         raise FfmpegError(f"{' '.join(cmd[:3])}… : {proc.stderr[-800:]}")
     return proc.stdout
@@ -184,7 +184,7 @@ def audio_energy(src: str | Path, window_s: float = 1.0) -> AudioEnergy:
     proc = subprocess.run(
         ["ffmpeg", "-hide_banner", "-v", "quiet", "-i", str(src),
          "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
-        capture_output=True, timeout=1800,
+        capture_output=True, timeout=1800, check=False,
     )
     if proc.returncode != 0 or not proc.stdout:
         return AudioEnergy()

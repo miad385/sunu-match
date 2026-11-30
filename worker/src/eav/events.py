@@ -82,7 +82,7 @@ def possession_segments(
     déviation. Sans ce seuil, la possession oscille à chaque image.
     """
     segs: list[PossessionSegment] = []
-    min_frames = max(1, int(round(min_hold_s / dt)))
+    min_frames = max(1, round(min_hold_s / dt))
     start = 0
     current = carrier[0] if len(carrier) else NO_CARRIER
     for t in range(1, len(carrier) + 1):
@@ -206,7 +206,7 @@ def detect_shots(
     """
     events: list[Event] = []
     goals = {"A": np.array([length_m, width_m / 2.0]), "B": np.array([0.0, width_m / 2.0])}
-    lookback = max(1, int(round(0.6 / dt)))
+    lookback = max(1, round(0.6 / dt))
     cooldown = 0
     for t in range(1, len(ball_m)):
         if cooldown > 0:
@@ -262,7 +262,7 @@ def detect_shots(
                 meta={"speed_ms": round(speed, 1), "distance_m": round(dist, 1)},
             )
         )
-        cooldown = int(round(1.5 / dt))
+        cooldown = round(1.5 / dt)
     return events
 
 
@@ -334,7 +334,7 @@ def detect_goals(
         reasons = ["franchissement"]
 
         # Confirmation 2 : arrêt du jeu dans les 5 secondes qui suivent.
-        win = slice(t, min(n, t + int(round(5.0 / dt))))
+        win = slice(t, min(n, t + round(5.0 / dt)))
         seg = ball_m[win]
         finite = seg[np.all(np.isfinite(seg), axis=1)]
         if len(finite) >= 2:
@@ -344,7 +344,7 @@ def detect_goals(
                 reasons.append("arret_du_jeu")
 
         # Confirmation 3 : reprise au centre dans les 90 secondes.
-        restart = slice(t, min(n, t + int(round(90.0 / dt))))
+        restart = slice(t, min(n, t + round(90.0 / dt)))
         rseg = ball_m[restart]
         rfinite = rseg[np.all(np.isfinite(rseg), axis=1)]
         if len(rfinite):
@@ -371,7 +371,7 @@ def detect_goals(
                 meta={"confirmations": reasons, "y_crossing_m": round(y_cross, 2)},
             )
         )
-        t += int(round(10.0 / dt))  # on ne redétecte pas le même but
+        t += round(10.0 / dt)  # on ne redétecte pas le même but
     return events
 
 

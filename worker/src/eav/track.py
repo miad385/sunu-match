@@ -23,7 +23,7 @@ class Track:
     last_seen: int = -1
 
     def centroid(self) -> tuple[float, float]:
-        x1, y1, x2, y2 = self.boxes[-1]
+        x1, _y1, x2, y2 = self.boxes[-1]
         return ((x1 + x2) / 2.0, y2)
 
 
@@ -109,14 +109,14 @@ def reject_offpitch_tracks(
     return keep
 
 
-def tracks_to_table(tracks: list[Track], positions_m: dict[int, np.ndarray] | None = None) -> "object":
+def tracks_to_table(tracks: list[Track], positions_m: dict[int, np.ndarray] | None = None) -> object:
     import polars as pl
 
     rows: dict[str, list] = {"track_id": [], "frame": [], "x_px": [], "y_px": [], "x_m": [], "y_m": []}
     for t in tracks:
         pts = positions_m.get(t.track_id) if positions_m else None
         for i, frame in enumerate(t.frames):
-            x1, y1, x2, y2 = t.boxes[i]
+            x1, _y1, x2, y2 = t.boxes[i]
             rows["track_id"].append(t.track_id)
             rows["frame"].append(frame)
             rows["x_px"].append((x1 + x2) / 2.0)
