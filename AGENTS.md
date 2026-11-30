@@ -54,7 +54,14 @@ Marché principal : Sénégal / Afrique de l'Ouest. Langue de l'interface : fran
 5. Si une spécification de docs/ te semble fausse, tu le dis AVANT d'écrire le code.
 6. Si une tâche dépasse 10 fichiers, tu me proposes de la découper.
 
-## Documentation de référence (à lire à la demande, pas systématiquement)
+## Documentation de référence
+- docs/00-ETAT-DU-PROJET.md  **À LIRE EN PREMIER, avant ce fichier** : où en est le
+  projet, ce qui est prouvé, ce qui ne l'est pas, la prochaine action. À mettre à
+  jour à la fin de chaque session.
+- docs/CONTINUER-SUR-KIMI.md installation, déblocage Supabase, prompts des sprints
+- docs/startup-factory-os/   le système IA Startup Factory (modules 00 à 22)
+
+## Autres documents (à lire à la demande, pas systématiquement)
 - docs/02-prd.md            parcours, modèle de domaine, paliers matériels, statistiques
 - docs/03-architecture.md   ADR, schéma SQL, pipeline IA, stockage, sécurité
 - docs/07-tests.md          protocole de validation sur vidéos réelles
