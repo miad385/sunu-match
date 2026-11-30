@@ -51,14 +51,21 @@ if (!envReady) {
 }
 const describeDb = envReady ? describe : describe.skip
 
+// En CI les variables sont absentes : des valeurs de repli évitent que
+// createClient lève une erreur à l'import (les tests sont de toute façon
+// ignorés sans .env — voir describeDb).
+const safeUrl = URL ?? 'https://ci-sans-env.invalid'
+const safeAnon = ANON ?? 'cle-absente-en-ci'
+const safeService = SERVICE ?? 'cle-absente-en-ci'
+
 // Client d'administration : contourne la RLS. Uniquement pour les fixtures.
-const admin = createClient(URL, SERVICE, {
+const admin = createClient(safeUrl, safeService, {
   auth: { persistSession: false, autoRefreshToken: false },
 })
 
 /** Client soumis à la RLS, connecté comme l'utilisateur donné. */
 async function clientAs(email: string, password: string): Promise<SupabaseClient> {
-  const c = createClient(URL, ANON, { auth: { persistSession: false, autoRefreshToken: false } })
+  const c = createClient(safeUrl, safeAnon, { auth: { persistSession: false, autoRefreshToken: false } })
   const { error } = await c.auth.signInWithPassword({ email, password })
   if (error) throw new Error(`Connexion impossible pour ${email} : ${error.message}`)
   return c
@@ -81,7 +88,7 @@ const MINOR_BIRTH_YEAR = new Date().getFullYear() - 15
 let ownerC: SupabaseClient
 let playerC: SupabaseClient
 let outsiderC: SupabaseClient
-const anonC = createClient(URL, ANON, { auth: { persistSession: false, autoRefreshToken: false } })
+const anonC = createClient(safeUrl, safeAnon, { auth: { persistSession: false, autoRefreshToken: false } })
 
 const ids = {
   owner: '', player: '', outsider: '', minor: '',
