@@ -18,3 +18,4 @@ data/
 .netlify/
 supabase/.temp/
 *.egg-info/
+scripts/.e2e-c7.json
