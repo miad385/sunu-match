@@ -214,6 +214,13 @@ function run(code, title, cmd, cwd = ROOT, env = {}) {
   if (r.status === 0) {
     const m = out.match(/Tests\s+(\d+ passed[^\n]*)/) || out.match(/(\d+ passed[^\n]*)/)
     add(code, 'OK', `${title} (${secs} s)`, m ? m[1].trim() : '')
+    // Un « vert » obtenu en ignorant des tests ne prouve rien : ffmpeg absent du PATH,
+    // .env manquant… Le relais l'a déjà vécu (15 tests worker et 33 tests RLS ignorés).
+    const sk = out.match(/(\d+)\s+skipped/)
+    if (sk && Number(sk[1]) > 0) {
+      add(`${code}s`, 'MAJEUR', `${title} : ${sk[1]} test(s) IGNORÉ(S)`,
+        'Vert trompeur. Causes connues : ffmpeg absent du PATH (worker), .env absent (RLS).')
+    }
   } else {
     const tail = out.trim().split('\n').slice(-6).join(' ⏎ ')
     add(code, 'BLOQUANT', `${title} ÉCHOUE (${secs} s)`, tail.slice(0, 600))
