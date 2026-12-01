@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C4** | **Claude (contrôle)** | **CLÔTURÉ par GPT (Codex)**. PR #2 ouverte pour contrôle, puis décision de fusion de Miad (D-12) | 01/12/2026 |
+| **C4** | **Miad (tests)** | **CLÔTURÉ par GPT, VALIDÉ par Claude** (01/12, 07 h 05). Miad teste la préview `https://c4-0a9d178--sunu-match.netlify.app` (Espaces, webcam 2 min 30, fichier de plus de 50 Mo). Ensuite : fusion de la PR #2, puis mise en production, **deux gestes distincts (D-14)**. **Aucun constructeur ne démarre de cycle avant le prompt C5 de Claude** | 01/12/2026, 07 h 05 |
 
 ## Plan C4
 
@@ -48,7 +48,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-13. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-14. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.

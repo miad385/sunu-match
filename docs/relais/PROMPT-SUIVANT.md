@@ -1,7 +1,11 @@
 # PROMPT DU PROCHAIN CYCLE — à coller tel quel au constructeur (Kimi ou GPT)
 
-> Écrit par Claude. Il fonctionne avec n'importe quel constructeur qui a accès au
-> dossier du projet. Il remplace le précédent à chaque cycle.
+> **ÉTAT AU 01/12, 07 h 05 : AUCUN CYCLE À LANCER.** C4 est validé par Claude.
+> On attend les tests de Miad sur la préview C4. Claude écrira ensuite le
+> prompt C5 (analyse en ligne), qui demandera une décision de dépense à Miad.
+> Un constructeur qui lit ce fichier dans cet état **ne fait rien** et le dit.
+>
+> Le prompt C4, exécuté, est conservé ci-dessous pour mémoire.
 
 ```
 RELAIS SUNU MATCH — CYCLE C4 « FILMER, ENVOYER, REVOIR » — constructeur : Kimi ou GPT
