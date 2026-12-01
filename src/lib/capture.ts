@@ -9,7 +9,7 @@
  *  - iOS  : capture native (<input type="file" capture>) — l'application Caméra
  *           du système enregistre de façon fiable, l'utilisateur importe ensuite.
  *  - Autres : enregistrement SEGMENTÉ. On arrête et on relance le recorder
- *           toutes les 5 minutes, ce qui produit des fichiers complets et
+ *           toutes les 60 secondes par défaut, ce qui produit des fichiers complets et
  *           lisibles indépendamment (contrairement aux morceaux de `timeslice`,
  *           qui ne sont pas des fichiers valides pris isolément).
  */
@@ -71,13 +71,14 @@ export interface SegmentPayload {
   startedAt: number
   durationMs: number
   mimeType: string
+  final: boolean
 }
 
 export interface SegmentedRecorderOptions {
-  /** Durée d'un segment. 5 minutes : assez court pour limiter la perte, assez long pour ne pas multiplier les fichiers. */
+  /** Durée d'un segment. La valeur par défaut vise le plafond de l'offre Free. */
   segmentMs?: number
   videoBitsPerSecond?: number
-  onSegment: (s: SegmentPayload) => void
+  onSegment: (s: SegmentPayload) => void | Promise<void>
   onError?: (e: Error) => void
   onStateChange?: (state: RecorderState) => void
 }
@@ -93,13 +94,16 @@ export class SegmentedRecorder {
   private rotateTimer: number | null = null
   private wakeLock: { release: () => Promise<void> } | null = null
   private stopping = false
+  private pendingStop: Promise<void> = Promise.resolve()
+  private pendingSave: Promise<void> = Promise.resolve()
   private readonly segmentMs: number
   private readonly opts: SegmentedRecorderOptions
   state: RecorderState = 'idle'
 
   constructor(opts: SegmentedRecorderOptions) {
     this.opts = opts
-    this.segmentMs = opts.segmentMs ?? 5 * 60 * 1000
+    const seconds = Number(import.meta.env.VITE_SEGMENT_SECONDS)
+    this.segmentMs = opts.segmentMs ?? (seconds > 0 && seconds <= 2_147_483 ? seconds * 1000 : 60_000)
   }
 
   private setState(s: RecorderState) {
@@ -137,7 +141,7 @@ export class SegmentedRecorder {
         this.stream,
         mimeType
           ? { mimeType, videoBitsPerSecond: this.opts.videoBitsPerSecond ?? 4_000_000 }
-          : undefined,
+          : { videoBitsPerSecond: this.opts.videoBitsPerSecond ?? 4_000_000 },
       )
     } catch (e) {
       this.setState('error')
@@ -153,21 +157,28 @@ export class SegmentedRecorder {
       this.setState('error')
       this.opts.onError?.(new Error(`MediaRecorder: ${(ev as unknown as { error?: Error }).error?.message ?? 'erreur'}`))
     }
-    this.recorder.onstop = () => {
+    const recorder = this.recorder
+    let segmentClosed!: () => void
+    this.pendingStop = new Promise((resolve) => { segmentClosed = resolve })
+    recorder.onstop = () => {
       const blob = new Blob(this.chunks, { type: this.recorder?.mimeType || mimeType || 'video/webm' })
       const durationMs = Date.now() - this.segmentStart
       if (blob.size > 0) {
-        this.opts.onSegment({
+        const segment: SegmentPayload = {
           idx: this.idx++,
           blob,
           startedAt: this.segmentStart,
           durationMs,
           mimeType: blob.type,
-        })
+          final: this.stopping,
+        }
+        this.pendingSave = this.pendingSave
+          .then(() => this.opts.onSegment(segment))
+          .catch((error: Error) => { this.opts.onError?.(error) })
       }
       this.chunks = []
       if (!this.stopping) this.startSegment()
-      else this.setState('stopped')
+      segmentClosed()
     }
     this.recorder.start()
     this.setState('recording')
@@ -192,7 +203,10 @@ export class SegmentedRecorder {
     document.removeEventListener('visibilitychange', this.onVisibility)
     if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop()
     this.stream?.getTracks().forEach((t) => t.stop())
+    await this.pendingStop
+    await this.pendingSave
     await this.releaseWakeLock()
+    this.setState('stopped')
   }
 
   private async acquireWakeLock() {
