@@ -1,21 +1,56 @@
-# Lancer le worker d’ingestion sur Windows
+# Lancer les workers sur Windows
 
-Le worker traite les vidéos déjà envoyées dans Supabase et publie l’aperçu
-privé. Dans le clone `C:\dev\sunu-match`, l’environnement Python du worker
-et FFmpeg sont déjà installés. Le fichier `.env` local doit contenir
+Deux workers tournent sur le PC, chacun dans sa propre fenêtre PowerShell :
+
+- **ingestion** (CPU) : transforme les vidéos envoyées en aperçu privé
+  (proxy MP4, pics sonores, indice de stabilité) ;
+- **détection** (carte NVIDIA) : repère et suit les joueurs et le ballon
+  sur l'aperçu, puis dépose les mesures et le résumé lisible par l'équipe.
+
+Dans le clone `C:\dev\sunu-match`, l'environnement Python du worker et
+FFmpeg sont déjà installés. Le fichier `.env` local doit contenir
 `VITE_SUPABASE_URL` (ou `SUPABASE_URL`) et
 `SUPABASE_SERVICE_ROLE_KEY`. Garde cette clé côté worker.
+
+## Fenêtre 1 — ingestion (CPU)
 
 ```powershell
 cd C:\dev\sunu-match
 .\worker\.venv\Scripts\python.exe -m eav.cli work --poll-seconds 10
 ```
 
-Laisse la fenêtre et le PC allumés pendant l’essai. Après « Vidéo reçue, en
-attente d’analyse », la fiche affiche « Analyse en cours », puis l’aperçu ou
-un motif d’échec. L’option `--once` traite au plus un job. Pour arrêter la
-boucle, appuie sur **Ctrl+C**, de préférence après le job courant.
+## Fenêtre 2 — détection (GPU NVIDIA)
 
-Si l’aperçu dépasse 50 Mo, les segments bruts restent accessibles aux
-responsables du match. Voir [worker/README.md](../../worker/README.md) pour
+```powershell
+cd C:\dev\sunu-match
+.\worker\.venv\Scripts\python.exe -m eav.cli work --provider local-gpu --poll-seconds 10
+```
+
+Les deux fenêtres peuvent tourner en même temps : l'ingestion ne prend que
+les travaux d'ingestion, la détection que les travaux de détection.
+
+## Pendant l'essai
+
+Laisse les fenêtres et le PC allumés. Après « Vidéo reçue, en attente
+d'analyse », la fiche affiche « Analyse en cours », puis l'aperçu, puis les
+tuiles « Joueurs détectés » et « Ballon visible ». L'option `--once` traite
+au plus un job.
+
+Chaque worker prend un bail de 3 minutes et le renouvelle toutes les
+minutes. Si le PC s'éteint en plein calcul, le travail est déclaré en échec
+au plus 3 minutes plus tard, et un responsable du match peut cliquer
+« Relancer l'analyse » sur la fiche.
+
+## Arrêter
+
+Appuie sur **Ctrl+C** dans chaque fenêtre, de préférence après le job
+courant. Un arrêt brutal est sans danger : le travail sera marqué en échec
+et pourra être relancé depuis la fiche du match.
+
+## Limites connues
+
+Si l'aperçu dépasse 50 Mo, les segments bruts restent accessibles aux
+responsables du match. La détection exige la carte NVIDIA du PC ; sans elle,
+le worker `local-gpu` refuse de démarrer (pas de repli silencieux sur le
+processeur). Voir [worker/README.md](../../worker/README.md) pour
 réinstaller les prérequis.

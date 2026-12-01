@@ -92,7 +92,7 @@ def test_mapping_classes_coco_brutes() -> None:
     class StubModel:
         """predict simulé : une personne (1), un ballon (37), une voiture (3)."""
 
-        def predict(self, frame, threshold: float):  # noqa: ANN001, ANN202
+        def predict(self, frame, threshold: float):
             class Res:
                 xyxy = np.array([[0, 0, 10, 20], [5, 5, 8, 8], [0, 0, 50, 30]], dtype=float)
                 confidence = np.array([0.9, 0.8, 0.99])

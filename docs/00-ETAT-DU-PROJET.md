@@ -1,5 +1,5 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
-**Dernière mise à jour :** 01/12/2026 (Dakar) · **Dépôt :** `miad385/sunu-match` · **Branche :** `sprint-2-roles`
+**Dernière mise à jour :** 01/12/2026 (Dakar) · **Dépôt :** `miad385/sunu-match` · **Branche :** `c6-detection`
 
 > Ce fichier détaille l’avancement. Pour reprendre un cycle, lire d’abord
 > `RELAIS.md` puis `docs/relais/PASSATION.md`. Mettre cette page à jour en fin
@@ -102,16 +102,22 @@ local publie l’aperçu MP4 et les pics pour les membres autorisés à lire
 le match. L’essai synthétique a pris 8,78 s de calcul pour 2 min 10 s de
 vidéo. Voir `docs/bench.md` et `docs/worker/LANCER-LE-WORKER.md`.
 
-### Worker d'analyse — **45 tests verts**
-`worker/` : ingestion, géométrie, événements, rendu — inchangés en phase B.
-`detect.py`/`track.py` : non exécutés (poids + GPU). Modal : non déployé.
+### Worker d'analyse — **54 tests verts** (+ 1 test « gpu » local, désélectionné en CI)
+`worker/` : ingestion, géométrie, événements, rendu. **Cycle C6** : le job
+`detect` tourne sur la carte NVIDIA locale (D-17, zéro dépense) — RF-DETR
+Base (Apache 2.0), classes COCO brutes (1 = personne, 37 = ballon), suivi
+simple, Parquet dans `datasets`, `summary.json` dans `proxies`. Prouvé sur
+la vidéo SN Boys : 16 joueurs/image en médiane, ballon visible 48,2 % du
+temps, 64,3 s GPU par minute de vidéo (`docs/bench.md`). Les pistes se
+fragmentent encore (durée médiane 4 images) : le suivi individuel est C7.
+Modal : non déployé.
 
 ### Infrastructure
 | Service | État |
 |---------|------|
 | **GitHub** | ✅ `miad385/sunu-match` ; sprint 1b mergé (PR #1) ; branche `sprint-2-roles` active |
 | **Netlify** | ✅ prévisualisation en ligne avec SSO d’équipe (D-03). |
-| **Supabase** | ✅ 16 migrations dans l’historique distant et verrouillées, 67 tests RLS verts. CLI v3.4.0 (`--remote`). |
+| **Supabase** | ✅ 17 migrations dans l’historique distant et verrouillées, 78 tests RLS verts (67 + 11 C6). CLI v3.4.0 (`--remote`). |
 | **Modal (GPU)** | ❌ compte non créé. Bloquant seulement pour l'inférence. |
 | **Cloudflare R2 / Stream** | ❌ non configuré. |
 | **Serveur SSK 3 To** | ❌ tunnel non configuré. |
@@ -133,12 +139,13 @@ vidéo. Voir `docs/bench.md` et `docs/worker/LANCER-LE-WORKER.md`.
 
 ## 3. La prochaine action, dans l'ordre
 
-1. **Phase F** : l’ingestion locale sans HLS a abouti. Les mesures sont dans
-   `docs/bench.md` (terrain 105 × 68 m estimé, D-09). Miad vérifiera la
-   correspondance entre pics sonores et buts.
-2. **Prévisualisation** : Miad compare Espaces en mode normal et admin,
-   relit les trois segments d’une captation webcam et vérifie le message
-   d’import d’un fichier de plus de 50 Mo.
+1. **Contrôle C6** : Claude vérifie la PR `c6-detection → main` (CI verte,
+   préview `c6-*` à l'état ready), puis Miad teste : extrait annoté local
+   `controle.mp4`, deux workers lancés, captation webcam de 2 min jusqu'aux
+   tuiles « Joueurs détectés » / « Ballon visible », reprise après arrêt
+   brutal du worker, mention « Score non mesuré » sur un match sans analyse.
+2. **C7 (proposé)** : suivi individuel stable (les pistes se fragmentent),
+   puis statistiques d'équipe (possession, vue 2D) à partir des Parquet.
 3. **Réglages dashboard Supabase** (manuels) : Storage → 5 Go (au passage
    Pro) ; Auth → protection mots de passe compromis, expiration OTP.
 4. 🔴 Validation juridique (droit à l'image, mineurs, CDP) avant ouverture
@@ -149,8 +156,10 @@ vidéo. Voir `docs/bench.md` et `docs/worker/LANCER-LE-WORKER.md`.
 ## 4. Ce qui n'a jamais été vérifié et reste à prouver
 
 - ✅ ~~Migrations sur une vraie base~~ — prouvé (57/57 dont 33 sprint 1b).
+- ✅ ~~`detect.py` et `track.py` n'ont jamais vu une image de match réel~~ —
+  prouvé en C6 sur SN Boys (16 joueurs/image en médiane, ballon 48,2 %) ;
+  le suivi individuel reste à stabiliser (C7).
 - 🔵 La capture mobile n'a jamais tourné sur un vrai téléphone (risque iOS).
-- 🔵 `detect.py` et `track.py` n'ont jamais vu une image de match réel.
 - 🔵 Miad a ouvert la prévisualisation Netlify pour sa première connexion.
   Le parcours complet et les erreurs console restent à vérifier.
 - 🔵 Les invitations et le mode admin sont câblés à l'interface (phase E) ;

@@ -7,7 +7,26 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C6** | **Kimi** | **EN COURS** — détection joueurs/ballon sur GPU local (D-17, D-18), E-031, E-032. Branche `c6-detection` depuis `main @ b056c94` | 01/12/2026, 11 h 50 |
+| **C6** | **Claude** | **À CONTRÔLER** — détection joueurs/ballon sur GPU local livrée sur `c6-detection` (depuis `main @ b056c94`). PR ouverte, non fusionnée | 01/12/2026, 15 h 00 |
+
+## État prouvé de C6
+
+- GPU local : RTX 4070 Laptop, torch 2.11.0+cu128, `torch.cuda.is_available()` vrai.
+  `nvidia-smi` échoue sur ce PC (NVML) mais CUDA fonctionne : mesure réelle à l'appui.
+- `0017_detect_jobs.sql` appliquée et verrouillée (M1 = 17 migrations intactes) :
+  `claim_next_job` filtrée par types, `expire_stale_jobs`, `renew_job_lease`,
+  `retry_analysis`. 11 tests RLS C6 verts, aucun accès indu accordé.
+- Job `detect` : enfilement automatique après chaque ingestion ; worker
+  `local-gpu` (bail 180 s renouvelé toutes les 60 s) ; Parquet dans `datasets`,
+  `summary.json` dans `proxies` ; échec propre au-delà de 50 Mo.
+- 54 tests worker verts + 1 test « gpu » réel (désélectionné en CI) ; 8 tests
+  vitest de la fiche honnête ; lint et build verts.
+- Mesure locale SN Boys (rien n'a quitté le PC) : 11,7 images/s, 64,3 s GPU par
+  minute de vidéo, médiane de 16 joueurs par image, ballon visible 48,2 % du
+  temps, confiance 0,678 (affichée « indicatif »). Détails et projection Modal
+  L4 (0,64 à 2,57 $ HT par match de 90 min) dans [docs/bench.md](../bench.md).
+- **Limite connue** : les pistes se fragmentent (6 087 pistes, 4 images de durée
+  médiane) — suffisant pour compter, pas pour suivre un individu. C'est C7.
 
 ## Plan C6 (reprise par Kimi)
 
@@ -99,10 +118,11 @@ Voir `docs/relais/DECISIONS.md`, D-01 à D-19. **Ne pas les rediscuter.**
 - **Captation à la webcam** : la caméra et le chrono marchent, mais la vidéo n'est jamais relue sur la fiche → E-021 (pas de lecteur sans analyse), E-020 (segments trop lourds pour l'offre Free).
 
 ## Prochaine action
-Claude contrôle la clôture C5 (CI run 46609516504, préview
-`https://c5-637bbb4--sunu-match.netlify.app` à l'état ready, derrière le SSO
-d'équipe — D-03) puis la PR `c5-ingestion → main` (#3, non fusionnée). Miad
-lance le worker (`docs/worker/LANCER-LE-WORKER.md`) et teste la
-prévisualisation avec un match fictif. Le plafond Free reste à traiter pour
-un vrai match (E-028). D-14 réserve la mise en production à un accord
-explicite.
+Claude contrôle la clôture C6 (CI verte sur le SHA final, préview
+`https://c6-da57494--sunu-match.netlify.app` à l'état ready, derrière le SSO
+d'équipe — D-03) puis la PR #4 `c6-detection → main` (non fusionnée). Miad
+regarde l'extrait annoté local `data/out/snboys/detect/controle.mp4`, lance
+les DEUX workers (`docs/worker/LANCER-LE-WORKER.md`), filme 2 min à la
+webcam et vérifie les tuiles « Joueurs détectés » / « Ballon visible », la
+reprise après arrêt brutal et la mention « Score non mesuré ». D-14 réserve
+la mise en production à un accord explicite.

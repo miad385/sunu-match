@@ -54,3 +54,52 @@ Essai du 01/12/2026 sur le PC local avec une source de 130,06 s en
 Le job déclare un coût de 0 et 0 s GPU. Cette mesure concerne une vidéo
 courte de synthèse. Chiffrer C6 exigera un échantillon représentatif et une
 mesure distincte du calcul GPU et des transferts.
+
+## C6 — détection joueurs et ballon sur GPU local (SN Boys, 01/12/2026)
+
+Même source que ci-dessus (proxy 1 554 × 720 à 25 i/s, 556,01 s), analysée
+sur la carte NVIDIA locale (RTX 4070 Laptop, torch 2.11.0+cu128) avec
+RF-DETR Base (poids COCO, Apache 2.0), pas d'échantillonnage de 10 i/s
+(stride 2 → 6 950 images analysées). Aucune donnée n'a quitté le PC (D-11).
+
+| Mesure | Résultat |
+|--------|----------|
+| Images analysées | 6 950 (sur 13 900) |
+| Vitesse d'inférence | 11,7 images/s |
+| Calcul GPU | 596,14 s, soit **64,3 s GPU par minute de vidéo** |
+| VRAM maximale (torch, processus) | 204,6 Mo |
+| Joueurs détectés par image | médiane **16** (p10 : 9,4 · p90 : 19) |
+| Ballon visible | **48,2 %** des images (3 352 / 6 950) |
+| Confiance moyenne | 0,678 |
+| Pistes | 6 087 (durée médiane : 4 images) |
+
+Deux enseignements honnêtes :
+
+1. **Le mapping des classes compte.** Une première exécution avec la
+   convention contiguë 0–79 (YOLO) n'a vu aucun joueur : l'API rfdetr
+   renvoie les identifiants COCO bruts (1 = personne, 37 = ballon).
+   Corrigé et verrouillé par un test.
+2. **Les pistes se fragmentent** (6 087 pistes, 4 images de durée médiane) :
+   le suivi simple par association perd les joueurs aux chevauchements.
+   Suffisant pour compter et situer, pas encore pour suivre un individu :
+   c'est l'objet de C7. La confiance 0,678 (< 0,7) s'affichera donc en
+   « indicatif » sur la fiche — c'est le comportement voulu.
+
+### Projection de coût sur Modal L4 (pour un match de 90 min)
+
+Tarif relevé par Claude le 01/12 : 0,000222 $ HT/s (≈ 0,80 $ HT/h).
+
+| Hypothèse de vitesse L4 | Calcul GPU pour 90 min | Coût HT |
+|-------------------------|-----------------------:|--------:|
+| Identique à la RTX 4070 Laptop | 90 × 64,3 = 5 787 s | **1,28 $ HT** |
+| Deux fois plus rapide | 2 894 s | 0,64 $ HT |
+| Deux fois plus lente | 11 574 s | 2,57 $ HT |
+
+**Fourchette retenue : 0,64 à 2,57 $ HT par match de 90 min**, hors
+transferts et ingestion (l'ingestion CPU de 9 min 16 s a pris ~2 min en
+local). La L4 de Modal est généralement plus rapide qu'une carte portable,
+mais l'inférence y est faite image par image comme ici : la fourchette
+reste volontairement large avant une mesure réelle sur L4.
+
+Extrait de contrôle annoté : `data/out/snboys/detect/controle.mp4`
+(30 s, local uniquement, jamais dans Git ni en ligne).
