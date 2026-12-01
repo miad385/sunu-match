@@ -4,11 +4,14 @@
 > dossier du projet. Il remplace le précédent à chaque cycle.
 
 ```
-RELAIS SUNU MATCH — CYCLE C8 « TERRAIN V2 » — constructeur : Kimi ou GPT
+RELAIS SUNU MATCH — CYCLE C8 v2 « TOUTES LES FAÇONS DE FILMER » — Kimi ou GPT
 
 Tu es le CONSTRUCTEUR. Claude, architecte-contrôleur, écrit les prompts et
 contrôle sur GitHub. Miad décide et juge à l'œil. Tu exécutes toi-même les
 tests de bout en bout (D-20).
+Ce prompt REMPLACE la première version de C8 (commit c13fd86). Si tu as déjà
+commencé sur c8-terrain-v2 : garde ton travail, compare-le à ce prompt, et
+adapte-le.
 
 ══ OÙ EN EST LE PROJET ══
 SUNU MATCH : PWA de captation et d'analyse de matchs de foot amateur.
@@ -16,125 +19,171 @@ Dossier : C:\dev\sunu-match.
 Fusionné dans main :
 - C2-C6 : rôles, captation, ingestion automatique, détection RF-DETR sur le
   GPU local ;
-- C7 : délimitation du terrain par contour, ByteTrack (trackers 2.7.1,
-  Apache 2.0), bail court, tests de bout en bout par le constructeur.
+- C7 : contour du terrain, ByteTrack (trackers 2.7.1, Apache 2.0), bail
+  court.
 
-Jugement de Miad sur C7 (01/12, 22 h 59, avec captures) :
+Jugement de Miad sur C7 (01/12) :
 - ✓ les personnes hors du contour sont bien grisées ;
-- ✗ E-043 : le contour SUIVI est faux sur une bonne partie de la vidéo. Il
-  change souvent et coupe le terrain, si bien que des joueurs du match sont
-  grisés à tort ;
-- ✗ E-042 : sur une vue partielle du terrain, un contour n'a pas de sens
-  quand la caméra pivote. Et les points touchés dans le désordre font se
-  croiser le contour ;
-- ✗ E-041 : la fiche dit « Détection des joueurs en cours » alors que le job
-  attend, faute de worker GPU lancé ;
-- reste de C7 : E-039, le ballon recule de 48 à 32 %.
+- ✗ E-043 : le contour SUIVI dérive et coupe le terrain sur une caméra à la
+  main ; des joueurs du match sont grisés à tort ;
+- ✗ E-042 : un contour sur une vue partielle n'a pas de sens, et les points
+  peuvent se croiser ;
+- ✗ E-041 : « Détection en cours » s'affiche alors que le job attend ;
+- E-039 : le ballon recule de 48 à 32 %.
 
-══ OBJECTIF DE C8 (D-23, D-24) ══
-Remplacer le contour fermé par une LIGNE DE FOND raccrochée à la vraie ligne
-blanche à chaque image. Montrer à l'utilisateur, DANS l'application, 3 images
-de contrôle qu'il valide.
-Rendre les statuts honnêtes, et récupérer le ballon.
-PAS d'équipes, PAS de ré-identification : c'est C9.
+Remarque de Miad, qui fixe le cap (D-25) : « les méthodes pour filmer
+varient ».
+- Certains filment en amateur, comme SN Boys, d'autres en pro.
+- Certains montrent tout le terrain, d'autres non.
+- Certains terrains sont tracés, d'autres pas.
+Il faut tenir compte du maximum de cas.
+
+══ OBJECTIF DE C8 v2 ══
+La règle « qui fait partie du match » devient une STRATÉGIE choisie par
+enregistrement, proposée automatiquement à partir des mesures, et toujours
+contrôlée par l'humain DANS l'application (D-25). Les profils :
+- A · fixe, plan large (trépied, tribune, drone), terrain entier visible :
+  contour fermé ('polygon', le code de C7), sans propagation puisque la
+  caméra ne bouge pas.
+- B · à la main, qui suit le jeu, terrain tracé : ligne de fond RACCROCHÉE à
+  la ligne blanche à chaque image (D-23) ('far_line').
+- C · terrain sans lignes (sable, terre, quartier) : ligne tracée par
+  l'utilisateur, propagée par le mouvement de caméra SANS raccrochage
+  ('far_line', snap=false). Confiance plafonnée à 0,6 ; les images de
+  contrôle sont obligatoires.
+- D · enceinte fermée (city, futsal, cage), personne hors du jeu à l'image :
+  aucune délimitation ('none'), confiance normale.
+- E · montage ou plusieurs caméras : coupures de plan détectées ; chaque
+  plan reçoit sa stratégie, et la ligne ou le contour repart à zéro à chaque
+  coupure.
+Plus : statuts honnêtes (E-041), et le ballon jugé sur sa trajectoire
+(E-039).
+PAS d'équipes ni de ré-identification : c'est C9 (D-24).
 
 ══ ÉTAPE 0 — DÉMARRAGE STANDARD ══
 1. git fetch origin. Dernier commit de origin/main attendu :
-   « relais: prompt C8 », écrit par Claude. Sinon : ARRÊTE-TOI.
-2. git checkout main, git pull --ff-only, puis git checkout -b c8-terrain-v2.
-3. Lis PASSATION.md, DECISIONS.md (D-01 à D-24, acquises : D-23 est la
-   spécification de ce cycle) et ECARTS.md (ouverts : E-035, E-039, E-041,
-   E-042, E-043, plus les anciens).
-4. Plan court (20 lignes au plus) dans « relais: reprise du cycle C8 »,
-   puis exécution sans attendre.
+   « relais: prompt C8 v2 », écrit par Claude. Sinon : ARRÊTE-TOI.
+2. git checkout main, git pull --ff-only, puis git checkout -b c8-terrain-v2
+   (ou reprends-la si elle existe).
+3. Lis DECISIONS.md : D-23, D-24 et D-25 sont la spécification ; D-01 à D-25
+   sont acquises. Lis aussi ECARTS.md : E-039, E-041, E-042, E-043.
+4. Plan court (25 lignes au plus) dans « relais: reprise du cycle C8 v2 »,
+   puis exécution. Si plus de 10 fichiers sont touchés : commits par étape.
 
 ══ ÉTAPE 1 — MIGRATION 0019 (la seule autorisée) ══
-pitch_calibrations évolue SANS casser les calibrations existantes :
-- kind : 'polygon', valeur héritée de C7, ou 'lines' ;
-- far_line jsonb : 2 points ou plus, normalisés ;
-- side_lines jsonb nullable : 0 à 2 lignes, chacune avec son côté ('left'
-  ou 'right') ;
-- match_side : 'below', valeur par défaut, ou 'above'. C'est le côté de la
-  ligne de fond où se trouve le match.
-Ajoute aussi la validation des formes et des tests contre la vraie base, sur
-des comptes synthétiques :
-- un joueur ne peut pas écrire ;
-- une ligne d'un seul point est refusée ;
-- une ancienne ligne 'polygon' reste lisible.
-supabase db push, puis --update-lock (M1 = 19).
+a) recordings.capture_profile, nullable : 'fixed_wide', 'handheld',
+   'closed', 'multi_cam' ou 'unknown'. C'est la réponse de l'utilisateur.
+b) pitch_calibrations évolue SANS casser les données de C7 :
+   - strategy : 'polygon' (valeur héritée), 'far_line' ou 'none' ;
+   - far_line jsonb (2 points ou plus, normalisés) ;
+   - match_side : 'below' par défaut, ou 'above' ;
+   - side_lines jsonb nullable : 0 à 2 lignes, chacune avec son côté ;
+   - snap : booléen, true par défaut ;
+   - proposed_by : 'user' ou 'auto'.
+   Validation des formes selon la stratégie.
+c) Tests contre la vraie base, sur des comptes synthétiques :
+   - un joueur ne peut pas écrire ;
+   - far_line d'un seul point refusée ;
+   - les lignes 'polygon' de C7 restent lisibles ;
+   - capture_profile ne prend que ses 5 valeurs.
+d) supabase db push, puis --update-lock (M1 = 19).
 
-══ ÉTAPE 2 — INTERFACE (au doigt, sur téléphone d'abord) ══
-1. « Délimiter le terrain » devient « Tracer la ligne du fond ».
-   - Aide : « Touche 2 points ou plus sur la ligne blanche qui sépare ce
-     match du terrain d'à côté (en général, la ligne la plus éloignée de la
-     caméra). »
-   - Les points sont reliés dans l'ordre gauche → droite automatiquement :
-     plus aucun croisement possible.
-   - Garde les boutons « Annuler le dernier point » et « Effacer », et le
-     choix de l'image (début, milieu, fin).
-2. Bouton facultatif « Ajouter une limite de côté » (gauche ou droite),
-   seulement si une ligne latérale est visible.
-3. Après validation et une fois la détection faite, la fiche affiche 3 IMAGES
-   DE CONTRÔLE (début, milieu et fin), produites par le worker dans le bucket
-   proxies :
-   - la ligne suivie y est dessinée ;
-   - les joueurs comptés sont en vert, les exclus en gris.
-   Boutons « C'est bon » et « Corriger la ligne ».
+══ ÉTAPE 2 — INTERFACE (téléphone d'abord) ══
+1. À la captation et à l'import, une question en UN geste, facultative :
+   « Comment as-tu filmé ? »
+   - Trépied ou plan large ;
+   - À la main, je suis le jeu ;
+   - Terrain fermé (city, futsal) ;
+   - Plusieurs caméras ou montage ;
+   - Je ne sais pas.
+   Elle s'enregistre dans capture_profile, et ne bloque jamais l'envoi.
+2. Après l'ingestion, la fiche PROPOSE une stratégie : « Nous proposons :
+   ligne du fond — la caméra bouge et des lignes blanches sont visibles. »
+   L'utilisateur peut en changer. Selon la stratégie, l'écran de tracé
+   s'adapte :
+   - contour fermé : les points sont ordonnés automatiquement autour de leur
+     centre, donc plus de croisement possible (E-042) ;
+   - ligne du fond : 2 points ou plus, ordonnés de gauche à droite, avec une
+     limite latérale facultative ;
+   - « Rien à délimiter (terrain fermé) » : un seul bouton.
+   Garde « Annuler le dernier point », « Effacer », et le choix de l'image
+   (début, milieu, fin).
+3. Après la détection, 3 IMAGES DE CONTRÔLE (début, milieu, fin), produites
+   par le worker, avec :
+   - la ligne ou le contour dessiné ;
+   - les joueurs comptés en vert, les exclus en gris ;
+   - les coupures de plan signalées s'il y en a.
+   Boutons « C'est bon » et « Corriger ».
 4. E-041, statuts :
-   - job queued → « En attente du moteur d'analyse — lance le worker GPU sur
-     ton PC (voir l'aide) », avec un lien vers l'aide ;
-   - running → « Détection en cours », avec l'avancement en % si le worker
-     l'écrit dans jobs.progress, ou dans une colonne existante équivalente ;
-     n'ajoute pas de colonne hors de 0019.
+   - queued → « En attente du moteur d'analyse — lance le worker GPU sur ton
+     PC », avec un lien vers l'aide ;
+   - running → « Détection en cours », avec un % si le worker l'écrit dans
+     une colonne existante (pas de colonne hors de 0019).
 5. Tests vitest :
-   - ordre automatique des points ;
-   - au moins 2 points exigés ;
-   - textes des statuts queued et running.
+   - ordre automatique (contour et ligne) ;
+   - minimum de points par stratégie ;
+   - textes queued et running ;
+   - la question du profil n'empêche jamais l'envoi.
 
-══ ÉTAPE 3 — WORKER : LIGNE RACCROCHÉE + EXCLUSIONS ══
-a) Prédiction : la ligne de fond est propagée d'image en image par le
-   mouvement de caméra. Garde le code de C7 (homographie ou affine), mais
-   seulement comme PRÉDICTION.
-b) Raccrochage : dans une bande de ±40 px autour de la ligne prédite, cherche
-   la ligne blanche (masque des pixels blancs peu saturés, puis
-   HoughLinesP ou LSD d'OpenCV, en Apache 2.0 ou BSD). Si un segment cohérent
-   est trouvé (angle proche, assez long), la ligne s'y RACCROCHE.
-   - Sinon : garde la prédiction et marque l'image « non raccrochée ».
-   - Une image non raccrochée plus de 3 s après le dernier raccrochage
-     → confiance basse, et pas de filtre ; c'est la dégradation gracieuse
-     de C7.
-c) Règle d'appartenance : une personne compte si ses pieds sont du côté
-   match_side de la ligne de fond, et du bon côté des limites latérales
-   s'il y en a.
-d) Premier plan (D-23, point 4) : on exclut une boîte qui touche le bord de
-   l'image ET dont la hauteur dépasse 2,5 fois la médiane des hauteurs. Elle
-   est comptée à part, dans summary.json (foreground_excluded).
-e) Ballon (E-039) : il n'est plus filtré image par image. Une piste de ballon
-   compte si elle passe au moins une fois du côté du match ; les détections
-   de ballon isolées hors du match sont écartées.
-f) Le worker produit les 3 images de contrôle (JPEG < 200 Ko chacune) et
-   écrit l'avancement.
-g) summary.json ajoute :
-   - lines_snap_rate (part des images raccrochées) ;
-   - foreground_excluded ;
-   - ball_visibility.
-   La méthode « lines » est indiquée.
-h) Tests pytest SANS GPU, sur des images synthétiques générées par le test :
-   - une ligne blanche décalée par translation ou rotation → raccrochage
-     retrouvé ;
-   - ligne absente → repli, et image marquée ;
+══ ÉTAPE 3 — WORKER ══
+a) MESURES DE CAPTATION, d'abord, sur l'aperçu :
+   - mouvement de caméra : médiane et p90 de la translation entre images ;
+   - présence de lignes blanches : part des images où un masque blanc peu
+     saturé donne des segments longs (HoughLinesP ou LSD d'OpenCV) ;
+   - coupures de plan : différence d'histogrammes entre images successives,
+     au-dessus d'un seuil, avec la liste des instants ;
+   - part du sol vert ou terre : simple indice de couleur.
+   Elles sont écrites dans summary.json (capture_metrics). Elles PROPOSENT un
+   profil, que tu documentes comme une règle lisible dans le code :
+   - mouvement faible → fixed_wide ;
+   - mouvement fort avec lignes → handheld, avec raccrochage ;
+   - mouvement fort sans lignes → handheld, sans raccrochage ;
+   - coupures → multi_cam.
+   La réponse de l'utilisateur est prise sauf si la mesure la contredit
+   nettement. Dans ce cas, garde la mesure et écris-le
+   (profile_overridden: true, avec la raison).
+b) Stratégies :
+   - 'polygon' : le code de C7. En fixed_wide, pas de propagation.
+   - 'far_line' : prédiction par le mouvement de caméra. Si snap=true, la
+     ligne se RACCROCHE à la ligne blanche dans une bande de ±40 px (segment
+     d'angle proche et assez long) ; sinon, l'image est marquée
+     « non raccrochée ». Une image restée plus de 3 s sans raccrochage →
+     confiance basse et pas de filtre (dégradation gracieuse).
+   - 'none' : aucun filtre de terrain.
+   - multi_cam : à chaque coupure, la propagation repart. Le premier plan
+     après une coupure reprend la ligne ou le contour de l'utilisateur
+     seulement si l'image ressemble à la référence ; sinon, pas de filtre sur
+     ce plan, et c'est signalé.
+c) Appartenance : les pieds du bon côté de la ligne et des limites, ou dans
+   le contour.
+d) Premier plan (tous profils sauf 'none') : on exclut une boîte qui touche le
+   bord de l'image ET dont la hauteur dépasse 2,5 fois la médiane. Compte-les
+   dans foreground_excluded.
+e) Ballon (E-039) : on juge la PISTE, pas l'image. Une piste qui passe au
+   moins une fois dans la zone du match est gardée ; les détections isolées
+   hors du match sont écartées.
+f) Le worker écrit les 3 images de contrôle (JPEG < 200 Ko) et
+   l'avancement.
+g) summary.json : strategy, capture_profile, capture_metrics,
+   profile_overridden, lines_snap_rate, unreliable_frames,
+   foreground_excluded, ball_visibility et shot_cuts.
+h) Tests pytest SANS GPU, sur des images ou séquences SYNTHÉTIQUES générées
+   par le test :
+   - proposition de profil pour chacun des 4 cas : fixe, à la main avec
+     lignes, à la main sans lignes, coupures ;
+   - raccrochage après translation et rotation ;
+   - ligne absente → repli ;
    - côté du match, en dessous et au-dessus ;
-   - exclusion du premier plan ;
-   - piste de ballon qui entre dans le match → gardée ; détection isolée
-     hors du match → écartée.
-   Garde les tests de C7 du polygone : le kind 'polygon' reste pris en charge.
+   - contour fixe sans dérive ;
+   - stratégie 'none' ;
+   - remise à zéro à une coupure ;
+   - premier plan exclu ;
+   - piste de ballon gardée ou écartée.
+   Les tests du polygone de C7 restent tous verts.
 
-══ ÉTAPE 4 — MESURE SN BOYS, EN LOCAL (D-11) ══
-1. Sur UNE image extraite, place la ligne de fond du match principal : la
-   ligne blanche qui le sépare du terrain du fond.
-2. Relance la détection en local, avec --far-line "<points>" et
-   --reference-ms <ms>.
-3. bench.md, tableau C6 / C7 / C8 :
+══ ÉTAPE 4 — MESURES ══
+1. SN Boys, EN LOCAL (D-11), profil B, ligne de fond du match principal posée
+   sur UNE image extraite. bench.md, tableau C6 / C7 / C8 :
    - joueurs par image ;
    - part exclue ;
    - lines_snap_rate (cible ≥ 90 %) ;
@@ -142,35 +191,45 @@ h) Tests pytest SANS GPU, sur des images synthétiques générées par le test :
    - ballon visible (cible ≥ 45 %) ;
    - foreground_excluded ;
    - pistes (médiane, p90) ;
-   - images par seconde.
-   Si une cible n'est pas atteinte : dis-le et explique pourquoi.
-4. controle-c8.mp4 (60 s, local), plus 3 extraits annotés pris à 3 endroits
-   où C7 se trompait (environ t = 15 s, 27 s, et un grand panoramique).
+   - profil proposé par la mesure (attendu : handheld).
+   Une cible non atteinte : dis-le et explique pourquoi.
+2. Profils A, C, D et E : vidéos SYNTHÉTIQUES générées par script.
+   - A : plan fixe large avec lignes et personnages simplifiés ;
+   - C : sol sans lignes ;
+   - D : enceinte ;
+   - E : deux plans avec une coupure.
+   Pour chacune : le profil proposé, la stratégie appliquée, et le résultat
+   (tableau). Aucune vidéo réelle, aucune dans Git.
+3. controle-c8.mp4 (60 s, SN Boys, local), plus 3 extraits annotés aux
+   endroits où C7 se trompait (environ t = 15 s, 27 s, et un grand
+   panoramique).
 
 ══ ÉTAPE 5 — TES TESTS DE BOUT EN BOUT (D-20) ══
-Préview C8, workers lancés, comptes synthétiques UNIQUEMENT, clip
-synthétique. Si une vidéo d'essai a des lignes, génère-la avec des lignes
-blanches.
-1. Tracer la ligne : 2 points, puis la détection, puis les 3 images de
-   contrôle affichées.
-2. Worker GPU arrêté → « En attente du moteur d'analyse » (et NON « en
-   cours ») ; worker relancé → « Détection en cours », puis fini.
-3. « Corriger la ligne » → nouvelle détection, puis nouvelles images de
-   contrôle.
-4. Un ancien match C7 au contour 'polygon' s'affiche toujours sans erreur.
+Préview C8, workers lancés, comptes synthétiques UNIQUEMENT, clips
+synthétiques :
+1. Import avec la réponse « À la main » : la stratégie proposée est affichée,
+   puis le tracé de la ligne, la détection et les 3 images de contrôle.
+2. Import d'un clip fixe sans réponse : le profil fixe est proposé, puis le
+   contour.
+3. « Terrain fermé » : aucune délimitation demandée, et les tuiles s'affichent.
+4. Worker GPU arrêté → « En attente du moteur d'analyse » ; relancé →
+   « Détection en cours », puis fini.
+5. Un ancien match C7 au contour 'polygon' s'affiche toujours sans erreur.
 Une capture par test (PNG < 300 Ko, sans personnes réelles), dans
-docs/relais/captures/c8/, et un tableau OK/KO dans le rapport.
+docs/relais/captures/c8/, et un tableau OK/KO.
 
 ══ ÉTAPE 6 — CLÔTURE ══
 1. relais-check --full : tout doit être vert. CI GitHub VERTE sur le SHA final :
    copie la ligne pytest du job worker.
 2. ECARTS : E-039, E-041, E-042 et E-043 → RÉSOLU, ou RÉSOLU PARTIELLEMENT,
-   avec leurs chiffres. RECOPIE les intitulés depuis ECARTS.md : en C7, le
-   rapport en avait mal recopié (E-040).
-3. PASSATION, JOURNAL (« C8 »), LANCER-LE-WORKER.md.
-4. Dernier commit : « relais: passation cycle C8 », puis push. PR
+   avec leurs chiffres. RECOPIE les intitulés depuis ECARTS.md (E-040).
+3. docs/09-captation.md (nouveau) : les 5 profils, comment l'application
+   choisit, et ce que l'utilisateur gagne à filmer en plan fixe. C'est la base
+   d'une future page d'aide « Bien filmer son match ».
+4. PASSATION, JOURNAL (« C8 »), LANCER-LE-WORKER.md.
+5. Dernier commit : « relais: passation cycle C8 », puis push. PR
    c8-terrain-v2 → main, NON fusionnée.
-5. netlify deploy --alias c8-<sha court> du SHA FINAL, JAMAIS --prod.
+6. netlify deploy --alias c8-<sha court> du SHA FINAL, JAMAIS --prod.
 
 ══ POINTS D'ARRÊT ══
 Mise en production · dépense ou création de compte · migration autre que
@@ -185,8 +244,9 @@ chiffres et les intitulés DEPUIS les fichiers, jamais de mémoire.
 « À TESTER PAR MIAD », 3 actions au plus :
 1. regarder controle-c8.mp4 et les 3 extraits : plus aucun joueur du match
    grisé à tort ? la ligne suit-elle la ligne blanche ?
-2. sur son téléphone, tracer la ligne du fond sur SON match de 1 min 29, puis
-   juger les 3 images de contrôle ;
-3. vérifier que le message d'attente s'affiche bien quand le worker GPU est
-   éteint.
+2. sur son téléphone, importer à nouveau SON match de 1 min 29 en répondant
+   « À la main », accepter ou corriger la stratégie proposée, puis juger les
+   3 images de contrôle ;
+3. s'il a une vidéo filmée en plan fixe (trépied) ou en terrain fermé,
+   l'importer pour voir le profil proposé.
 ```

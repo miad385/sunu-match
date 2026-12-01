@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C8** | **Kimi ou GPT** | **À DÉMARRER** : terrain v2 (D-23 : ligne de fond raccrochée à la ligne blanche, images de contrôle dans l'application), statuts honnêtes (E-041), ballon (E-039). Exécuter `docs/relais/PROMPT-SUIVANT.md` sur une nouvelle branche `c8-terrain-v2`, à partir de `main`. C7 est fusionné (PR #5, par Miad) | 01/12/2026, 23 h 10 |
+| **C8** | **Kimi ou GPT** | **À DÉMARRER — version 2** : la règle « qui fait partie du match » devient une stratégie par enregistrement, selon le profil de captation (D-25 : plan fixe, à la main, sans lignes, enceinte fermée, plusieurs caméras), proposée par la mesure et contrôlée par l'humain dans l'application ; plus les statuts honnêtes (E-041) et le ballon (E-039). Exécuter `docs/relais/PROMPT-SUIVANT.md` (C8 v2) sur `c8-terrain-v2`, à partir de `main` | 01/12/2026, 23 h 20 |
 
 ## État prouvé de C7
 
@@ -173,7 +173,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-24. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-25. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.
