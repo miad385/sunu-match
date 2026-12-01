@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C7** | **Claude** | **CONTRÔLE** — C7 livré par Kimi : terrain (D-21, E-038), ByteTrack (E-035 partiel, dit honnêtement), E-034, E-037, 5 tests E2E avec captures, correctif du bail d'ingestion trouvé par l'E2E. PR `c7-terrain-suivi → main` **non fusionnée** | 01/12/2026, 22 h 45 |
+| **C7** | **Miad (jugement)** | **CLÔTURÉ par Kimi, VALIDÉ par Claude** (01/12, 22 h 50). Miad : (1) regarde `data\out\snboys\detect-c7\controle-c7.mp4` ; (2) délimite un terrain au doigt sur son téléphone, sur `https://c7-aca8b02--sunu-match.netlify.app`, et vérifie que la vidéo se lit. Ensuite : fusion de la PR #5 par Miad, puis prompt C8 (D-22, E-035, E-039). **Aucun constructeur ne démarre de cycle avant ce prompt** | 01/12/2026, 22 h 50 |
 
 ## État prouvé de C7
 
