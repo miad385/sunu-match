@@ -1,7 +1,11 @@
 # PROMPT DU PROCHAIN CYCLE — à coller tel quel au constructeur (Kimi ou GPT)
 
-> Écrit par Claude. Il fonctionne avec n'importe quel constructeur qui a accès au
-> dossier du projet. Il remplace le précédent à chaque cycle.
+> **ÉTAT AU 01/12, 16 h 35 : AUCUN CYCLE À LANCER.** C6 est clôturé par Kimi et
+> validé par Claude. On attend les tests de Miad sur la préview C6 et son
+> jugement sur `controle.mp4`. Claude écrira ensuite le prompt C7. Un
+> constructeur qui lit ce fichier dans cet état **ne fait rien** et le dit.
+>
+> Le prompt C6, exécuté, est conservé ci-dessous pour mémoire.
 
 ```
 RELAIS SUNU MATCH — CYCLE C6 « DÉTECTION SUR LE GPU LOCAL » — constructeur : Kimi ou GPT

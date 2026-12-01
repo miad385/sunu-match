@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C6** | **Claude** | **À CONTRÔLER** — détection joueurs/ballon sur GPU local livrée sur `c6-detection` (depuis `main @ b056c94`). PR ouverte, non fusionnée | 01/12/2026, 15 h 00 |
+| **C6** | **Miad (tests)** | **CLÔTURÉ par Kimi, VALIDÉ par Claude** (01/12, 16 h 35). Miad teste la préview `https://c6-34b4178--sunu-match.netlify.app` et regarde `data\out\snboys\detect\controle.mp4`. Ensuite : fusion de la PR #4, puis prompt C7 (E-034, E-035). **Aucun constructeur ne démarre de cycle avant ce prompt** | 01/12/2026, 16 h 35 |
 
 ## État prouvé de C6
 
