@@ -27,6 +27,8 @@
 
 ## Prochaine action
 Exécuter `docs/relais/PROMPT-SUIVANT.md` (cycle C3, clôture).
+Point de départ : le dernier commit de `origin/relais/protocole`, à fusionner
+dans `sprint-2-roles` après sauvegarde du travail local (étapes 0 et 1 du prompt).
 
 ## En attente de Miad
 E-006 client OAuth Google et première connexion · fournisseur SMS (point d'arrêt) ·

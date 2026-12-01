@@ -47,6 +47,13 @@ temps = deux versions du même fichier = travail perdu.
  └──────────────────────────────────────────────────────────────────────────┘
 ```
 
+**Le point de départ est toujours un commit précis.** Entre deux cycles, Claude
+détient brièvement le bâton : il pousse sur la branche de travail un commit
+« relais: contrôle Cn + prompt Cn+1 » qui contient `PROMPT-SUIVANT.md`, son
+contrôle dans `JOURNAL.md` et la mise à jour de `ECARTS.md` et `PASSATION.md`.
+**Ce commit est le point de départ du cycle suivant.** Le constructeur vérifie
+qu'il le trouve bien après un `git fetch`. S'il ne le trouve pas, il s'arrête.
+
 ## 5. Démarrage standard (chaque constructeur, chaque cycle)
 
 1. `git fetch origin` puis vérifie la branche et le SHA de départ indiqués dans le prompt.
