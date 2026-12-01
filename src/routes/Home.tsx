@@ -12,6 +12,7 @@ const STATUS_LABEL: Record<string, string> = {
   ready: 'Prêt',
   failed: 'Échec',
   archived: 'Archivé',
+  cancelled: 'Annulé',
 }
 
 export default function Home() {
