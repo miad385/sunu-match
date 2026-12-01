@@ -64,7 +64,8 @@ une fois, dans l'environnement du worker :
 
 ```powershell
 cd C:\dev\sunu-match
-.\worker\.venv\Scripts\python.exe -m pip install --no-deps trackers docstring_parser jsonargparse
+.\worker\.venv\Scripts\python.exe -m pip install --no-deps trackers
+.\worker\.venv\Scripts\python.exe -m pip install scipy rich jsonargparse docstring-parser "pydeprecate<0.16" requests
 ```
 
 S'il est absent, le worker retombe sur l'association gloutonne et le dit
