@@ -246,6 +246,43 @@ describeDb('C5 · mise en file', () => {
   }, T)
 })
 
+describeDb('C5 · aperçu privé', () => {
+  let path: string | undefined
+
+  beforeAll(async () => {
+    path = `${ids.matchPrivate}/${ids.recording}/${RUN}-proxy.mp4`
+    const { error } = await admin.storage.from('proxies').upload(
+      path, Buffer.from('Aperçu synthétique pour vérifier les droits', 'utf8'),
+      { contentType: 'video/mp4' },
+    )
+    if (error) throw new Error(error.message)
+  }, T)
+
+  afterAll(async () => {
+    if (!path) return
+    const { error } = await admin.storage.from('proxies').remove([path])
+    if (error) throw new Error(error.message)
+  }, T)
+
+  test('signe l’aperçu pour le propriétaire du match', async () => {
+    const { data, error } = await ownerC.storage.from('proxies').createSignedUrl(path!, 3_600)
+    expect(error).toBeNull()
+    expect(Boolean(data?.signedUrl)).toBe(true)
+  }, T)
+
+  test('signe l’aperçu pour le joueur aligné', async () => {
+    const { data, error } = await playerC.storage.from('proxies').createSignedUrl(path!, 3_600)
+    expect(error).toBeNull()
+    expect(Boolean(data?.signedUrl)).toBe(true)
+  }, T)
+
+  test('refuse de signer l’aperçu pour le compte sans lien', async () => {
+    const { data, error } = await outsiderC.storage.from('proxies').createSignedUrl(path!, 3_600)
+    expect(Boolean(error)).toBe(true)
+    expect(Boolean(data?.signedUrl)).toBe(false)
+  }, T)
+})
+
 describeDb('Accès interdits (25/25 refus attendus)', () => {
   test('01 · le tiers lit le match privé', async () => {
     const { data } = await outsiderC.from('matches').select('id').eq('id', ids.matchPrivate)

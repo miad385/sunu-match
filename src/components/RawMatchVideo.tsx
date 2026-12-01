@@ -11,11 +11,11 @@ interface Segment {
 }
 
 /** Charge uniquement les segments reçus, et signe un segment à la fois. */
-export function RawMatchVideo({ matchId, recordingId, profileId, receivedHint }: {
+export function RawMatchVideo({ matchId, recordingId, profileId, pollSegments }: {
   matchId: string
   recordingId: string
   profileId?: string
-  receivedHint?: string
+  pollSegments: boolean
 }) {
   const [access, setAccess] = useState<'loading' | 'granted' | 'denied' | 'unavailable'>('loading')
   const [segments, setSegments] = useState<Segment[]>([])
@@ -28,9 +28,6 @@ export function RawMatchVideo({ matchId, recordingId, profileId, receivedHint }:
     let active = true
     let timer: number | undefined
     let refreshing = false
-    setAccess('loading')
-    setSegments([])
-    setCurrentIndex(null)
     async function refreshSegments() {
       if (refreshing) return
       refreshing = true
@@ -60,11 +57,11 @@ export function RawMatchVideo({ matchId, recordingId, profileId, receivedHint }:
       if (error) { setAccess('unavailable'); return }
       if (data !== true) { setAccess('denied'); return }
       await refreshSegments()
-      if (active) timer = window.setInterval(() => { void refreshSegments() }, 5_000)
+      if (active && pollSegments) timer = window.setInterval(() => { void refreshSegments() }, 5_000)
     }
     void start()
     return () => { active = false; window.clearInterval(timer) }
-  }, [matchId, recordingId, profileId])
+  }, [matchId, recordingId, profileId, pollSegments])
 
   const current = segments.find((segment) => segment.idx === currentIndex) ?? segments[0]
   const path = access === 'granted' ? current?.path : undefined
@@ -93,7 +90,6 @@ export function RawMatchVideo({ matchId, recordingId, profileId, receivedHint }:
   return (
     <section className="space-y-2">
       <h2 className="font-semibold">Lecture brute — avant analyse</h2>
-      {receivedHint && <p className="text-sm text-white/70">{receivedHint}</p>}
       {source && source.path === path && !unavailable && (
         <video
           key={source.path}
