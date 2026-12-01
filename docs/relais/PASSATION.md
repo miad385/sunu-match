@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C3** | **Kimi** | **EN COURS — à clôturer selon le protocole** (`docs/relais/PROMPT-SUIVANT.md`) | 30/11, 23 h |
+| **C3** | **GPT (Codex)** | **EN COURS — clôture demandée par Miad** (`docs/relais/PROMPT-SUIVANT.md`) | 01/12/2026 |
 
 ## État PROUVÉ (vérifié par Claude sur GitHub le 01/12 à 00 h)
 | Élément | État |
