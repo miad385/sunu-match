@@ -1,9 +1,9 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
-**Dernière mise à jour :** 30/11/2026, 23 h 45 (Dakar) · **Dépôt :** `miad385/sunu-match` · **Branche :** `sprint-2-roles`
+**Dernière mise à jour :** 01/12/2026 (Dakar) · **Dépôt :** `miad385/sunu-match` · **Branche :** `sprint-2-roles`
 
-> Ce fichier est la source de vérité sur l'avancement. **Tout agent qui reprend
-> le projet le lit en premier, avant AGENTS.md.** Il est à mettre à jour à la fin
-> de chaque session de travail.
+> Ce fichier détaille l’avancement. Pour reprendre un cycle, lire d’abord
+> `RELAIS.md` puis `docs/relais/PASSATION.md`. Mettre cette page à jour en fin
+> de session.
 
 ---
 
@@ -70,22 +70,18 @@ création puis suppression d'un profil « Moussa Diop Test » + avatar).
 
 ### Application web (PWA) — ✅ déployée en **prévisualisation** (phases C/D/E livrées)
 Prévisualisation : `https://6b0e0827eaddac90a12dec32--sunu-match.netlify.app`
-⚠️ derrière le SSO d'équipe Netlify (décision utilisateur en attente).
+Le SSO d’équipe Netlify est conservé jusqu’au premier testeur extérieur (D-03).
 Bundle vérifié : aucune clé service_role côté client.
 `src/lib/capture.ts` et `src/lib/upload.ts` : non touchés (partie délicate).
 
 **Sprint 2 phases C/D/E — livré côté front :**
-- **Phase C (auth)** : écran de connexion à 3 onglets — Google (OAuth,
-  prêt côté code ; reste la configuration console Google §10.1), lien
-  magique e-mail, téléphone OTP (note « en attente du fournisseur »).
-  `docs/10-authentification.md` : procédure Google OAuth (~15 min),
-  dette SMTP, 2 options SMS avec prix HT (Vonage 0,41934 € HT/SMS ;
-  Twilio 0,5506 $ HT/SMS), partage wa.me, liaison d'identités.
-- **Phase D** : `scripts/bootstrap-admin.ts` (idempotent) écrit — dotera
-  le compte Mohamed (super_admin, owner SN Boys, organizer Coupe SN Boys
-  2026, manager+captain, joueur ×2, camera_operator + scorer, crédits).
-  **Non exécutable tant que Mohamed ne s'est pas connecté une fois par
-  Google** (le script refuse de créer le compte).
+- **Phase C (auth)** : connexion Google et lien magique par e-mail. Miad a
+  configuré OAuth et confirmé sa première connexion le 01/12. La connexion
+  SMS est reportée après la V1 (D-02). Voir `docs/10-authentification.md`.
+- **Phase D** : `scripts/bootstrap-admin.ts` exécuté sur le compte existant.
+  Rôles vérifiés en lecture seule : `super_admin`, propriétaire de SN Boys et
+  du club de test, organisateur, cadreur et marqueur pour la Coupe SN Boys
+  2026, manager et capitaine de SN Boys A et joueur de SN Boys Loisir.
 - **Phase E** : sélecteur d'espace (`src/lib/roles.ts` + `src/routes/Spaces.tsx`)
   avec 4 tableaux de bord (joueur / équipe / organisation / compétition
   avec classement `standings`), écran Inviter (`Invite.tsx` : création de
@@ -103,8 +99,8 @@ Bundle vérifié : aucune clé service_role côté client.
 | Service | État |
 |---------|------|
 | **GitHub** | ✅ `miad385/sunu-match` ; sprint 1b mergé (PR #1) ; branche `sprint-2-roles` active |
-| **Netlify** | ✅ prévisualisation en ligne. 🔴 SSO d'équipe actif (décision utilisateur, §3). |
-| **Supabase** | ✅ 14 migrations appliquées, 57 tests RLS verts. CLI v3.4.0 (`--remote`). |
+| **Netlify** | ✅ prévisualisation en ligne avec SSO d’équipe (D-03). |
+| **Supabase** | ✅ 15 migrations dans l’historique distant et verrouillées, 57 tests RLS verts. CLI v3.4.0 (`--remote`). |
 | **Modal (GPU)** | ❌ compte non créé. Bloquant seulement pour l'inférence. |
 | **Cloudflare R2 / Stream** | ❌ non configuré. |
 | **Serveur SSK 3 To** | ❌ tunnel non configuré. |
@@ -126,23 +122,14 @@ Bundle vérifié : aucune clé service_role côté client.
 
 ## 3. La prochaine action, dans l'ordre
 
-1. **Phase F (en cours)** : worker local sur la vidéo du match SN Boys
-   (dimensions non confirmées : ingestion lancée en 105×68 **estimé**,
-   principe n°2) → `docs/bench.md` ; match créé en PRIVÉ ; ADR clips non
-   publics par URL signée. Note : la copie `data/raw/snboys-match.mp4`
-   avait été tronquée (948 Mo / 1 533 Mo, « moov atom not found ») —
-   recopiée et vérifiée complète (556 s, h264 2332×1080 @ 60 i/s, AAC).
-2. 🔴 **Décision SMS** (utilisateur) : (a) pas de SMS au lancement ;
-   (b) Vonage 0,41934 € HT/SMS ; (c) Twilio 0,5506 $ HT/SMS
-   (`docs/10-authentification.md` §3).
-3. 🔴 **Google OAuth** (utilisateur, ~15 min) : procédure
-   `docs/10-authentification.md` §1, puis connexion une fois, puis
-   exécution de `scripts/bootstrap-admin.ts`.
-4. **Décision SSO Netlify** (utilisateur) : sinon aucun joueur ne peut
-   ouvrir la prévisualisation.
-5. **Réglages dashboard Supabase** (manuels) : Storage → 5 Go (au passage
+1. **Phase F** : l’ingestion locale sans HLS a abouti. Les mesures sont dans
+   `docs/bench.md` (terrain 105 × 68 m estimé, D-09). Miad vérifiera la
+   correspondance entre pics sonores et buts.
+2. **Prévisualisation** : Miad vérifie les espaces, le mode admin, une
+   invitation et la création d’un match privé de test.
+3. **Réglages dashboard Supabase** (manuels) : Storage → 5 Go (au passage
    Pro) ; Auth → protection mots de passe compromis, expiration OTP.
-6. 🔴 Validation juridique (droit à l'image, mineurs, CDP) avant ouverture
+4. 🔴 Validation juridique (droit à l'image, mineurs, CDP) avant ouverture
    publique.
 
 ---
@@ -152,8 +139,8 @@ Bundle vérifié : aucune clé service_role côté client.
 - ✅ ~~Migrations sur une vraie base~~ — prouvé (57/57 dont 33 sprint 1b).
 - 🔵 La capture mobile n'a jamais tourné sur un vrai téléphone (risque iOS).
 - 🔵 `detect.py` et `track.py` n'ont jamais vu une image de match réel.
-- 🔵 La prévisualisation Netlify n'a pas été ouverte dans un navigateur réel
-  (mur SSO) : erreurs console non vérifiées.
+- 🔵 Miad a ouvert la prévisualisation Netlify pour sa première connexion.
+  Le parcours complet et les erreurs console restent à vérifier.
 - 🔵 Les invitations et le mode admin sont câblés à l'interface (phase E) ;
   les RPC `propose_score` / `validate_score` restent prouvées par tests
   d'intégration mais sans écran de saisie de score.
