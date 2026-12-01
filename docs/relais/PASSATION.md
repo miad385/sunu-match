@@ -7,7 +7,11 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C4** | **Miad (tests)** | **CLÔTURÉ par GPT, VALIDÉ par Claude** (01/12, 07 h 05). Miad teste la préview `https://c4-0a9d178--sunu-match.netlify.app` (Espaces, webcam 2 min 30, fichier de plus de 50 Mo). Ensuite : fusion de la PR #2, puis mise en production, **deux gestes distincts (D-14)**. **Aucun constructeur ne démarre de cycle avant le prompt C5 de Claude** | 01/12/2026, 07 h 05 |
+| **—** | **Miad (décision)** | **Sprint 2 FUSIONNÉ dans `main`** (`340d352`, PR #2, D-15). En attente : (1) le go de Miad pour la mise en production (D-14) ; (2) le prompt C5 de Claude. **Aucun constructeur ne démarre de cycle sans le prompt C5.** Les prochains cycles partent de `main` | 01/12/2026, 07 h 35 |
+
+## Tests de Miad sur la préview C4 (01/12, 07 h 30)
+- Webcam de 2 min 30 relue en 3 segments ✓ ; import d'une vidéo lu ✓ ; « Vidéo reçue » après actualisation ✓.
+- **Non testé à la main** : le refus d'un fichier de plus de 50 Mo (couvert par `tests/upload-limit.spec.ts`).
 
 ## Plan C4
 
@@ -48,7 +52,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-14. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-15. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.
