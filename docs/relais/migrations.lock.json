@@ -17,12 +17,15 @@
     "0015_handle_new_user_google.sql": "e04b0e5fccbe9d502cb7b9b99a784a5814ed7e863a3be74c5b73c0474920fc4b"
   },
   "tests": {
-    "tests/rls-roles.spec.ts": 24,
+    "tests/rls-roles.spec.ts": 26,
     "tests/rls.spec.ts": 33,
     "worker/tests/test_events.py": 11,
     "worker/tests/test_geometry.py": 11,
     "worker/tests/test_ingest.py": 7,
-    "worker/tests/test_render.py": 8
+    "worker/tests/test_render.py": 8,
+    "tests/roles.spec.ts": 1,
+    "tests/upload-limit.spec.ts": 2,
+    "worker/tests/test_shake.py": 3
   },
-  "updated_at": "2026-12-01T01:14:55.636Z"
+  "updated_at": "2026-12-01T06:37:41.155Z"
 }

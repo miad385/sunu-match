@@ -91,7 +91,13 @@ Bundle vérifié : aucune clé service_role côté client.
   rafraîchi 30 s). Navigation : Espaces · Inviter · Déconnexion.
   **Lint + build + 57/57 tests verts après ces ajouts.**
 
-### Worker d'analyse — **39 tests verts** (dont 15 avec ffmpeg réel)
+**Cycle C4** : Espaces est filtré sur le compte courant. La capture utilise
+des segments de 60 s par défaut et affiche les fichiers trop volumineux dans
+la file locale. La fiche relit les segments reçus pour les responsables du
+match selon D-13. La lecture HLS reste prioritaire lorsqu’elle est disponible.
+Le rapport C4 donne la nouvelle prévisualisation.
+
+### Worker d'analyse — **42 tests verts** (dont 15 avec ffmpeg réel)
 `worker/` : ingestion, géométrie, événements, rendu — inchangés en phase B.
 `detect.py`/`track.py` : non exécutés (poids + GPU). Modal : non déployé.
 
@@ -125,8 +131,9 @@ Bundle vérifié : aucune clé service_role côté client.
 1. **Phase F** : l’ingestion locale sans HLS a abouti. Les mesures sont dans
    `docs/bench.md` (terrain 105 × 68 m estimé, D-09). Miad vérifiera la
    correspondance entre pics sonores et buts.
-2. **Prévisualisation** : Miad vérifie les espaces, le mode admin, une
-   invitation et la création d’un match privé de test.
+2. **Prévisualisation** : Miad compare Espaces en mode normal et admin,
+   relit les trois segments d’une captation webcam et vérifie le message
+   d’import d’un fichier de plus de 50 Mo.
 3. **Réglages dashboard Supabase** (manuels) : Storage → 5 Go (au passage
    Pro) ; Auth → protection mots de passe compromis, expiration OTP.
 4. 🔴 Validation juridique (droit à l'image, mineurs, CDP) avant ouverture

@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C4** | **GPT (Codex)** | **REPRISE après l'arrêt « migration nécessaire »**, tranché par Claude : D-13, **sans migration**. Reprendre à l'étape 1b du prompt C4 corrigé | 01/12/2026, 02 h |
+| **C4** | **Claude (contrôle)** | **CLÔTURÉ par GPT (Codex)**. PR #2 ouverte pour contrôle, puis décision de fusion de Miad (D-12) | 01/12/2026 |
 
 ## Plan C4
 
@@ -21,11 +21,19 @@
 | Élément | État |
 |---------|------|
 | `main` | `bfe36f0` — sprint 1b fusionné (PR #1) |
-| `sprint-2-roles` | Reprise à `06053c4`. Dernier commit de correction `04eab12`. Le commit « relais: passation cycle C3 » porte la clôture et les mesures |
+| `sprint-2-roles` | Reprise C4 à `149c856`. Dernier correctif `84e0a10`. Le commit « relais: passation cycle C4 » relève le plancher des tests et clôture le cycle |
 | Phases du sprint 2 | A, B (`d396bdd`) puis C, D, E (`05d4376` à `9e9b40d`) : sur GitHub ✓ |
 | Relais | fusionné dans `sprint-2-roles` (`f68a97c`) ✓ ; ordre de lecture ajouté dans `AGENTS.md` ✓ |
 | Migrations | 0001 à 0015 présentes dans l’historique distant et verrouillées (verrou `26a3377`). |
-| Tests | `relais-check --full` à `1457dbe` : lint et build verts, 57 RLS et 39 worker, 0 ignoré, seul G4 pour OneDrive |
+| Tests | C4 : lint et build verts, 66 JS dont 63 RLS, 42 worker, aucun ignoré. Plancher statique relevé à 102 |
+
+## Vérifications du constructeur, C4
+
+- Test Espaces rouge avant le correctif, vert après `b8a3da6`. Appartenances filtrées et clés uniques.
+- Captation de 60 s par défaut. Fichiers de plus de 50 Mo conservés dans la file locale avec leur motif.
+- Lecture brute en complément du HLS. D-13 vérifiée en base sur trois comptes autorisés et trois refusés.
+- SN Boys : indice de 0,269 en 9,77 s. Ancienne mesure conservée dans `docs/bench.md`.
+- Audit npm et audit production à zéro alerte. Aucune migration C4.
 
 ## Vérifications du constructeur, reprise C3 v2
 
@@ -37,6 +45,7 @@
 ## DÉCLARÉ, NON VÉRIFIÉ
 - La confirmation de Miad couvre sa première connexion Google. Le parcours complet de prévisualisation reste à tester, y compris la réception du lien magique.
 - Les six pics sonores restent à comparer aux buts par Miad.
+- Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
 Voir `docs/relais/DECISIONS.md`, D-01 à D-13. **Ne pas les rediscuter.**
@@ -47,5 +56,6 @@ Voir `docs/relais/DECISIONS.md`, D-01 à D-13. **Ne pas les rediscuter.**
 - **Captation à la webcam** : la caméra et le chrono marchent, mais la vidéo n'est jamais relue sur la fiche → E-021 (pas de lecteur sans analyse), E-020 (segments trop lourds pour l'offre Free).
 
 ## Prochaine action
-Cycle C4 « Filmer, envoyer, revoir » : `docs/relais/PROMPT-SUIVANT.md`.
-Dossier de travail : `C:\dev\sunu-match`. La PR #2 reste ouverte, sans fusion (D-12).
+Claude contrôle C4 dans la PR #2. Miad teste Espaces et la vidéo sur la
+prévisualisation dont l’URL figure dans le rapport C4. Fusion réservée à Miad
+selon D-12. Dossier de travail : `C:\dev\sunu-match`.
