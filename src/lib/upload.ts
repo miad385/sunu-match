@@ -10,6 +10,7 @@
  */
 import * as tus from 'tus-js-client'
 import { supabase, resumableUploadUrl } from './supabase'
+import { fileSizeError } from './upload-limit'
 
 const DB_NAME = 'sunu-match-uploads'
 const STORE = 'queue'
@@ -32,6 +33,8 @@ export interface QueueItem {
   attempts: number
   error?: string
   blob?: Blob
+  final?: boolean
+  stored?: boolean
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -55,13 +58,14 @@ async function tx<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => ID
   return new Promise<T>((resolve, reject) => {
     const t = db.transaction(STORE, mode)
     const req = fn(t.objectStore(STORE))
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    t.oncomplete = () => { db.close(); resolve(req.result) }
+    t.onabort = () => { db.close(); reject(t.error ?? req.error) }
   })
 }
 
 export async function enqueueSegment(item: Omit<QueueItem, 'status' | 'attempts'>): Promise<void> {
-  await tx('readwrite', (s) => s.put({ ...item, status: 'pending', attempts: 0 } as QueueItem))
+  const error = fileSizeError(item.blob?.size ?? item.bytes)
+  await tx('readwrite', (s) => s.put({ ...item, status: error ? 'error' : 'pending', attempts: 0, error } satisfies QueueItem))
 }
 
 export async function listQueue(recordingId?: string): Promise<QueueItem[]> {
@@ -118,14 +122,9 @@ export async function processQueue(opts?: {
   if (opts?.wifiOnly && isMeteredConnection()) return
   running = true
   try {
-    const db = await openDb()
-    const all = await new Promise<QueueItem[]>((resolve, reject) => {
-      const req = db.transaction(STORE, 'readonly').objectStore(STORE).getAll()
-      req.onsuccess = () => resolve(req.result as QueueItem[])
-      req.onerror = () => reject(req.error)
-    })
+    const all = await tx<QueueItem[]>('readonly', (s) => s.getAll() as IDBRequest<QueueItem[]>)
     const pending = all
-      .filter((i) => (i.status === 'pending' || i.status === 'error') && i.attempts < 10 && i.blob)
+      .filter((i) => i.attempts < 10 && i.blob)
       .sort((a, b) => a.idx - b.idx)
 
     const { data: session } = await supabase.auth.getSession()
@@ -133,11 +132,35 @@ export async function processQueue(opts?: {
     if (!token) return
 
     for (const item of pending) {
-      await patchItem(item.id, { status: 'uploading' })
+      const sizeError = fileSizeError(item.blob!.size)
+      if (sizeError) {
+        if (item.status !== 'error' || item.error !== sizeError) {
+          await patchItem(item.id, { status: 'error', error: sizeError })
+        }
+        continue
+      }
+      await patchItem(item.id, { status: 'uploading', error: undefined })
       try {
-        await uploadOne(item, token, opts?.onProgress)
-        await patchItem(item.id, { status: 'done' })
+        if (!item.stored) {
+          const storage = supabase.storage.from(item.bucket)
+          const existing = item.status === 'pending' && item.attempts === 0 ? null : await storage.info(item.path)
+          if (existing?.data?.size !== item.bytes) await uploadOne(item, token, opts?.onProgress)
+          await patchItem(item.id, { stored: true })
+        }
         await markSegmentUploaded(item)
+        if (item.final) {
+          const outstanding = (await listQueue(item.recordingId)).some((segment) => segment.id !== item.id)
+          if (outstanding) {
+            await patchItem(item.id, { status: 'pending' })
+            continue
+          }
+          const { error: recordingError } = await supabase.from('recordings')
+            .update({ status: 'uploaded' }).eq('id', item.recordingId).eq('status', 'uploading')
+          if (recordingError) throw recordingError
+          const { error: matchError } = await supabase.from('matches')
+            .update({ status: 'uploaded' }).eq('id', item.matchId).eq('status', 'recording')
+          if (matchError) throw matchError
+        }
         opts?.onItemDone?.(item)
         // Le fichier local n'est supprimé qu'après confirmation serveur.
         await removeItem(item.id)
@@ -145,7 +168,7 @@ export async function processQueue(opts?: {
         await patchItem(item.id, {
           status: 'error',
           attempts: item.attempts + 1,
-          error: (e as Error).message,
+          error: (e as { message?: string }).message || 'L’envoi a échoué. Le segment est conservé ici.',
         })
       }
     }
@@ -166,7 +189,6 @@ function uploadOne(
       retryDelays: [0, 3000, 10000, 30000, 60000],
       headers: {
         authorization: `Bearer ${token}`,
-        'x-upsert': 'true',
       },
       uploadDataDuringCreation: true,
       removeFingerprintOnSuccess: true,
@@ -186,16 +208,20 @@ function uploadOne(
     upload.findPreviousUploads().then((prev) => {
       if (prev.length) upload.resumeFromPreviousUpload(prev[0])
       upload.start()
-    })
+    }).catch(reject)
   })
 }
 
 async function markSegmentUploaded(item: QueueItem): Promise<void> {
-  await supabase
+  const { error } = await supabase
     .from('recording_segments')
-    .update({ uploaded: true, uri: `${item.bucket}/${item.path}`, bytes: item.bytes })
-    .eq('recording_id', item.recordingId)
-    .eq('idx', item.idx)
+    .upsert({
+      recording_id: item.recordingId, idx: item.idx, uploaded: true,
+      uri: `${item.bucket}/${item.path}`, bytes: item.bytes,
+      started_at: new Date(item.startedAt).toISOString(), duration_ms: item.durationMs || null,
+    }, { onConflict: 'recording_id,idx' })
+    .select('id').single()
+  if (error) throw error
 }
 
 /** Démarre les reprises automatiques : retour du réseau, retour au premier plan, et toutes les 30 s. */

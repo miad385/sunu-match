@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useApp } from './store'
 import { startQueueWatcher } from './lib/upload'
+import AdminBanner from './components/AdminBanner'
 import Home from './routes/Home'
 import Login from './routes/Login'
 // Chargement à la demande : un visiteur qui arrive sur l'accueil en 3G ne doit
@@ -10,6 +11,10 @@ const NewMatch = lazy(() => import('./routes/NewMatch'))
 const Record = lazy(() => import('./routes/Record'))
 const MatchPage = lazy(() => import('./routes/Match'))
 const Join = lazy(() => import('./routes/Join'))
+const Spaces = lazy(() => import('./routes/Spaces'))
+const Invite = lazy(() => import('./routes/Invite'))
+const AcceptInvite = lazy(() => import('./routes/AcceptInvite'))
+const Admin = lazy(() => import('./routes/Admin'))
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
@@ -22,9 +27,13 @@ function Shell({ children }: { children: React.ReactNode }) {
           SUNU&nbsp;MATCH
         </Link>
         {session ? (
-          <button onClick={() => void signOut()} className="text-sm text-white/60 hover:text-white">
-            Déconnexion
-          </button>
+          <nav className="flex items-center gap-4 text-sm">
+            <Link to="/espaces" className="text-white/60 hover:text-white">Espaces</Link>
+            <Link to="/inviter" className="text-white/60 hover:text-white">Inviter</Link>
+            <button onClick={() => void signOut()} className="text-white/60 hover:text-white">
+              Déconnexion
+            </button>
+          </nav>
         ) : (
           loc.pathname !== '/login' && (
             <Link to="/login" className="text-sm text-pitch">
@@ -33,6 +42,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           )
         )}
       </header>
+      <AdminBanner />
       <main className="flex-1 px-4 py-5">{children}</main>
       <footer className="px-4 pb-6 pt-2 text-center text-[11px] text-white/35">
         Tous les prix sont indiqués hors taxes. Les statistiques sont produites automatiquement et
@@ -66,6 +76,10 @@ export default function App() {
         <Route path="/match/:id" element={<MatchPage />} />
         <Route path="/match/:id/filmer" element={<Protected><Record /></Protected>} />
         <Route path="/rejoindre" element={<Join />} />
+        <Route path="/espaces" element={<Protected><Spaces /></Protected>} />
+        <Route path="/inviter" element={<Protected><Invite /></Protected>} />
+        <Route path="/inviter/:token" element={<AcceptInvite />} />
+        <Route path="/admin" element={<Protected><Admin /></Protected>} />
         <Route path="*" element={<p className="text-white/60">Page introuvable.</p>} />
       </Routes>
       </Suspense>

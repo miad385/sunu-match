@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { useApp } from '../store'
 import { StatValue } from '../components/StatValue'
+import { RawMatchVideo } from '../components/RawMatchVideo'
 import { PitchRadar, type RadarPoint } from '../components/PitchRadar'
 import type { Lineup, Match, MatchEvent, MatchTeam, PitchProfile, PlayerMatchStats, Recording } from '../lib/types'
 
@@ -17,8 +19,8 @@ const EVENT_LABEL: Record<string, string> = {
 
 const STATUS_HINT: Record<string, string> = {
   draft: 'Le match est créé. Lance la captation pour commencer.',
-  recording: 'Captation en cours.',
-  uploaded: 'Vidéo reçue. L’analyse va démarrer.',
+  recording: 'Captation ou envoi en cours.',
+  uploaded: 'Vidéo reçue. L’analyse automatique arrive dans une prochaine version ; tu peux déjà revoir ta vidéo ci-dessous.',
   processing: 'Analyse en cours. Compte environ 30 minutes pour un match complet.',
   ready: '',
   failed: 'L’analyse a échoué. Les données déjà produites restent disponibles.',
@@ -27,6 +29,7 @@ const STATUS_HINT: Record<string, string> = {
 
 export default function MatchPage() {
   const { id } = useParams<{ id: string }>()
+  const profileId = useApp((state) => state.session?.user.id)
   const [match, setMatch] = useState<Match | null>(null)
   const [teams, setTeams] = useState<MatchTeam[]>([])
   const [lineups, setLineups] = useState<Lineup[]>([])
@@ -38,8 +41,12 @@ export default function MatchPage() {
 
   useEffect(() => {
     if (!id) return
+    let active = true
+    setLoading(true)
+    setRecording(null)
     void (async () => {
       const { data: m } = await supabase.from('matches').select('*').eq('id', id).maybeSingle()
+      if (!active) return
       setMatch((m as Match) ?? null)
       if (m) {
         const [t, l, e, s, r] = await Promise.all([
@@ -47,27 +54,32 @@ export default function MatchPage() {
           supabase.from('match_lineups').select('*').eq('match_id', id),
           supabase.from('events').select('*').eq('match_id', id).order('t_ms'),
           supabase.from('player_match_stats').select('*').eq('match_id', id),
-          supabase.from('recordings').select('*').eq('match_id', id).limit(1).maybeSingle(),
+          supabase.from('recordings').select('*').eq('match_id', id)
+            .order('created_at', { ascending: false }).limit(1).maybeSingle(),
         ])
+        if (!active) return
         setTeams((t.data ?? []) as MatchTeam[])
         setLineups((l.data ?? []) as Lineup[])
         setEvents((e.data ?? []) as MatchEvent[])
         setStats((s.data ?? []) as PlayerMatchStats[])
         setRecording((r.data as Recording) ?? null)
         const pid = (m as Match).pitch_profile_id
+        setPitch(null)
         if (pid) {
           const { data: p } = await supabase.from('pitch_profiles').select('*').eq('id', pid).maybeSingle()
+          if (!active) return
           setPitch((p as PitchProfile) ?? null)
         }
       }
       setLoading(false)
     })()
-  }, [id])
+    return () => { active = false }
+  }, [id, profileId])
 
   // Lecture HLS : hls.js là où il faut, lecture natale sur Safari.
   useEffect(() => {
     const url = recording?.hls_uri
-    if (!url) return
+    if (loading || !url) return
     const video = document.getElementById('match-video') as HTMLVideoElement | null
     if (!video) return
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -77,16 +89,17 @@ export default function MatchPage() {
     // hls.js pèse ~400 Ko : chargement à la demande, pour tenir la cible
     // d'affichage en moins de 2,5 s sur un téléphone en 3G.
     let destroy: (() => void) | undefined
+    let active = true
     void (async () => {
       const { default: Hls } = await import('hls.js')
-      if (!Hls.isSupported()) return
+      if (!active || !Hls.isSupported()) return
       const hls = new Hls({ maxBufferLength: 20 })
       hls.loadSource(url)
       hls.attachMedia(video)
       destroy = () => hls.destroy()
     })()
-    return () => destroy?.()
-  }, [recording?.hls_uri])
+    return () => { active = false; destroy?.() }
+  }, [loading, recording?.hls_uri])
 
   const radarPoints = useMemo<RadarPoint[]>(() => {
     // En attendant les trajectoires complètes, on place les positions moyennes :
@@ -111,6 +124,9 @@ export default function MatchPage() {
   const teamA = teams.find((t) => t.side === 'A')
   const teamB = teams.find((t) => t.side === 'B')
   const goals = events.filter((e) => e.type === 'goal')
+  const statusHint = match.status === 'uploaded' && !recording?.hls_uri
+    ? undefined
+    : STATUS_HINT[match.status]
 
   return (
     <div className="space-y-5">
@@ -132,9 +148,9 @@ export default function MatchPage() {
             : 'score détecté automatiquement'}
           {match.confidence !== null && ` · fiabilité globale ${Math.round(match.confidence * 100)} %`}
         </div>
-        {STATUS_HINT[match.status] && (
+        {statusHint && (
           <p className="mt-3 rounded-xl bg-night px-3 py-2 text-center text-sm text-white/70">
-            {STATUS_HINT[match.status]}
+            {statusHint}
           </p>
         )}
         {match.status === 'draft' && (
@@ -142,8 +158,12 @@ export default function MatchPage() {
         )}
       </section>
 
-      {recording?.hls_uri && (
+      {recording?.hls_uri ? (
         <video id="match-video" controls playsInline className="w-full rounded-2xl border border-line bg-black" />
+      ) : recording && (
+        <RawMatchVideo key={`${recording.id}:${profileId ?? ''}`} matchId={match.id}
+          recordingId={recording.id} profileId={profileId}
+          receivedHint={match.status === 'uploaded' ? STATUS_HINT.uploaded : undefined} />
       )}
 
       {pitch && radarPoints.length > 0 && (

@@ -20,7 +20,7 @@ import { existsSync, readFileSync } from 'node:fs'
 function loadEnv(): Record<string, string> {
   const env: Record<string, string> = { ...process.env } as Record<string, string>
   if (existsSync('.env')) {
-    for (const line of readFileSync('.env', 'utf8').split('\n')) {
+    for (const line of readFileSync('.env', 'utf8').split(/\r?\n/)) {
       const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/)
       if (m && !env[m[1]]) env[m[1]] = m[2].replace(/^["']|["']$/g, '')
     }
@@ -70,7 +70,7 @@ async function ensureUsers(): Promise<string[]> {
       email_confirm: true,
       user_metadata: { display_name: `${TAG} Joueur ${i}` },
     })
-    fail(`createUser ${email}`, error)
+    if (error) throw new Error(`createUser ${email} : ${error.message}`)
     ids.push(data.user.id)
   }
   return ids

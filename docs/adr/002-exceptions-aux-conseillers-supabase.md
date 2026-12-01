@@ -26,6 +26,23 @@ utilitaires, index sur les clés étrangères). Trois alertes restantes ne sont
    le risque de casser toutes les insertions dépasse le gain. À réévaluer
    lors d'une maintenance, avec tests.
 
+## Ajout sprint 2 (phase B)
+
+4. **Fonctions utilitaires security definer exécutables via l'API** (alertes
+   « anon/authenticated_security_definer_function_executable » sur
+   `has_role`, `can_read_match`, `is_org_member`, `admin_mode_active`, etc.).
+   Intentionnel et sans fuite : ces fonctions sont appelées **par les
+   politiques RLS**, ce qui exige le privilège EXECUTE pour le rôle qui
+   interroge ; elles ne renvoient que des booléens ou le niveau de
+   l'appelant, jamais de données d'autrui. Les vraies RPC métier sont
+   accordées explicitement (`grant execute ... to authenticated`), et les
+   fonctions de déclencheurs ont été verrouillées en `0014` (revoke sur
+   `anon, authenticated` — les `revoke from public` seuls étaient
+   inopérants à cause des DEFAULT PRIVILEGES de Supabase, qui accordent
+   EXECUTE directement à `anon` et `authenticated`).
+5. **`auth_leaked_password_protection`** (alerte, réglage Auth) : reste un
+   réglage dashboard à activer manuellement, listé ci-dessous.
+
 ## Reste hors SQL (réglages dashboard, pas de migration)
 - Authentication : activer la protection contre les mots de passe compromis
   (HaveIBeenPwned) et régler la durée d'expiration OTP.

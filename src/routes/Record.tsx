@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
 import { SegmentedRecorder, detectPlatform, type RecorderState } from '../lib/capture'
 import { enqueueSegment, listQueue, processQueue, type QueueItem } from '../lib/upload'
+import { fileSizeError } from '../lib/upload-limit'
 
 const CHECKLIST = [
   'Téléphone branché ou batterie au-dessus de 80 %',
@@ -25,13 +26,15 @@ export default function Record() {
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [error, setError] = useState<string | null>(null)
   const [score, setScore] = useState<{ a: number; b: number }>({ a: 0, b: 0 })
+  const [importing, setImporting] = useState(false)
 
   const refreshQueue = useCallback(async () => {
-    if (!recordingId) return
-    setQueue(await listQueue(recordingId))
-  }, [recordingId])
+    const items = await listQueue()
+    setQueue(items.filter((item) => item.matchId === matchId))
+  }, [matchId])
 
   useEffect(() => {
+    void refreshQueue()
     const t = window.setInterval(() => {
       if (state === 'recording' || state === 'rotating') setElapsed((e) => e + 1)
       void refreshQueue()
@@ -63,21 +66,12 @@ export default function Record() {
       const rid = await createRecording('phone_app')
       setRecordingId(rid)
       const rec = new SegmentedRecorder({
-        segmentMs: 5 * 60 * 1000,
         onStateChange: setState,
         onError: (e) => setError(e.message),
         onSegment: async (seg) => {
-          // 1. on inscrit le segment en base, 2. on le stocke localement,
-          // 3. la file l'envoie dès que le réseau le permet.
-          await supabase.from('recording_segments').insert({
-            recording_id: rid,
-            idx: seg.idx,
-            started_at: new Date(seg.startedAt).toISOString(),
-            duration_ms: seg.durationMs,
-            bytes: seg.blob.size,
-            uploaded: false,
-          })
-          const ext = seg.mimeType.includes('mp4') ? 'mp4' : 'webm'
+          // La file protège le segment localement avant toute écriture réseau.
+          const mimeType = seg.mimeType.split(';', 1)[0] || 'video/webm'
+          const ext = mimeType === 'video/mp4' ? 'mp4' : 'webm'
           await enqueueSegment({
             id: `${rid}-${seg.idx}`,
             matchId: matchId!,
@@ -85,13 +79,14 @@ export default function Record() {
             idx: seg.idx,
             bucket: 'segments',
             path: `${matchId}/${rid}/${String(seg.idx).padStart(4, '0')}.${ext}`,
-            mimeType: seg.mimeType,
+            mimeType,
             bytes: seg.blob.size,
             startedAt: seg.startedAt,
             durationMs: seg.durationMs,
             blob: seg.blob,
+            final: seg.final,
           })
-          void processQueue({ wifiOnly })
+          if (!seg.final) void processQueue({ wifiOnly })
           void refreshQueue()
         },
       })
@@ -112,9 +107,8 @@ export default function Record() {
     if (recordingId) {
       await supabase
         .from('recordings')
-        .update({ status: 'uploaded', duration_ms: elapsed * 1000 })
+        .update({ duration_ms: elapsed * 1000 })
         .eq('id', recordingId)
-      await supabase.from('matches').update({ status: 'uploaded' }).eq('id', matchId!)
     }
     void processQueue({ wifiOnly })
   }
@@ -136,17 +130,16 @@ export default function Record() {
     if (error) setError(error.message)
   }
 
-  /** Voie iOS : l'application Caméra du système, puis import du fichier. */
+  /** Importe une vidéo existante. Sur iOS, l’entrée permet aussi la capture native. */
   async function onNativeFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
-    if (!file || !session) return
+    e.target.value = ''
+    if (!file || !session || importing) return
     setError(null)
+    setImporting(true)
     try {
-      const rid = await createRecording('phone_upload')
-      setRecordingId(rid)
-      await supabase.from('recording_segments').insert({
-        recording_id: rid, idx: 0, duration_ms: null, bytes: file.size, uploaded: false,
-      })
+      const tooLarge = fileSizeError(file.size)
+      const rid = tooLarge ? crypto.randomUUID() : await createRecording('phone_upload')
       await enqueueSegment({
         id: `${rid}-0`,
         matchId: matchId!,
@@ -159,17 +152,20 @@ export default function Record() {
         startedAt: Date.now(),
         durationMs: 0,
         blob: file,
+        final: true,
       })
-      await supabase.from('matches').update({ status: 'uploaded' }).eq('id', matchId!)
-      void processQueue({ wifiOnly })
-      void refreshQueue()
+      if (!tooLarge) void processQueue({ wifiOnly })
+      await refreshQueue()
     } catch (err) {
       setError((err as Error).message)
+    } finally {
+      setImporting(false)
     }
   }
 
   const mmss = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
-  const pending = queue.filter((q) => q.status !== 'done').length
+  const pending = queue.filter((q) => q.status === 'pending' || q.status === 'uploading').length
+  const failures = queue.filter((q) => q.status === 'error')
   const uploading = queue.find((q) => q.status === 'uploading')
 
   return (
@@ -206,7 +202,7 @@ export default function Record() {
           </div>
           {state === 'idle' ? (
             <button className="btn-primary w-full text-lg" onClick={() => void start()}>Démarrer l'enregistrement</button>
-          ) : (
+          ) : state === 'recording' || state === 'rotating' ? (
             <div className="space-y-2">
               <div className="grid grid-cols-2 gap-2">
                 <button className="btn-ghost" onClick={() => void goal('A')}>But A ({score.a})</button>
@@ -215,36 +211,48 @@ export default function Record() {
               <button className="btn-ghost w-full" onClick={() => void undo()}>Annuler la dernière saisie</button>
               <button className="btn-danger w-full" onClick={() => void stop()}>Arrêter</button>
             </div>
-          )}
+          ) : null}
         </>
-      ) : (
+      ) : null}
+
+      {state === 'idle' && (
         <div className="card space-y-3">
-          <p className="text-sm text-white/70">
-            Filme le match avec l'application Caméra, puis importe le fichier ici. L'envoi reprend tout
-            seul s'il est interrompu.
-          </p>
+          <label htmlFor="video-import" className="label">Importer une vidéo</label>
           <input
+            id="video-import"
             type="file"
             accept="video/*"
-            capture="environment"
+            capture={platform.recommendedMode === 'native' ? 'environment' : undefined}
+            disabled={importing}
             onChange={(e) => void onNativeFile(e)}
             className="input"
           />
         </div>
       )}
 
-      {(pending > 0 || uploading) && (
+      {(pending > 0 || failures.length > 0) && (
         <div className="card space-y-1 text-sm">
           <p className="font-semibold">Envoi de la vidéo</p>
-          <p className="text-white/60">
+          {pending > 0 && <p className="text-white/60">
             {pending} segment{pending > 1 ? 's' : ''} en attente
             {uploading ? ' · envoi en cours' : wifiOnly ? ' · en attente de Wi-Fi' : ''}
-          </p>
+          </p>}
+          {failures.length > 0 && (
+            <ul className="space-y-1 text-alert" role="status">
+              {failures.map((item) => (
+                <li key={item.id}>Segment {item.idx + 1} — {item.error || 'Envoi en erreur'}</li>
+              ))}
+            </ul>
+          )}
           <p className="text-[11px] text-white/45">
             Rien n'est supprimé de ton téléphone avant confirmation du serveur. Tu peux fermer
             l'application : l'envoi reprendra.
           </p>
         </div>
+      )}
+
+      {matchId && (state === 'stopped' || (state === 'idle' && !importing)) && (
+        <Link to={`/match/${matchId}`} className="btn-ghost w-full">Voir la fiche du match</Link>
       )}
 
       {error && <p className="text-sm text-alert">{error}</p>}

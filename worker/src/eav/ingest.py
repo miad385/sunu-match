@@ -219,33 +219,52 @@ def _dedupe(times: list[float], min_gap_s: float) -> list[float]:
 
 
 def estimate_shake(src: str | Path, sample_frames: int = 60) -> float:
-    """Indice de stabilité de la caméra, entre 0 (fixe) et 1 (très agitée).
-
-    Sert à prévenir l'utilisateur et à pondérer la confiance : une caméra tenue
-    à la main ne donnera jamais les mêmes distances qu'un téléphone sur trépied.
-    """
+    """Mesure les secousses sur des paires d'images consécutives, de 0 à 1."""
     import cv2  # import local : l'ingestion de base ne doit pas dépendre d'OpenCV
 
     cap = cv2.VideoCapture(str(src))
-    if not cap.isOpened():
+    width, height = 160, 90
+    shifts: list[tuple[float, float]] = []
+    residuals: list[float] = []
+    try:
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) if cap.isOpened() else 0
+        if total < 2 or sample_frames < 1:
+            return 0.0
+        window = cv2.createHanningWindow((width, height), cv2.CV_32F)
+        indices = np.linspace(0, total - 2, min(sample_frames, total - 1), dtype=int)
+        for index in indices:
+            if not cap.set(cv2.CAP_PROP_POS_FRAMES, int(index)):
+                continue
+            ok_first, first = cap.read()
+            ok_second, second = cap.read()
+            if not ok_first or not ok_second:
+                continue
+            before = cv2.resize(cv2.cvtColor(first, cv2.COLOR_BGR2GRAY), (width, height),
+                                interpolation=cv2.INTER_AREA).astype(np.float32)
+            after = cv2.resize(cv2.cvtColor(second, cv2.COLOR_BGR2GRAY), (width, height),
+                               interpolation=cv2.INTER_AREA).astype(np.float32)
+            dx = dy = 0.0
+            if before.std() >= 1.0 and after.std() >= 1.0:
+                shift, response = cv2.phaseCorrelate(before.copy(), after.copy(), window)
+                if response >= 0.15 and all(map(math.isfinite, shift)):
+                    dx, dy = shift
+            shifts.append((dx, dy))
+            # Après compensation du mouvement global, le résidu mesure ce que
+            # la translation n’explique pas, notamment la rotation et le flou.
+            transform = np.float32([[1, 0, -dx], [0, 1, -dy]])
+            aligned = cv2.warpAffine(after, transform, (width, height), borderMode=cv2.BORDER_REFLECT_101)
+            crop_x = min(width // 4, max(2, math.ceil(abs(dx)) + 1))
+            crop_y = min(height // 4, max(2, math.ceil(abs(dy)) + 1))
+            difference = np.abs(aligned - before)[crop_y:-crop_y, crop_x:-crop_x]
+            residuals.append(float(np.mean(difference)))
+    finally:
+        cap.release()
+    if not residuals:
         return 0.0
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or sample_frames
-    step = max(1, total // sample_frames)
-    prev = None
-    shifts: list[float] = []
-    idx = 0
-    while len(shifts) < sample_frames:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        if idx % step == 0:
-            small = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (160, 90))
-            if prev is not None:
-                shifts.append(float(np.mean(np.abs(small.astype(np.float32) - prev))))
-            prev = small.astype(np.float32)
-        idx += 1
-    cap.release()
-    if not shifts:
-        return 0.0
-    # Normalisation empirique : 12 niveaux de gris de différence moyenne = très agité.
-    return float(min(1.0, math.sqrt(float(np.mean(shifts)) / 12.0)))
+
+    # Un panoramique régulier produit une translation similaire à chaque
+    # instant. Les variations mettent en évidence les à-coups.
+    changes = np.linalg.norm(np.diff(shifts, axis=0), axis=1)
+    jitter = float(np.percentile(changes, 75)) if changes.size else 0.0
+    residual = float(np.percentile(residuals, 75))
+    return min(1.0, jitter / 4.0 + residual / 35.0)

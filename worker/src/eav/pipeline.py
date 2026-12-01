@@ -126,7 +126,7 @@ def run_ingest(
         )
 
     def _shake() -> StageResult:
-        shake = estimate_shake(state["master"], sample_frames=40)
+        shake = estimate_shake(state["master"])
         state["shake"] = shake
         # Une caméra très agitée plafonne la confiance de tout ce qui suit.
         return StageResult(name="ingest.shake", ok=True,

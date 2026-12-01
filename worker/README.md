@@ -36,11 +36,38 @@ Terrain non standard :
 python -m eav.cli ingest -i petit_camp.mp4 -o ./sortie --pitch 40x20:small
 ```
 
+## FFmpeg sous Windows
+
+Le worker appelle `ffmpeg.exe` et `ffprobe.exe` via le `PATH`. Télécharge une
+[distribution Windows indiquée par FFmpeg](https://ffmpeg.org/download.html#build-windows),
+décompresse-la et ajoute son dossier `bin` au `Path` de ton compte Windows.
+Ouvre un nouveau terminal après la modification. Avec une archive déjà
+décompressée, tu peux aussi ajouter le dossier pour la session PowerShell en cours.
+
+```powershell
+$ffmpegBin = 'C:\outils\ffmpeg\bin'
+$env:Path = "$ffmpegBin;$env:Path"
+ffmpeg -version
+ffprobe -version
+```
+
 ## Tests
 
 ```bash
 PYTHONPATH=src:. pytest -q
 ```
+
+Sous Windows, depuis `worker/`, avec le venv Python du worker activé et les
+dépendances de test installées (`python -m pip install -e ".[dev]"`) :
+
+```powershell
+$env:PYTHONPATH = 'src;.'
+python -m pytest -q -rs
+```
+
+La suite complète attend 39 tests réussis et aucun test ignoré. Si les tests
+média sont ignorés, vérifie que les deux exécutables répondent dans le même
+terminal que celui qui lance pytest.
 
 Les tests de géométrie et d'événements n'ont besoin d'aucun modèle : ils
 vérifient la justesse mathématique (reprojection sous 50 cm, rejet des

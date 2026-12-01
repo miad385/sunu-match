@@ -55,7 +55,8 @@ Marché principal : Sénégal / Afrique de l'Ouest. Langue de l'interface : fran
 6. Si une tâche dépasse 10 fichiers, tu me proposes de la découper.
 
 ## Documentation de référence
-- docs/00-ETAT-DU-PROJET.md  **À LIRE EN PREMIER, avant ce fichier** : où en est le
+- RELAIS.md puis docs/relais/PASSATION.md — à lire en premier par toute IA.
+- docs/00-ETAT-DU-PROJET.md  état détaillé : où en est le
   projet, ce qui est prouvé, ce qui ne l'est pas, la prochaine action. À mettre à
   jour à la fin de chaque session.
 - docs/CONTINUER-SUR-KIMI.md installation, déblocage Supabase, prompts des sprints

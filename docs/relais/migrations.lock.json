@@ -1,0 +1,31 @@
+{
+  "migrations": {
+    "0001_init.sql": "5fc11e524f39e5456382fbafb8cc8582a4ff2517401857c1a90bca67b6c4e917",
+    "0002_rls.sql": "888bb28fd9d4b634633727f5f0f16d52000ae5dbebe67788b86bf72e76711c87",
+    "0003_jobs.sql": "9377d9515b7ccf2478a6f0b021a27dc859c630a3a62d422646ada047f91b7167",
+    "0004_storage.sql": "0ec7fa3bd1767ab13a6fc5d5dab969c912c9f5a9f3112a7ff8acdcd9b88228da",
+    "0005_manual_events.sql": "7c8a2f51d0f368bc8e83b951581327a51d3e013ad0eb2322ef0668bdac06c7ce",
+    "0006_advisors.sql": "288282ee3ca0cee038e12ac0c8535c26bce0388b138289b1fef18dba0e59c1a5",
+    "0007_roles.sql": "1dc505385c043630f23e10a534720fd9b13e629b20d43c37a88af654c19f7d7a",
+    "0008_competitions.sql": "cda8798ee3877ea0f9d80e797c02632da5ca1f22513c3d3345d9c8def64963ba",
+    "0009_invitations.sql": "a6d217fd8b228d2e37591ea1b023d214dd16b87e2f8d56b3cf7727ff40197349",
+    "0010_scores_admin.sql": "971ce56dfd92363a9bf24469f20296dc40b56816a56a5259ee2bf18681ba5a32",
+    "0011_has_role_volatility.sql": "6f92186b9f5921d476eca740663a83d77743f2adb585008023ecbde65371c50d",
+    "0012_competitions_created_by.sql": "45e2650698232457fb9675b7ebbc30d110d4236fc800b6483d1b2fa7ca9443c3",
+    "0013_propose_score_confirm.sql": "72581ea64f28f0a785acf5f3b196aa13dfa05a1c14f83aba13163e75962c01da",
+    "0014_trigger_functions_grants.sql": "b4ebf65c05767c22e5ee3eb80a072f62e7e65adc13de06ee970515b0a6843bba",
+    "0015_handle_new_user_google.sql": "e04b0e5fccbe9d502cb7b9b99a784a5814ed7e863a3be74c5b73c0474920fc4b"
+  },
+  "tests": {
+    "tests/rls-roles.spec.ts": 26,
+    "tests/rls.spec.ts": 33,
+    "worker/tests/test_events.py": 11,
+    "worker/tests/test_geometry.py": 11,
+    "worker/tests/test_ingest.py": 7,
+    "worker/tests/test_render.py": 8,
+    "tests/roles.spec.ts": 1,
+    "tests/upload-limit.spec.ts": 2,
+    "worker/tests/test_shake.py": 3
+  },
+  "updated_at": "2026-12-01T06:37:41.155Z"
+}

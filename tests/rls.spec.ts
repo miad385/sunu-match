@@ -19,6 +19,7 @@
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { describe, test, expect, beforeAll, afterAll } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 
 // ---------------------------------------------------------------------------
@@ -74,13 +75,14 @@ async function clientAs(email: string, password: string): Promise<SupabaseClient
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
-const RUN = Date.now().toString(36) // suffixe unique : les exécutions ne se marchent pas dessus
+// Préfixe propre à cette suite et identifiant unique par exécution.
+const RUN = `rls-access-${randomUUID()}`
 const PASSWORD = 'Sunu-Test-' + RUN + '!'
 const EMAILS = {
-  owner: `owner-${RUN}@seed.sunu-match.test`,
-  player: `player-${RUN}@seed.sunu-match.test`,
-  outsider: `outsider-${RUN}@seed.sunu-match.test`,
-  minor: `minor-${RUN}@seed.sunu-match.test`,
+  owner: `${RUN}-owner@seed.sunu-match.test`,
+  player: `${RUN}-player@seed.sunu-match.test`,
+  outsider: `${RUN}-outsider@seed.sunu-match.test`,
+  minor: `${RUN}-minor@seed.sunu-match.test`,
 }
 
 const MINOR_BIRTH_YEAR = new Date().getFullYear() - 15
@@ -122,7 +124,7 @@ beforeAll(async () => {
   // --- Organisation et équipe du propriétaire ; le joueur y est membre (n°10).
   const { data: org } = await admin
     .from('organizations')
-    .insert({ kind: 'club', name: `Club Test ${RUN}`, slug: `club-test-${RUN}`, owner_id: ids.owner })
+    .insert({ kind: 'club', name: `Club Test ${RUN}`, slug: `${RUN}-club`, owner_id: ids.owner })
     .select('id').single()
   ids.org = org!.id
   await admin.from('org_members').insert({ org_id: ids.org, profile_id: ids.owner, role: 'owner' })
@@ -189,10 +191,10 @@ beforeAll(async () => {
   await admin.from('events').insert({ match_id: ids.matchPrivate, t_ms: 62000, type: 'goal', side: 'A', source: 'auto' })
   await admin.from('match_stats').insert({ match_id: ids.matchPrivate, possession_a: 55, possession_b: 45 })
   await admin.from('player_match_stats').insert({ match_id: ids.matchPrivate, lineup_id: ids.lineupPlayer, goals: 1 })
-  await admin.from('clips').insert({ match_id: ids.matchPrivate, kind: 'goal', lineup_id: ids.lineupPlayer, uri: 'clips/x.mp4', status: 'ready' })
+  await admin.from('clips').insert({ match_id: ids.matchPrivate, kind: 'goal', lineup_id: ids.lineupPlayer, uri: `clips/${RUN}/x.mp4`, status: 'ready' })
   await admin.from('possession_segments').insert({ match_id: ids.matchPrivate, start_ms: 0, end_ms: 30000, side: 'A' })
   await admin.from('jobs').insert({ match_id: ids.matchPrivate, type: 'ingest' })
-  await admin.from('tracking_artifacts').insert({ match_id: ids.matchPrivate, kind: 'events_raw', uri: 'datasets/x.parquet' })
+  await admin.from('tracking_artifacts').insert({ match_id: ids.matchPrivate, kind: 'events_raw', uri: `datasets/${RUN}/x.parquet` })
 
   // --- Clé fournisseur du propriétaire : personne ne doit jamais la lire.
   await admin.from('provider_keys').insert({ owner_id: ids.owner, provider: 'openai', key_encrypted: Buffer.from('secret-de-test') })
