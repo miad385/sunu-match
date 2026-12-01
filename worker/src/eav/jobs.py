@@ -6,11 +6,17 @@ la logique de concurrence vit en SQL (FOR UPDATE SKIP LOCKED).
 """
 from __future__ import annotations
 
+import logging
+import threading
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
+
+import httpx
 
 from .config import SETTINGS
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -112,6 +118,41 @@ class JobClient:
     def close(self) -> None:
         """Ferme la connexion HTTP du worker."""
         self._http.close()
+
+
+class LeaseRenewer:
+    """Renouvelle le bail d'un job à intervalle régulier pendant le calcul.
+
+    E-031 : un worker mort (PC éteint, coupure réseau) cesse de renouveler ;
+    le bail expire et `expire_stale_jobs` fait échouer le job, ce qui permet
+    à l'utilisateur de le relancer au lieu d'attendre indéfiniment.
+    """
+
+    def __init__(self, jobs: JobClient, job_id: int, lease_seconds: int, every_seconds: float) -> None:
+        self._jobs = jobs
+        self._job_id = job_id
+        self._lease_seconds = lease_seconds
+        self._every_seconds = every_seconds
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def __enter__(self) -> Self:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self._every_seconds):
+            try:
+                self._jobs.renew_lease(self._job_id, self._lease_seconds)
+            except (httpx.HTTPError, ValueError):  # réseau instable : nouvel essai au prochain tour
+                LOGGER.warning(
+                    "Bail du job %s non renouvelé ; nouvel essai dans %.0f s.",
+                    self._job_id, self._every_seconds,
+                )
 
 
 class CostMeter:
