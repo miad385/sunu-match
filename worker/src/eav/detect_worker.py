@@ -92,6 +92,7 @@ def build_summary(
     pitch_calibrated: bool = False,
     persons_excluded: int = 0,
     pitch_failure_ratio: float = 0.0,
+    pitch_frames_unfiltered: int = 0,
     tracker_name: str = TRACKER_NAME,
 ) -> dict[str, Any]:
     """Résumé lisible par l'équipe : volumes, confiance, modèle, coût.
@@ -129,6 +130,7 @@ def build_summary(
         "tracks_ge_25_frames": sum(1 for n in lengths if n >= 25),
         "pitch_calibrated": pitch_calibrated,
         "persons_excluded_offpitch": round(persons_excluded / persons_total, 4) if persons_total else 0.0,
+        "pitch_frames_unfiltered": pitch_frames_unfiltered,
         "confidence": round(conf_mean, 4),
         "source": "auto",
         "model": MODEL_NAME,
@@ -200,7 +202,9 @@ def run_detect(
     gpu_seconds = time.monotonic() - start
 
     # Filtre terrain (D-21) : le polygone suivi écarte le 2ᵉ match et la
-    # personne qui filme (E-038) ; rien n'est écarté sans délimitation.
+    # personne qui filme (E-038) ; rien n'est écarté sans délimitation, ni
+    # sur les images dont la position du polygone est douteuse (garde-fou
+    # d'honnêteté : un mauvais polygone est pire que pas de polygone).
     pitch_track = pitch_estimator.finish() if pitch_estimator is not None else None
     ball_margin_px = BALL_MARGIN_RATIO * max(int(info.width), int(info.height))
     kept: list[Detection] = []
@@ -211,11 +215,18 @@ def run_detect(
             by_frame.setdefault(d.frame, []).append(d)
         for frame, frame_dets in by_frame.items():
             polygon_px = pitch_track.polygons_px.get(frame)
+            if frame in pitch_track.unreliable:
+                polygon_px = None
             frame_kept, frame_excluded = filter_by_pitch(
                 frame_dets, polygon_px, ball_margin_px=ball_margin_px
             )
             kept.extend(frame_kept)
             excluded.extend(frame_excluded)
+        if pitch_track.unreliable:
+            LOGGER.warning(
+                "Polygone douteux sur %s images : filtre désactivé pour celles-ci.",
+                len(pitch_track.unreliable),
+            )
     else:
         kept = list(detections)
 
@@ -255,6 +266,7 @@ def run_detect(
         pitch_calibrated=pitch_track is not None,
         persons_excluded=sum(1 for d in excluded if d.cls != "ball"),
         pitch_failure_ratio=pitch_track.failure_ratio if pitch_track else 0.0,
+        pitch_frames_unfiltered=len(pitch_track.unreliable) if pitch_track else 0,
         tracker_name=tracker_name,
     )
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")

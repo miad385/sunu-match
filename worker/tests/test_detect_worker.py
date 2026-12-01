@@ -85,16 +85,19 @@ def test_run_detect_ecrit_parquet_et_resume(video: Path, tmp_path: Path) -> None
 
 
 class PitchFakeDetector:
-    """Un joueur dans le pentagone, un joueur dans le triangle exclu, un
-    ballon dedans et un ballon loin du bord (une image sur quatre)."""
+    """Un joueur dans le pentagone, un joueur profond dans le triangle
+    exclu, un ballon dedans et un ballon loin du bord (une image sur quatre).
+    Les positions sont à 30 px ou plus des bords : testsrc2 a un décor en
+    mouvement que le suivi de caméra suit légitimement (~15 px de glissement
+    sur 2 s), sans que cela change le verdict dedans/dehors."""
 
     def infer_batch(self, frames: list, indices: list[int]) -> list[Detection]:
         out: list[Detection] = []
         for index in indices:
-            out.append(Detection(index, "player", 0.9, 30, 30, 50, 70))    # pieds (40, 70)
-            out.append(Detection(index, "player", 0.85, 130, 50, 150, 80))  # pieds (140, 80)
+            out.append(Detection(index, "player", 0.9, 30, 30, 50, 60))    # pieds (40, 60)
+            out.append(Detection(index, "player", 0.85, 140, 55, 160, 85))  # pieds (150, 85)
             if index % 4 == 0:
-                out.append(Detection(index, "ball", 0.7, 94, 54, 106, 60))   # dedans
+                out.append(Detection(index, "ball", 0.7, 54, 44, 66, 50))    # dedans (60, 50)
                 out.append(Detection(index, "ball", 0.6, 140, 78, 160, 88))  # loin (> marge)
         return out
 

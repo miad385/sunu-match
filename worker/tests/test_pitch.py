@@ -108,16 +108,52 @@ def test_polygone_suit_une_translation_simulee() -> None:
 
 
 def test_echec_estimation_garde_la_derniere_position() -> None:
-    """Images sans décor : l'estimation échoue, l'échec est compté et le
-    polygone conserve sa dernière position valide au lieu de dériver."""
+    """Images sans décor : l'estimation échoue, l'échec est compté, le
+    polygone conserve sa dernière position valide, et au bout de 3 échecs
+    l'image est marquée non fiable (filtre désactivé par l'appelant)."""
     frames = list(_frames_translatees((0, 0), count=3))
     vide = np.zeros((200, 200, 3), dtype=np.uint8)
-    frames += [(3, vide.copy()), (4, vide.copy()), (5, vide.copy())]
+    frames += [(k, vide.copy()) for k in range(3, 9)]
     polygone = [(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)]
     result = track_pitch_polygon(iter(frames), polygone, 0, width=200, height=200)
-    assert result.failures >= 2  # les transitions vers le vide échouent
+    assert result.failures >= 5  # les transitions vers le vide échouent
     # Position conservée : identique à celle de la dernière image texturée.
-    np.testing.assert_allclose(result.polygons_px[5], result.polygons_px[2], atol=1.0)
+    np.testing.assert_allclose(result.polygons_px[8], result.polygons_px[2], atol=1.0)
+    # Garde-fou : non fiable à partir du 3ᵉ échec consécutif, pas avant.
+    assert 3 not in result.unreliable and 4 not in result.unreliable
+    assert {5, 6, 7, 8} <= result.unreliable
+
+
+def test_reancrage_orb_annule_la_derive() -> None:
+    """La caméra revient sur un décor déjà vu : la correspondance directe
+    avec la référence recale le polygone, même si la chaîne est restée
+    figée (transition trop brusque pour le flux optique)."""
+    from eav.pitch import PitchMotionEstimator
+
+    base = next(iter(_frames_translatees((0, 0), count=1)))[1]
+    # Saut de 80 px : au-delà du garde-fou des transitions (0,3 × 200) —
+    # la chaîne se fige, seul le ré-ancrage peut recaler.
+    import cv2
+
+    saute = cv2.warpAffine(base, np.float32([[1, 0, 80], [0, 1, 0]]), (200, 200),
+                           borderMode=cv2.BORDER_REPLICATE)
+    estimator = PitchMotionEstimator(
+        [(0.2, 0.2), (0.5, 0.2), (0.5, 0.5), (0.2, 0.5)], 0,
+        width=200, height=200, keyframe_every=6,
+    )
+    estimator.add_frame(0, base)            # référence
+    for k in range(1, 7):
+        estimator.add_frame(k, saute.copy())  # décor décalé, chaîne figée
+    result = estimator.finish()
+    # Seule la transition 0 → 1 (saut de 80 px) est refusée par le garde-fou ;
+    # les images suivantes, identiques entre elles, produisent l'identité.
+    assert result.failures == 1
+    # Sans ré-ancrage : le polygone est resté à sa position de référence.
+    np.testing.assert_allclose(result.polygons_px[1].mean(axis=0),
+                               np.array([70.0, 70.0]), atol=2.0)
+    # Avec ré-ancrage sur l'image clé 6 : le polygone a suivi le décor.
+    np.testing.assert_allclose(result.polygons_px[6].mean(axis=0),
+                               np.array([150.0, 70.0]), atol=6.0)
 
 
 @pytest.mark.infer
