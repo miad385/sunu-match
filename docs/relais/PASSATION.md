@@ -70,7 +70,7 @@
    conservé + relance detect seule ; coupure ingest → échec + relance ;
    « Score non mesuré ». Captures < 300 Ko dans docs/relais/captures/c7/.
 6. Autocontrôle --full vert, CI verte (ligne pytest), ECARTS E-034/E-035/E-037/
-   E-038 résolus, passation, PR non fusionnée, préview c7-<sha> (jamais --prod).
+   E-038 résolus, passation, PR non fusionnée, préview c7-aca8b02 (jamais --prod).
 
 ## État prouvé de C6
 
@@ -182,7 +182,7 @@ Voir `docs/relais/DECISIONS.md`, D-01 à D-22. **Ne pas les rediscuter.**
 
 ## Prochaine action
 Claude contrôle la clôture C7 (CI verte sur le SHA final, préview
-`https://c7-<sha7>--sunu-match.netlify.app` à l'état ready, derrière le SSO
+`https://c7-aca8b02--sunu-match.netlify.app` à l'état ready, derrière le SSO
 d'équipe — D-03) puis la PR `c7-terrain-suivi → main` (non fusionnée).
 **À TESTER PAR MIAD** (2 actions) : 1) regarder l'extrait annoté local
 `data/out/snboys/detect-c7/controle-c7.mp4` (le 2ᵉ terrain est-il bien grisé ?
