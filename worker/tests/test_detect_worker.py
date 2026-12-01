@@ -78,6 +78,35 @@ def test_run_detect_ecrit_parquet_et_resume(video: Path, tmp_path: Path) -> None
     assert tracks["track_id"].n_unique() >= 1
 
 
+def test_mapping_classes_coco_brutes() -> None:
+    """Verrouille la convention de classes de l'API rfdetr : pour les poids
+    COCO pré-entraînés, predict renvoie les identifiants COCO BRUTS
+    (1 = personne, 37 = ballon), PAS les indices contigus 0–79 de YOLO.
+    Le 01/12, le mapping {0, 32} écartait 100 % des joueurs sur SN Boys."""
+    import numpy as np
+
+    from eav.detect import COCO_MAP, Detector
+
+    assert COCO_MAP == {1: "player", 37: "ball"}
+
+    class StubModel:
+        """predict simulé : une personne (1), un ballon (37), une voiture (3)."""
+
+        def predict(self, frame, threshold: float):  # noqa: ANN001, ANN202
+            class Res:
+                xyxy = np.array([[0, 0, 10, 20], [5, 5, 8, 8], [0, 0, 50, 30]], dtype=float)
+                confidence = np.array([0.9, 0.8, 0.99])
+                class_id = np.array([1, 37, 3])
+
+            return Res()
+
+    detector = Detector()
+    detector._model = StubModel()  # évite le chargement des poids
+    frame = np.zeros((16, 16, 3), dtype=np.uint8)
+    dets = detector.infer_batch([frame], indices=[0])
+    assert [d.cls for d in dets] == ["player", "ball"]  # la voiture est ignorée
+
+
 def _gpu_mocks(video: Path) -> tuple[Mock, Mock, Job]:
     match, recording = str(uuid4()), str(uuid4())
     job = Job(43, "detect", match, recording, {}, 1)

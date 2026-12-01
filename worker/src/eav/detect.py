@@ -18,9 +18,13 @@ import numpy as np
 
 CLASSES = ("player", "goalkeeper", "referee", "ball")
 
-# Poids COCO par défaut de RF-DETR : 0 = personne, 32 = ballon de sport.
-# Toute autre classe COCO est ignorée (voitures, chaises… hors sujet).
-COCO_MAP = {0: "player", 32: "ball"}
+# Poids COCO pré-entraînés de RF-DETR : l'API predict renvoie les
+# identifiants de catégorie COCO BRUTS (1–90, non contigus) — 1 = personne,
+# 37 = ballon de sport. Ce n'est PAS la convention contiguë 0–79 de YOLO
+# (0 = personne, 32 = ballon) : vérifié sur la vidéo SN Boys, où le mauvais
+# mapping écartait 100 % des joueurs. Toute autre classe COCO est ignorée
+# (voitures, chaises… hors sujet).
+COCO_MAP = {1: "player", 37: "ball"}
 
 
 @dataclass
@@ -78,7 +82,9 @@ class Detector:
             indices = [start_index + i for i in range(len(frames))]
         out: list[Detection] = []
         for index, frame in zip(indices, frames):
-            res = self._model.predict(frame, threshold=self.conf)
+            # OpenCV lit en BGR ; rfdetr attend du RGB (comme PIL). La vue
+            # inversée est copiée en interne si besoin (documentation rfdetr).
+            res = self._model.predict(frame[:, :, ::-1], threshold=self.conf)
             for box, score, label in zip(res.xyxy, res.confidence, res.class_id):
                 name = self.class_map.get(int(label))
                 if name is None:
