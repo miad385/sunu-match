@@ -74,7 +74,7 @@ const dirty = sh('git status --porcelain', { allowFail: true }) || ''
 const dirtyLines = dirty.split('\n').filter(Boolean)
 if (dirtyLines.length) {
   add('G1', 'MAJEUR', 'Modifications non commitées',
-    `${dirtyLines.length} fichier(s) : ${dirtyLines.slice(0, 6).map((l) => l.slice(3)).join(', ')}${dirtyLines.length > 6 ? '…' : ''}`)
+    `${dirtyLines.length} fichier(s) : ${dirtyLines.slice(0, 6).map((l) => l.replace(/^\s*\S+\s+/, '')).join(', ')}${dirtyLines.length > 6 ? '…' : ''}`)
 } else add('G1', 'OK', 'Arbre de travail propre')
 
 sh('git fetch --quiet origin', { allowFail: true, timeout: 30000 })

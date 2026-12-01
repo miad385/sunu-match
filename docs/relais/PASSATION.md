@@ -13,7 +13,7 @@
 | Élément | État |
 |---------|------|
 | `main` | `bfe36f0` — sprint 1b fusionné (PR #1) |
-| `sprint-2-roles` | `df45aef` + commit de contrôle de Claude (point de départ de la reprise) |
+| `sprint-2-roles` | `df45aef` + commits de Claude `25fa6b8` (contrôle C3) et « prompt C3 v2 » (point de départ de la reprise) |
 | Phases du sprint 2 | A, B (`d396bdd`) puis C, D, E (`05d4376` à `9e9b40d`) : sur GitHub ✓ |
 | Relais | fusionné dans `sprint-2-roles` (`f68a97c`) ✓ ; ordre de lecture ajouté dans `AGENTS.md` ✓ |
 | Migrations | 0001 à 0014 verrouillées et intactes ✓ ; `0015` présente, **non verrouillée** (E-015) |
@@ -30,6 +30,8 @@ Voir `docs/relais/DECISIONS.md`, D-01 à D-09. **Ne pas les rediscuter.**
 ## Prochaine action
 Exécuter `docs/relais/PROMPT-SUIVANT.md` (cycle C3, reprise et clôture, puis migration hors OneDrive).
 
-## Seule action physique en attente de Miad
-D-07 : créer le client OAuth Google, saisir l'ID et le secret **directement** dans
-le tableau de bord Supabase, puis se connecter une fois par Google sur la préview.
+## Action de Miad
+D-07 **FAIT** le 01/12 à 01 h 07 : client OAuth créé, Google activé dans Supabase,
+première connexion réussie sur la préview. Le constructeur enchaîne avec
+`bootstrap-admin` (étape 1-bis du prompt C3 v2). Plus rien n'attend Miad avant
+le rapport du constructeur, puis le bloc « À TESTER PAR MIAD ».
