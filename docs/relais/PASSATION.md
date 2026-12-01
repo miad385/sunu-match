@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C6** | **Miad (tests)** | **CLÔTURÉ par Kimi, VALIDÉ par Claude** (01/12, 16 h 35). Miad teste la préview `https://c6-34b4178--sunu-match.netlify.app` et regarde `data\out\snboys\detect\controle.mp4`. Ensuite : fusion de la PR #4, puis prompt C7 (E-034, E-035). **Aucun constructeur ne démarre de cycle avant ce prompt** | 01/12/2026, 16 h 35 |
+| **C7** | **Miad, puis Kimi ou GPT** | (1) **Miad fusionne la PR #4** (C6 validé et testé ; Claude ne peut pas le faire à sa place). (2) Puis un constructeur exécute `docs/relais/PROMPT-SUIVANT.md` (C7) sur une nouvelle branche `c7-terrain-suivi`, à partir de `main` | 01/12/2026, 17 h 15 |
 
 ## État prouvé de C6
 
@@ -110,7 +110,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-19. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-22. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.

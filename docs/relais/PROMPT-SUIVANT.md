@@ -1,184 +1,182 @@
 # PROMPT DU PROCHAIN CYCLE — à coller tel quel au constructeur (Kimi ou GPT)
 
-> **ÉTAT AU 01/12, 16 h 35 : AUCUN CYCLE À LANCER.** C6 est clôturé par Kimi et
-> validé par Claude. On attend les tests de Miad sur la préview C6 et son
-> jugement sur `controle.mp4`. Claude écrira ensuite le prompt C7. Un
-> constructeur qui lit ce fichier dans cet état **ne fait rien** et le dit.
->
-> Le prompt C6, exécuté, est conservé ci-dessous pour mémoire.
+> Écrit par Claude. Il fonctionne avec n'importe quel constructeur qui a accès au
+> dossier du projet. Il remplace le précédent à chaque cycle.
 
 ```
-RELAIS SUNU MATCH — CYCLE C6 « DÉTECTION SUR LE GPU LOCAL » — constructeur : Kimi ou GPT
+RELAIS SUNU MATCH — CYCLE C7 « TERRAIN ET SUIVI » — constructeur : Kimi ou GPT
 
 Tu es le CONSTRUCTEUR. Claude, architecte-contrôleur, écrit les prompts et
-contrôle sur GitHub. Miad décide et teste.
+contrôle sur GitHub. Miad décide, et juge à l'œil. NOUVEAU (D-20) : c'est TOI
+qui exécutes les tests de bout en bout ; Miad ne garde que le jugement visuel.
 
 ══ OÙ EN EST LE PROJET ══
 SUNU MATCH : PWA de captation et d'analyse de matchs de foot amateur.
 Stack : React, Supabase, worker Python, Netlify.
 Dossier : C:\dev\sunu-match (jamais OneDrive).
-Fait et fusionné dans main :
-- rôles et connexion Google (C2-C3) ;
-- espaces, captation en segments de 60 s, relecture brute (C4) ;
-- C5 : mise en file automatique, puis le worker LOCAL fait l'ingestion.
-  Il produit l'aperçu MP4, les pics sonores et l'indice de stabilité, que
-  l'équipe du match peut lire. CI verte, 45 tests worker, 0 ignoré.
-Lancer le worker : docs/worker/LANCER-LE-WORKER.md.
+Fusionné dans main :
+- C2-C5 : rôles, Google, espaces, captation et ingestion automatique ;
+- C6 : détection RF-DETR sur le GPU local (RTX 4070 Laptop), job « detect »,
+  bail renouvelé, relance, fiche honnête.
+Deux workers : docs/worker/LANCER-LE-WORKER.md.
 
-══ OBJECTIF DE C6 ══
-Détecter et suivre les joueurs et le ballon sur l'aperçu, avec la carte
-NVIDIA du PC de Miad (D-17 : AUCUNE dépense). Mesurer la vitesse réelle, qui
-servira à chiffrer Modal plus tard.
-Corriger deux défauts au passage :
-- E-031 : un job interrompu n'est jamais repris ;
-- E-032 : la fiche affiche « 100 % » sans aucune analyse.
-PAS encore de statistiques avancées (passes, possession, vue 2D) : c'est C7.
+Verdict de Miad sur C6 : la détection suit bien les joueurs et le ballon.
+MAIS elle compte aussi les joueurs d'un 2ᵉ match en arrière-plan et la
+personne qui filme (E-038).
+Défauts à corriger :
+- les pistes sont trop fragmentées (E-035 : durée médiane de 4 images) ;
+- un detect interrompu cache l'aperçu (E-034) ;
+- la console d'ingestion est noyée de messages FFmpeg (E-037).
 
-══ ÉTAPE 0 — DÉMARRAGE STANDARD (RELAIS.md §5) ══
-1. git fetch origin. Dernier commit de origin/main attendu :
-   « relais: prompt C6 », écrit par Claude. Sinon : ARRÊTE-TOI.
-2. git checkout main, git pull --ff-only, puis git checkout -b c6-detection.
-3. Lis PASSATION.md, DECISIONS.md (D-01 à D-19, acquises) et ECARTS.md
-   (ouverts : E-004, E-027, E-028, E-031, E-032).
-4. Plan court (20 lignes au plus) dans « relais: reprise du cycle C6 »,
+══ OBJECTIF DE C7 ══
+1. Ne compter QUE les acteurs du match (D-21).
+2. Suivre chaque joueur dans la durée.
+3. Corriger E-034 et E-037.
+Les équipes, l'identité et les maillots dépareillés, c'est C8 (D-22) : n'y
+touche pas.
+
+══ ÉTAPE 0 — DÉMARRAGE STANDARD ══
+1. git fetch origin. Le commit « relais: prompt C7 » doit être DANS
+   origin/main : git merge-base --is-ancestor <son sha> origin/main.
+   Cela suppose que Miad a fusionné la PR #4. Sinon : ARRÊTE-TOI et
+   dis-lui de fusionner la PR #4.
+2. git checkout main, git pull --ff-only, puis git checkout -b c7-terrain-suivi.
+3. Lis PASSATION.md, DECISIONS.md (D-01 à D-22, acquises) et ECARTS.md
+   (ouverts : E-004, E-027, E-028, E-034, E-035, E-036, E-037, E-038).
+4. Plan court (20 lignes au plus) dans « relais: reprise du cycle C7 »,
    puis exécution sans attendre.
 
-══ ÉTAPE 1 — LE GPU ══
-1. nvidia-smi : modèle de carte, VRAM, version du pilote et de CUDA. Mets-les
-   dans le rapport.
-2. Groupe optionnel « infer » de worker/pyproject.toml :
-   - rfdetr, en version figée ;
-   - torch et torchvision CUDA, installés dans worker\.venv depuis l'index
-     officiel de PyTorch qui correspond à la version CUDA du pilote.
-   Vérifie torch.cuda.is_available() == True et le nom du GPU vu par torch.
-   La CI n'installe PAS « infer » : elle reste légère.
-3. LICENCES (D-18), point d'arrêt si violé :
-   - autorisés : RFDETRNano, Small, Medium, Large ou Base ;
-   - JAMAIS rfdetr[plus], rfdetr_plus, XL, 2XL, Atto, Femto ou Pico (PML 1.0) ;
-   - JAMAIS ultralytics.
-   Ajoute un test qui échoue si « rfdetr_plus » ou « ultralytics » apparaît
-   dans worker/ (code ou dépendances).
-4. Si aucun GPU CUDA n'est utilisable : ARRÊTE-TOI et rapporte la sortie de
-   nvidia-smi. Pas de repli silencieux sur le CPU.
-
-══ ÉTAPE 2 — MIGRATION 0017 (la seule autorisée) ══
-a) claim_next_job prend un filtre de types : p_types job_type_t[], null =
-   comportement actuel. Le provider 'local' reste limité à l'ingestion,
-   exactement comme dans 0016. Le provider 'local-gpu' ne prend que 'detect'.
-b) E-031, deux nouvelles fonctions :
-   - expire_stale_jobs(), en service_role seulement : un job « running » dont
-     le bail est expiré passe en failed (« Analyse interrompue : le worker
-     s'est arrêté »), et l'enregistrement aussi. Le worker l'appelle à chaque
-     tour de boucle.
-   - retry_analysis(p_recording_id) : réservée à can_write_match ;
-     l'enregistrement doit être en failed. Elle repasse le statut à
-     « uploaded » et remet un job ingest en file. L'index de 0016 empêche
-     toujours les doublons.
-   - renew_job_lease(p_job_id), en service_role seulement. Les workers locaux
-     prennent un bail court (180 s) et le renouvellent toutes les 60 s
-     pendant le calcul. Un PC éteint est donc détecté en 3 min, pas en 30.
+══ ÉTAPE 1 — MIGRATION 0018 (la seule autorisée) ══
+a) E-034 :
+   - expire_stale_jobs ne passe l'enregistrement en failed QUE pour un job
+     « ingest ». Pour « detect », seul le job échoue.
+   - retry_analysis relance le TYPE qui a échoué. Un detect en échec n'est
+     relancé qu'en detect, si proxy_uri existe.
+b) Délimitation du terrain (D-21) : table pitch_calibrations, avec :
+   - recording_id (unique) ;
+   - polygon jsonb : au moins 4 points, en coordonnées normalisées de 0 à 1 ;
+   - reference_ms (instant de l'image de référence) ;
+   - created_by, created_at.
+   RLS : lecture via can_read_match ; écriture via can_write_match.
 c) Écris d'abord les tests contre la vraie base, avec des comptes synthétiques
    préfixés :
-   - un bail expiré passe bien en failed ;
-   - retry_analysis est accordée à un responsable et refusée à un joueur ;
-   - le worker local-gpu ne prend jamais un job ingest.
-d) supabase db push, puis relais-check --update-lock (M1 = 17), puis la
+   - un detect expiré laisse l'enregistrement « ready » ;
+   - un joueur ne peut pas écrire de calibration, un responsable le peut ;
+   - un polygone de moins de 4 points est refusé.
+d) supabase db push, puis relais-check --update-lock (M1 = 18), puis la
    sortie de « supabase migration list » dans le rapport.
 
-══ ÉTAPE 3 — JOB « detect » ══
-1. À la fin d'un ingest réussi, le worker local met en file un job « detect »
-   pour le même enregistrement (service_role).
-2. Nouvelle commande : python -m eav.cli work --provider local-gpu
-   [--once] [--poll-seconds 10].
-   - Télécharge proxy.mp4 (720p, 25 i/s), puis détecte à un pas réglable
-     (10 i/s par défaut) avec detect.py, en adaptant RFDETRBase si un autre
-     modèle autorisé est meilleur. Classes COCO : personne et ballon de sport.
-     Utilise sliding_windows pour le ballon SI la mesure le justifie, et dis-le.
-   - Suivi : track.py (track_detections, reject_offpitch_tracks).
-   - Parquet : detections.parquet et tracks.parquet dans le bucket privé
-     « datasets », sous <match_id>/<recording_id>/. Une ligne par fichier
-     dans tracking_artifacts. JAMAIS de trajectoires dans Postgres.
-   - summary.json dans « proxies », sous le même préfixe, lisible par
-     l'équipe. Il contient :
-     - joueurs détectés par image (médiane, p10, p90) ;
-     - part du temps où le ballon est visible ;
-     - nombre de pistes ;
-     - confiance moyenne ;
-     - modèle et licence ;
-     - durée GPU, et VRAM maximale.
-   - Les fichiers de plus de 50 Mo échouent proprement (E-028, comme C5).
-3. Tests pytest SANS GPU, avec un détecteur simulé : enchaînement du job,
-   écriture des Parquet, summary.json, erreur propre. Le vrai modèle n'est
-   testé que localement, avec un marqueur « gpu » qui ne tourne pas en CI.
-   Ce marqueur ne compte PAS comme ignoré : configure pytest pour le
-   désélectionner en CI (-m "not gpu").
+══ ÉTAPE 2 — DÉLIMITER LE TERRAIN (interface) ══
+Fiche du match, pour les responsables (can_write_match), quand l'aperçu
+existe : bouton « Délimiter le terrain ».
+- Il affiche une vignette existante, ou l'image de l'aperçu à reference_ms.
+- On touche les coins de l'aire de jeu visible (4 points ou plus) : ce
+  contour peut ne couvrir qu'une partie du terrain.
+- Boutons « Annuler le dernier point », « Valider » et « Effacer ».
+- Utilisable au doigt sur mobile.
+- L'enregistrement remet un job detect en file : retry_analysis ou une
+  fonction dédiée de 0018.
+Sans délimitation, la fiche affiche « Terrain non délimité : des personnes
+hors du match peuvent être comptées », avec le bouton.
+Tests vitest du composant : ajout et retrait de points, validation à 4 points
+minimum.
 
-══ ÉTAPE 4 — FICHE DU MATCH HONNÊTE (E-032) ══
-- Sans événement de but issu d'une détection, ni score manuel ou validé :
-  « Score non mesuré — saisis-le » à la place de « score détecté
-  automatiquement ».
-- Buts : confiance calculée à partir des sources (manuel ou validé = 1 ;
-  auto = sa confiance) ; sans aucune source → « non mesurable ».
-  Plus jamais de confidence={1} en dur.
-- Quand summary.json existe : 2 tuiles « Joueurs détectés » et « Ballon
-  visible », avec leur confiance, au format StatValue (gris « indicatif »
-  sous 0,7).
-- Statut « failed » : bouton « Relancer l'analyse » pour les responsables
-  (retry_analysis).
-- Tests vitest de l'affichage, avec et sans source.
+══ ÉTAPE 3 — WORKER : TERRAIN + SUIVI ══
+a) Compensation du mouvement de caméra : à chaque image analysée, estime une
+   transformation affine partielle (cv2.estimateAffinePartial2D) entre images
+   consécutives, sur des points du décor. Fais suivre le polygone depuis
+   reference_ms, en avant comme en arrière. Si la transformation échoue, garde
+   la dernière valide et baisse la confiance.
+b) Filtre : une détection « personne » ne compte que si le milieu du bas de sa
+   boîte (les pieds) est dans le polygone. Le ballon est gardé avec une marge
+   de 5 % autour du polygone.
+c) Suivi : supervision.ByteTrack (licence MIT, déjà dans le groupe infer ;
+   vérifie la licence du paquet installé et cite-la). Il remplace
+   l'association naïve de track.py, appliqué APRÈS le filtre du terrain.
+   Garde track.py pour les tests sans GPU, ou adapte-le : AUCUN test retiré.
+d) summary.json reçoit en plus :
+   - pitch_calibrated (booléen) ;
+   - persons_excluded_offpitch (part exclue) ;
+   - track_median_frames, track_p90_frames ;
+   - tracks_ge_25_frames (nombre).
+   La confiance est plafonnée à 0,5 sans délimitation.
+e) E-037 :
+   - FFmpeg en -hide_banner -loglevel error, partout dans le worker ;
+   - une ligne lisible par étape : « Job 181 · ingestion terminée en 12 s ».
+f) Tests pytest sans GPU :
+   - point dans le polygone et pieds de la boîte ;
+   - polygone qui suit une translation simulée ;
+   - échec d'estimation géré ;
+   - ByteTrack sur des détections simulées : une personne qui traverse
+     donne UNE piste.
 
-══ ÉTAPE 5 — MESURE SUR SN BOYS, EN LOCAL UNIQUEMENT (D-11) ══
-1. Nouvelle commande locale, sans aucun envoi :
-     python -m eav.cli detect -i data\out\snboys\proxy.mp4 -o data\out\snboys\detect
-2. Dans docs/bench.md :
-   - images par seconde ;
-   - secondes GPU par minute de vidéo ;
-   - VRAM maximale ;
-   - joueurs détectés par image (médiane) ;
-   - part du temps où le ballon est visible.
-3. Produis LOCALEMENT un extrait annoté de 30 s
-   (data\out\snboys\detect\controle.mp4 : boîtes et numéros de piste), pour
-   que Miad juge la qualité à l'œil. JAMAIS dans Git, ni sur la plateforme.
-4. Projection, dans bench.md, du coût d'un match de 90 min sur Modal L4
-   (0,000222 $ HT par seconde, soit environ 0,80 $ HT de l'heure, tarif
-   relevé par Claude le 01/12). Donne une fourchette : la vitesse de la carte
-   de Miad ≠ celle d'un L4. En $ HT, jamais TTC.
+══ ÉTAPE 4 — MESURE SN BOYS, EN LOCAL (D-11) ══
+1. Extrais UNE image de référence de data\out\snboys\proxy.mp4 (une image
+   fixe a le droit d'être regardée). Choisis-y le contour de l'aire de jeu du
+   match principal, en EXCLUANT le terrain du fond.
+2. Relance : python -m eav.cli detect -i data\out\snboys\proxy.mp4
+   -o data\out\snboys\detect-c7 --pitch-polygon "<points>" --reference-ms <ms>
+   Rien n'est envoyé sur la plateforme.
+3. Dans docs/bench.md, un tableau AVANT (C6) / APRÈS (C7) :
+   - joueurs par image (médiane) ;
+   - part exclue hors terrain ;
+   - pistes : nombre, durée médiane, p90, nombre de pistes de 25 images ou
+     plus ;
+   - ballon visible ;
+   - images par seconde.
+   Cible : durée médiane ≥ 25 images. Si elle n'est pas atteinte, dis-le et
+   explique pourquoi. Ne maquille pas.
+4. controle-c7.mp4 (30 s, local) : le polygone suivi est dessiné, les
+   personnes exclues sont en gris, les pistes gardent leur numéro.
+
+══ ÉTAPE 5 — TES PROPRES TESTS DE BOUT EN BOUT (D-20) ══
+Sur la préview C7, workers lancés sur ce PC, comptes synthétiques préfixés
+UNIQUEMENT (jamais le compte Google de Miad ; tu ne saisis ni mot de passe ni
+code) :
+1. Import d'une vidéo synthétique, ou d'une courte vidéo de test SANS
+   personnes réelles identifiables : aperçu, puis tuiles.
+2. Délimitation du terrain, puis le detect est relancé et la tuile change.
+3. Coupure du worker GPU en plein detect, attente de 3 min : l'aperçu reste
+   visible et « Relancer l'analyse » relance la détection seule (E-034).
+4. Coupure du worker d'ingestion : échec affiché, puis relance OK.
+5. Match sans analyse : « Score non mesuré ».
+Une capture d'écran par test, dans docs/relais/captures/c7/ (PNG de moins de
+300 Ko, aucune vidéo, aucune personne réelle), et un tableau OK/KO dans le
+rapport.
 
 ══ ÉTAPE 6 — AUTOCONTRÔLE, PASSATION, PR, PRÉVIEW ══
-1. node scripts/relais-check.mjs --full : tout doit être vert, 0 ignoré.
-2. La CI GitHub doit être VERTE sur le SHA final. Copie la ligne pytest de la
-   CI dans le rapport.
-3. PASSATION, JOURNAL (« C6 ») et ECARTS : E-031 et E-032 RÉSOLUS, avec leurs
-   preuves.
-4. Mets à jour LANCER-LE-WORKER.md : les DEUX workers (ingest et local-gpu)
-   dans deux fenêtres PowerShell, et comment les arrêter.
-5. Dernier commit : « relais: passation cycle C6 », puis push. Ouvre la PR
-   c6-detection → main, SANS la fusionner.
-6. Préview : netlify deploy --alias c6-<sha court>, JAMAIS --prod. État
-   « ready » dans le rapport.
+1. relais-check --full : tout doit être vert, 0 ignoré. La CI GitHub doit être
+   VERTE sur le SHA final : copie la ligne pytest.
+2. PASSATION, JOURNAL (« C7 ») et ECARTS : E-034, E-035 (si la cible est
+   atteinte), E-037 et E-038 RÉSOLUS, avec leurs preuves.
+3. LANCER-LE-WORKER.md à jour.
+4. Dernier commit : « relais: passation cycle C7 », puis push. PR
+   c7-terrain-suivi → main, NON fusionnée.
+5. netlify deploy --alias c7-<sha court>, JAMAIS --prod.
 
 ══ POINTS D'ARRÊT ══
 Mise en production · toute dépense ou création de compte · migration autre
-que 0017 · modification d'une migration verrouillée · modèle sous licence PML
-ou AGPL · pas de GPU CUDA · suppression de données réelles · SSO Netlify ·
-conflit de fusion · SHA de départ inattendu · même erreur 3 fois.
+que 0018 · modification d'une migration verrouillée · licence autre que
+MIT/Apache/BSD pour un nouveau paquet · PML ou AGPL · reconnaissance faciale ·
+vidéo SN Boys envoyée sur la plateforme · compte de Miad utilisé dans les tests ·
+suppression de données réelles · SSO Netlify · conflit · SHA de départ
+inattendu · même erreur 3 fois.
 
 ══ ÉCONOMIE DE CRÉDITS ══
 Ne lis ni les vidéos, ni les Parquet, ni les journaux complets : passe par des
-scripts, grep et tail. Pas de refonte hors périmètre. Plus de 10 fichiers
-touchés : découpe en commits lisibles.
+scripts, grep et tail. Une seule image extraite pour le polygone. Plus de
+10 fichiers touchés : découpe en commits.
 
 ══ RAPPORT (pour Claude, via Miad) ══
 Format docs/relais/MODELE-RAPPORT.md, avec ses 10 sections. La section 4
-contient la sortie COMPLÈTE de relais-check --full, nvidia-smi, la sortie de
-torch.cuda et les mesures SN Boys.
-Termine par « À TESTER PAR MIAD », 5 actions au plus, avec l'URL de la
-préview C6. Au minimum :
-1. regarder data\out\snboys\detect\controle.mp4 : les joueurs et le ballon
-   sont-ils bien encadrés ?
-2. lancer les deux workers, filmer 2 min à la webcam ; l'aperçu apparaît,
-   puis les tuiles « Joueurs détectés » et « Ballon visible » ;
-3. couper un worker en plein travail, puis attendre 3 min : la fiche affiche
-   l'échec, et « Relancer l'analyse » fonctionne ;
-4. un match sans analyse affiche « Score non mesuré ».
+contient :
+- la sortie COMPLÈTE de relais-check --full ;
+- la ligne pytest de la CI ;
+- le tableau AVANT/APRÈS ;
+- le tableau de tes 5 tests.
+« À TESTER PAR MIAD » se réduit au jugement à l'œil, 2 actions au plus :
+1. regarder controle-c7.mp4 : le 2ᵉ match et la personne qui filme sont-ils
+   bien grisés ? les numéros restent-ils stables sur un même joueur ?
+2. délimiter lui-même le terrain d'un de ses matchs sur la préview, au doigt
+   sur son téléphone : est-ce simple ?
 ```
