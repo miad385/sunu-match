@@ -29,6 +29,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { describe, test, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
+import { Upload } from 'tus-js-client'
 
 // ---------------------------------------------------------------------------
 // Configuration : lit .env à la racine du projet (pas de dépendance dotenv).
@@ -86,7 +87,7 @@ const T = 30_000 // délai par test : réseau sénégalais tolérant
 const ROLES = [
   'owner', 'coach', 'invitee', 'capA', 'mateA', 'capB',
   'scorer', 'referee', 'commissioner', 'media', 'organizer',
-  'superadmin', 'guardian', 'minor',
+  'superadmin', 'guardian', 'minor', 'orgadmin',
 ] as const
 type RoleKey = (typeof ROLES)[number]
 
@@ -519,5 +520,96 @@ describeDb('G · représentant légal du mineur', () => {
     const { data } = await admin.from('consents')
       .select('revoked_at').eq('profile_id', ids.minor).eq('kind', 'minor_guardian').single()
     expect(data!.revoked_at).not.toBeNull()
+  }, T)
+})
+
+describeDb('D-13 · signature des segments privés', () => {
+  let matchId: string | undefined
+  let path: string | undefined
+
+  beforeAll(async () => {
+    const { error: membershipError } = await admin.from('org_members').insert({
+      org_id: fx.org, profile_id: ids.orgadmin, role: 'admin',
+    })
+    if (membershipError) throw membershipError
+    const { data: match, error: matchError } = await admin.from('matches').insert({
+      owner_id: ids.owner, owner_org_id: fx.org, competition_id: fx.compOrgLess,
+      visibility: 'private', format: '11v11',
+    }).select('id').single()
+    if (matchError) throw matchError
+    matchId = match.id
+
+    const { data: team, error: teamError } = await admin.from('match_teams').insert({
+      match_id: matchId, team_id: fx.teamA, side: 'A', label: 'Équipe de test',
+    }).select('id').single()
+    if (teamError) throw teamError
+    const { error: lineupError } = await admin.from('match_lineups').insert({
+      match_id: matchId, match_team_id: team.id, profile_id: ids.capA,
+    })
+    if (lineupError) throw lineupError
+
+    const { data: recording, error: recordingError } = await clients.owner.from('recordings').insert({
+      match_id: matchId, source: 'phone_app', status: 'uploading',
+    }).select('id').single()
+    if (recordingError) throw recordingError
+    path = `${matchId}/${recording.id}/${RUN}.mp4`
+
+    const { data } = await clients.owner.auth.getSession()
+    const token = data.session?.access_token
+    if (!token) throw new Error('Session du propriétaire synthétique absente')
+    const payload = Buffer.from('Segment synthétique, sans image ni piste audio', 'utf8')
+    await new Promise<void>((resolve, reject) => {
+      const upload = new Upload(payload, {
+        endpoint: `${safeUrl}/storage/v1/upload/resumable`,
+        headers: { authorization: `Bearer ${token}` },
+        metadata: { bucketName: 'segments', objectName: path!, contentType: 'video/mp4' },
+        uploadDataDuringCreation: true,
+        chunkSize: 6 * 1024 * 1024,
+        onSuccess: resolve,
+        onError: reject,
+      })
+      upload.start()
+    })
+    const { error: segmentError } = await clients.owner.from('recording_segments').upsert({
+      recording_id: recording.id, idx: 0, uploaded: true, uri: `segments/${path}`, bytes: payload.length,
+    }, { onConflict: 'recording_id,idx' }).select('id').single()
+    if (segmentError) throw segmentError
+  }, T)
+
+  afterAll(async () => {
+    if (path) {
+      const { error } = await admin.storage.from('segments').remove([path])
+      if (error) throw error
+    }
+    if (matchId) {
+      const { error } = await admin.from('matches').delete().eq('id', matchId)
+      if (error) throw error
+    }
+  }, T)
+
+  test.each([
+    ['owner', 'propriétaire du match'],
+    ['orgadmin', 'admin de l’organisation propriétaire'],
+    ['organizer', 'organizer de la compétition du match'],
+  ] as const)('autorise %s (%s)', async (role) => {
+    const access = await clients[role].rpc('can_write_match', { p_match: matchId! })
+    expect(access.error).toBeNull()
+    expect(access.data).toBe(true)
+    const result = await clients[role].storage.from('segments').createSignedUrl(path!, 3_600)
+    expect(result.error).toBeNull()
+    expect(Boolean(result.data?.signedUrl)).toBe(true)
+  }, T)
+
+  test.each([
+    ['capA', 'joueur aligné'],
+    ['mateA', 'membre simple de l’équipe, non aligné'],
+    ['guardian', 'compte sans lien avec ce match'],
+  ] as const)('refuse %s (%s)', async (role) => {
+    const access = await clients[role].rpc('can_write_match', { p_match: matchId! })
+    expect(access.error).toBeNull()
+    expect(access.data).toBe(false)
+    const result = await clients[role].storage.from('segments').createSignedUrl(path!, 3_600)
+    expect(Boolean(result.error)).toBe(true)
+    expect(Boolean(result.data?.signedUrl)).toBe(false)
   }, T)
 })

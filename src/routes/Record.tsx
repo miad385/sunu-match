@@ -70,7 +70,8 @@ export default function Record() {
         onError: (e) => setError(e.message),
         onSegment: async (seg) => {
           // La file protège le segment localement avant toute écriture réseau.
-          const ext = seg.mimeType.includes('mp4') ? 'mp4' : 'webm'
+          const mimeType = seg.mimeType.split(';', 1)[0] || 'video/webm'
+          const ext = mimeType === 'video/mp4' ? 'mp4' : 'webm'
           await enqueueSegment({
             id: `${rid}-${seg.idx}`,
             matchId: matchId!,
@@ -78,7 +79,7 @@ export default function Record() {
             idx: seg.idx,
             bucket: 'segments',
             path: `${matchId}/${rid}/${String(seg.idx).padStart(4, '0')}.${ext}`,
-            mimeType: seg.mimeType,
+            mimeType,
             bytes: seg.blob.size,
             startedAt: seg.startedAt,
             durationMs: seg.durationMs,
