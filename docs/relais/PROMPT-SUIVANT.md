@@ -14,11 +14,12 @@ Dossier de travail : C:\dev\sunu-match (plus jamais le dossier OneDrive).
 
 ══ ÉTAPE 0 — DÉMARRAGE STANDARD (RELAIS.md §5) ══
 1. git fetch origin. Dernier commit de origin/sprint-2-roles attendu :
-   « relais: contrôle C3 v2 + prompt C4 », écrit par Claude. Sinon : ARRÊTE-TOI.
-2. git status propre, puis git pull --ff-only.
-3. Lis PASSATION.md, DECISIONS.md (D-01 à D-12, acquises) et ECARTS.md (E-018 à E-022).
-4. Plan court (20 lignes au plus) dans le commit « relais: reprise du cycle C4 »,
-   puis exécution sans attendre : Claude a déjà validé le périmètre ci-dessous.
+   « relais: D-13 + reprise C4 », écrit par Claude. Sinon : ARRÊTE-TOI.
+2. git pull --ff-only. Ton test local tests/roles.spec.ts (E-019, en échec)
+   est un travail en cours : garde-le. Rien d'autre ne doit être modifié.
+3. Lis PASSATION.md, DECISIONS.md (D-01 à D-13, acquises) et ECARTS.md
+   (E-018 à E-024).
+4. Ton plan est déjà poussé (4fe5e53) : reprends directement à l'étape 1b.
 
 ══ ÉTAPE 1 — E-019 : ESPACES NE MONTRE QUE MES APPARTENANCES ══
 a) Écris d'abord un test unitaire vitest de loadMySpaces() (src/lib/roles.ts),
@@ -54,11 +55,19 @@ b) LECTURE BRUTE, en dégradation gracieuse : si recording.hls_uri est vide et
    (storage createSignedUrl, 1 h), en passant au segment suivant à « ended ».
    Libellé : « Lecture brute — avant analyse ». hls_uri reste prioritaire.
    Les URL signées ne s'écrivent jamais en base ni dans les journaux.
-c) Contrôle RLS. Le bucket « segments » est privé, et sa politique de lecture
-   (0004) ne l'ouvre qu'au PROPRIÉTAIRE du match. C'est voulu en C4 : pas de
-   migration. Un compte qui n'est pas propriétaire, coéquipier compris, ne
-   doit pas obtenir d'URL signée. Il voit alors « Vidéo réservée au filmeur
-   pour l'instant », pas une erreur. Teste-le contre la vraie base, dans tests/rls.spec.ts
+c) Contrôle RLS : règle D-13, SANS migration. Ton arrêt était juste : la
+   version précédente de ce prompt décrivait mal la politique (E-023, erreur
+   de Claude). La règle en base est la bonne : can_write_match.
+   Ajoute des tests contre la vraie base, sur des comptes synthétiques
+   préfixés (pas les comptes de Miad), pour l'émission d'URL signée sur
+   « segments » :
+   - OUI : propriétaire du match ; admin de l'organisation propriétaire ;
+     organizer de la compétition du match ;
+   - NON : joueur de la composition ; membre simple de l'équipe ; compte
+     sans lien.
+   Côté interface, un compte refusé voit « La vidéo brute est réservée aux
+   responsables du match. Elle sera visible après l'analyse. », pas une
+   erreur. Teste-le contre la vraie base, dans tests/rls.spec.ts
    ou dans un nouveau fichier : AJOUTE des tests, n'en retire aucun.
 d) Commit : feat(match): lecture brute des segments avant analyse.
 

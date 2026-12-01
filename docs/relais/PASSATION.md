@@ -7,13 +7,13 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C4** | **GPT (Codex)** | **EN COURS.** Plan ci-dessous, départ `914efdd` | 01/12/2026 |
+| **C4** | **GPT (Codex)** | **REPRISE après l'arrêt « migration nécessaire »**, tranché par Claude : D-13, **sans migration**. Reprendre à l'étape 1b du prompt C4 corrigé | 01/12/2026, 02 h |
 
 ## Plan C4
 
 1. Reproduire le mélange des appartenances dans un test, puis filtrer les espaces et résoudre les noms publics.
 2. Segmenter la captation à 60 secondes par défaut et garder les fichiers trop lourds dans la file locale avec un motif.
-3. Ajouter la lecture des segments privés du propriétaire avec URL signées et prouver les droits en base.
+3. Ajouter la lecture des segments privés, par URL signées, pour **les responsables du match** (D-13 : `can_write_match`), et prouver les droits en base (3 comptes OUI, 3 comptes NON).
 4. Mesurer la stabilité sur des paires d’images consécutives et relancer l’ingestion locale SN Boys.
 5. Appliquer les correctifs npm compatibles, exécuter les contrôles, pousser la passation et suivre la prévisualisation de la PR #2.
 
@@ -39,7 +39,7 @@
 - Les six pics sonores restent à comparer aux buts par Miad.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-12. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-13. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.
