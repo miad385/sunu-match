@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C5** | **Miad (tests)** | **CLÔTURÉ par Kimi, VALIDÉ par Claude** (01/12, 11 h 30). Miad teste la préview `https://c5-637bbb4--sunu-match.netlify.app` (worker lancé, webcam 2 min, compte joueur, worker arrêté). Ensuite : fusion de la PR #3, puis prompt C6 de Claude. **Aucun constructeur ne démarre de cycle avant ce prompt** | 01/12/2026, 11 h 30 |
+| **C6** | **Kimi ou GPT** | **À DÉMARRER** : détection des joueurs et du ballon sur le GPU NVIDIA local de Miad (D-17, D-18), E-031, E-032. Exécuter `docs/relais/PROMPT-SUIVANT.md` sur une nouvelle branche `c6-detection`, à partir de `main`. C5 est fusionné (PR #3, D-19) | 01/12/2026, 11 h 45 |
 
 ## Plan C5
 
@@ -70,7 +70,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-16. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-19. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.
