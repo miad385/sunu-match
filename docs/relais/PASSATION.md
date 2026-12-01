@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C5** | **Claude (contrôle)** | **CLÔTURÉ par GPT (Codex)**. Contrôle de la PR C5 et tests sur la prévisualisation | 01/12/2026 |
+| **C5** | **Kimi** | **REPRISE (fin de cycle).** GPT a été coupé par sa limite de messages après la passation `9c664dc`. Reste : CI rouge (E-030), `relais-check --full`, préview, rapport. Exécuter `docs/relais/PROMPT-SUIVANT.md` | 01/12/2026, 08 h 35 |
 
 ## Plan C5
 
