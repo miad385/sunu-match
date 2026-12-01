@@ -103,3 +103,61 @@ reste volontairement large avant une mesure réelle sur L4.
 
 Extrait de contrôle annoté : `data/out/snboys/detect/controle.mp4`
 (30 s, local uniquement, jamais dans Git ni en ligne).
+
+## C7 — Délimitation du terrain + ByteTrack (01/12, RTX 4070 Laptop)
+
+Même vidéo SN Boys, même machine, même stride. Polygone de délimitation à
+7 points tracé sur l'image de référence (t = 25 s) excluant le second
+terrain voisin ; suivi ByteTrack (`trackers` 2.7.1, Apache 2.0) à la place
+de l'association gloutonne.
+
+| Métrique | AVANT (C6) | APRÈS (C7) |
+|----------|-----------:|-----------:|
+| Joueurs par image, médiane | 16 | **10** (p10 : 3 · p90 : 17) |
+| Personnes exclues hors terrain | — | 41,3 % |
+| Images sans filtre (polygone douteux) | — | 1 449 (20,9 %) |
+| Pistes | 6 087 | **3 670** |
+| Durée médiane d'une piste | 4 images | **6 images** |
+| Durée p90 | 46 images | 33 images |
+| Pistes ≥ 25 images | 1 086 | 565 |
+| Ballon visible | 48,2 % | 32,3 % |
+| Confiance moyenne | 0,678 | 0,687 |
+| Calcul GPU | 596,14 s | 661,19 s |
+| Vitesse | 11,7 images/s | ~10,5 images/s |
+
+### Lecture honnête
+
+1. **Le filtre fait ce qu'on lui demande.** −40 % de personnes retenues :
+   les joueurs du second terrain et une partie des spectateurs sortent des
+   statistiques. Vérifié à l'œil sur `controle-c7.mp4` : près de
+   l'image de référence le polygone colle au bord du terrain ; sur les
+   grands panoramiques il dérive encore et coupe parfois des joueurs.
+   D'où le garde-fou : les images où le recalage est douteux (20,9 %)
+   sont marquées `unreliable` et le filtre n'y est **pas** appliqué
+   (dégradation gracieuse : on préfère garder une statistique indicative
+   qu'en fabriquer une fausse).
+2. **ByteTrack améliore la stabilité** (médiane 4 → 6 images, −40 % de
+   pistes parasites), mesuré aussi sur cas synthétiques : une traversée =
+   une piste ; une occultation ≤ 4 images est rattrapée. Au-delà, nouvelle
+   piste : pas de ré-identification, c'est l'objet de C8.
+3. **Cible E-035 non atteinte** : la durée médiane visée était ≥ 25
+   images, nous mesurons 6. La médiane reste tirée vers le bas par les
+   entrées/sorties de cadre nombreuses (match filmé au téléphone, cadrage
+   serré mouvant) et par les pistes courtes de détections isolées. La
+   métrique « pistes ≥ 25 images » recule en valeur absolue parce que le
+   filtre supprime des images aux pistes (fragmentation acceptée contre
+   exclusions fausses). Le suivi longue distance demandera la
+   ré-identification d'apparence (C8), pas seulement le mouvement.
+4. **Le ballon recule** (48 → 32 %) : les images où le polygone est
+   douteux excluent moins, mais le filtre écarte aussi les détections de
+   ballon projetées hors limites quand le recalage est approximatif.
+   À surveiller en C8.
+5. **Ce qui a failli passer inaperçu** : une première exécution avec
+   composition d'homographies en chaîne excluait **96,2 %** des personnes
+   (dérive cumulative). Diagnostiqué à l'œil sur la vidéo de contrôle,
+   corrigé par ré-ancrage ORB direct sur l'image de référence toutes les
+   10 images échantillonnées + garde-fou. Leçon : une métrique globale ne
+   suffit pas, la vidéo de contrôle annotée est indispensable.
+
+Extrait de contrôle annoté : `data/out/snboys/detect-c7/controle-c7.mp4`
+(30 s, local uniquement, jamais dans Git ni en ligne).

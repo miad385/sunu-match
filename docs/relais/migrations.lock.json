@@ -16,7 +16,8 @@
     "0014_trigger_functions_grants.sql": "b4ebf65c05767c22e5ee3eb80a072f62e7e65adc13de06ee970515b0a6843bba",
     "0015_handle_new_user_google.sql": "e04b0e5fccbe9d502cb7b9b99a784a5814ed7e863a3be74c5b73c0474920fc4b",
     "0016_local_ingestion.sql": "20bdd80de47e1aab8a9f12d7774f3f460a6e846e10827ed7a8e70b764050da1f",
-    "0017_detect_jobs.sql": "05cfc9597ebcdb168a0f8eb94f32c97b6731b5c368827def65277617384954ca"
+    "0017_detect_jobs.sql": "05cfc9597ebcdb168a0f8eb94f32c97b6731b5c368827def65277617384954ca",
+    "0018_pitch_calibrations.sql": "0795716bf74b49eccbebaa84feaa8fe2ab44274aed73dce7e49b877ccc1c3d45"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 26,
@@ -30,7 +31,10 @@
     "worker/tests/test_shake.py": 3,
     "worker/tests/test_local_worker.py": 3,
     "tests/rls-jobs-c6.spec.ts": 11,
-    "worker/tests/test_licences.py": 3
+    "worker/tests/test_licences.py": 3,
+    "tests/rls-pitch-c7.spec.ts": 11,
+    "tests/score-display.spec.ts": 8,
+    "worker/tests/test_detect_worker.py": 7
   },
-  "updated_at": "2026-12-01T12:20:39.483Z"
+  "updated_at": "2026-12-01T17:26:32.443Z"
 }

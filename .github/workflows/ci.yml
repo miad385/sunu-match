@@ -20,7 +20,14 @@ jobs:
       # sans lui, 15 tests étaient ignorés et 3 en erreur. Aucun skip ajouté.
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install -e "worker[dev]"
-      # Les tests « gpu » exigent la carte locale : désélectionnés, pas ignorés.
+      # C7 (E-035) : ByteTrack est testé en CI. supervision et trackers sont
+      # installés en --no-deps (trackers exigerait opencv-python graphique,
+      # en conflit avec la variante headless) + leurs dépendances utiles
+      # vérifiées dans un environnement vierge le 01/12.
+      - run: pip install --no-deps supervision==0.32.3 trackers==2.7.1
+      - run: pip install scipy "pydeprecate<0.16" defusedxml pyyaml tqdm pillow requests rich
+      # Seuls les tests « gpu » exigent la carte locale : désélectionnés,
+      # pas ignorés.
       - run: ruff check worker && pytest worker -q -m "not gpu"
   secrets:
     runs-on: ubuntu-latest

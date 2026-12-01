@@ -8,6 +8,7 @@ interface, sans toucher au reste du pipeline.
 """
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -128,3 +129,100 @@ def tracks_to_table(tracks: list[Track], positions_m: dict[int, np.ndarray] | No
                 rows["x_m"].append(None)
                 rows["y_m"].append(None)
     return pl.DataFrame(rows)
+
+
+def bytetrack_available() -> bool:
+    """Vrai si le tracker ByteTrack (paquet « trackers », Apache 2.0) est installé.
+
+    C7 (E-035) : ByteTrack est la voie normale du worker GPU. Il vit dans le
+    paquet Roboflow « trackers » — supervision 0.32 n'embarque plus de
+    tracker — qui dépend d'opencv-python : il reste dans le groupe « infer »,
+    jamais installé par la CI (opencv-python exige libGL, absent des
+    runners). Sans lui, run_detect retombe sur l'association gloutonne
+    ci-dessus et le summary le dit (dégradation gracieuse, pas d'échec).
+    """
+    try:
+        import supervision  # noqa: F401
+        import trackers  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def track_detections_bytetrack(
+    dets: list[Detection],
+    *,
+    frame_rate: float = 10.0,
+    activation_conf: float = 0.3,
+    high_conf: float = 0.5,
+    lost_seconds: float = 2.0,
+    tracker: object | None = None,
+) -> list[Track]:
+    """Suit les joueurs avec ByteTrack (paquet « trackers », Apache 2.0).
+
+    Les identifiants ByteTrack commencent à 0 ; on les décale de 1 pour
+    rester cohérent avec l'association gloutonne (premier numéro = 1).
+    `tracker` est injectable pour les tests.
+    """
+    import supervision as sv
+    from trackers import ByteTrackTracker
+
+    if tracker is None:
+        tracker = ByteTrackTracker(
+            lost_track_buffer=max(1, round(lost_seconds * frame_rate)),
+            frame_rate=frame_rate,
+            track_activation_threshold=activation_conf,
+            high_conf_det_threshold=high_conf,
+        )
+
+    by_frame: dict[int, list[Detection]] = {}
+    for d in dets:
+        if d.cls == "ball":
+            continue
+        by_frame.setdefault(d.frame, []).append(d)
+
+    tracks: dict[int, Track] = {}
+    if not by_frame:
+        return []
+    # Pas d'échantillonnage : les indices de `dets` sont les vrais numéros
+    # d'image (toutes les 2 ou 3 images à 10 i/s). Le tracker ne doit recevoir
+    # QUE les images échantillonnées — intercaler les images non analysées
+    # empêcherait la confirmation des pistes (2 images consécutives exigées).
+    ordered = sorted(by_frame)
+    stride = min((b - a for a, b in itertools.pairwise(ordered)), default=1)
+    stride = max(1, stride)
+    # Les images échantillonnées SANS aucune détection sont tout de même
+    # données au tracker : le filtre de Kalman y prédit la position et la
+    # piste survit à une occultation courte (poteau, groupe de joueurs) —
+    # mesuré : 4 images à 10 i/s. Au-delà, sans ré-identification (C8), une
+    # nouvelle piste est créée : c'est une limite connue de ByteTrack, pas un
+    # défaut caché.
+    first, last = ordered[0], ordered[-1]
+    calls = 0
+    for frame in range(first, last + 1, stride):
+        current = by_frame.get(frame, [])
+        if current:
+            detections = sv.Detections(
+                xyxy=np.array([[d.x1, d.y1, d.x2, d.y2] for d in current], dtype=np.float32),
+                confidence=np.array([d.conf for d in current], dtype=np.float32),
+                class_id=np.zeros(len(current), dtype=int),
+            )
+        else:
+            detections = sv.Detections.empty()
+        # Horloge interne cohérente avec lost_track_buffer : un appel par
+        # image échantillonnée, cadencée à frame_rate.
+        out = tracker.update(detections, timestamp=calls / frame_rate)
+        calls += 1
+        ids = out.tracker_id if out.tracker_id is not None else np.array([])
+        for row, track_id in zip(out.xyxy, ids):
+            # -1 = piste pas encore confirmée (moins de 2 images) : ignorée,
+            # comme le fait ByteTrack en sortie publique.
+            if int(track_id) < 0:
+                continue
+            tid = int(track_id) + 1
+            track = tracks.setdefault(tid, Track(track_id=tid))
+            x1, y1, x2, y2 = (float(v) for v in row)
+            track.frames.append(frame)
+            track.boxes.append((x1, y1, x2, y2))
+            track.last_seen = frame
+    return [tracks[tid] for tid in sorted(tracks)]

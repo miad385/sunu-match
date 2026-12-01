@@ -72,3 +72,14 @@ def test_aucun_paquet_interdit_installe() -> None:
         assert interdit not in installes, (
             f"Paquet interdit installé : {interdit!r} (licence incompatible, D-18)"
         )
+
+
+def test_opencv_variante_unique() -> None:
+    """opencv-python (graphique) et opencv-python-headless ne doivent jamais
+    cohabiter : deux distributions qui écrivent le même module cv2, dans un
+    ordre non garanti (E-035, point de contrôle de Claude)."""
+    installes = {d.metadata["Name"].lower() for d in importlib.metadata.distributions()}
+    assert not ({"opencv-python", "opencv-python-headless"} <= installes), (
+        "opencv-python et opencv-python-headless sont installés ensemble : "
+        "réinstalle trackers avec --no-deps (docs/worker/LANCER-LE-WORKER.md)"
+    )

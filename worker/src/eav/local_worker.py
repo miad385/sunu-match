@@ -16,7 +16,7 @@ from uuid import UUID
 import httpx
 
 from .config import SETTINGS, PitchProfile, Settings
-from .jobs import JobClient
+from .jobs import Job, JobClient, LeaseRenewer
 from .pipeline import PipelineResult, run_ingest
 
 LOGGER = logging.getLogger(__name__)
@@ -177,12 +177,24 @@ def _upload_results(storage: IngestStorage, result: PipelineResult, directory: P
     return round(float(duration) * 1000)
 
 
+# E-031 : bail court renouvelé pendant le calcul — un PC éteint en pleine
+# ingestion est détecté en quelques minutes (et non au bout d'une heure),
+# ce qui permet à l'utilisateur de relancer sans attendre.
+INGEST_LEASE_SECONDS = 300
+INGEST_RENEW_EVERY_SECONDS = 60.0
+
+
 def work_once(jobs: JobClient, storage: IngestStorage) -> WorkStatus:
     """Réserve, traite puis clôture au plus un travail d'ingestion."""
-    job = jobs.claim(provider="local", lease_seconds=3600)
+    job = jobs.claim(provider="local", lease_seconds=INGEST_LEASE_SECONDS)
     if job is None:
         return "idle"
+    with LeaseRenewer(jobs, job.id, INGEST_LEASE_SECONDS, INGEST_RENEW_EVERY_SECONDS):
+        return _process_claimed(jobs, storage, job)
 
+
+def _process_claimed(jobs: JobClient, storage: IngestStorage, job: Job) -> WorkStatus:
+    """Traite un travail d'ingestion déjà réservé, sous renouvellement de bail."""
     recording_filter = None
     try:
         if job.type != "ingest" or not job.match_id or not job.recording_id:
@@ -218,7 +230,7 @@ def work_once(jobs: JobClient, storage: IngestStorage) -> WorkStatus:
                 "type": "detect", "max_attempts": 1,
             }])
         jobs.complete(job.id, cost_cents=0, gpu_seconds=0)
-        LOGGER.info("Job %s terminé, calcul CPU : %.2f s.", job.id, compute_seconds)
+        LOGGER.info("Job %s · ingestion terminée en %.0f s", job.id, compute_seconds)
         return "done"
     except (Exception, KeyboardInterrupt) as exc:
         if isinstance(exc, IngestionError):

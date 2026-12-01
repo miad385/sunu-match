@@ -7,7 +7,70 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C7** | **Miad, puis Kimi ou GPT** | (1) **Miad fusionne la PR #4** (C6 validé et testé ; Claude ne peut pas le faire à sa place). (2) Puis un constructeur exécute `docs/relais/PROMPT-SUIVANT.md` (C7) sur une nouvelle branche `c7-terrain-suivi`, à partir de `main` | 01/12/2026, 17 h 15 |
+| **C7** | **Miad (jugement)** | **CLÔTURÉ par Kimi, VALIDÉ par Claude** (01/12, 22 h 50). Miad : (1) regarde `data\out\snboys\detect-c7\controle-c7.mp4` ; (2) délimite un terrain au doigt sur son téléphone, sur `https://c7-aca8b02--sunu-match.netlify.app`, et vérifie que la vidéo se lit. Ensuite : fusion de la PR #5 par Miad, puis prompt C8 (D-22, E-035, E-039). **Aucun constructeur ne démarre de cycle avant ce prompt** | 01/12/2026, 22 h 50 |
+
+## État prouvé de C7
+
+- Migration `0018_pitch_calibrations.sql` appliquée et verrouillée (M1 = 18) :
+  `expire_stale_jobs` ne marque l'enregistrement `failed` que pour un job
+  `ingest` (E-034) ; `retry_analysis` relance le type échoué ; table
+  `pitch_calibrations` (RLS lecture `can_read_match`, écriture `can_write_match`).
+  22/22 tests RLS verts.
+- Délimitation du terrain : tracé tactile sur l'image de référence (Début/
+  Milieu/Fin), compensation du mouvement de caméra (LK pyramidal + ré-ancrage
+  ORB toutes les 10 images échantillonnées), garde-fou d'honnêteté (polygone
+  douteux → filtre désactivé sur l'image, `pitch_frames_unfiltered` dans le
+  résumé). Première version sans ancrage excluant 96 % des personnes :
+  diagnostiquée à l'œil sur la vidéo de contrôle et corrigée.
+- ByteTrack (`trackers` 2.7.1, Apache 2.0) installé en `--no-deps` (documenté
+  dans `docs/worker/LANCER-LE-WORKER.md`), testé en CI sans torch ; test
+  anti-conflit opencv-python/headless. Repli association gloutonne signalé
+  dans le résumé si `trackers` est absent.
+- Mesure SN Boys (locale, rien n'a quitté le PC) : **41,3 % de personnes
+  exclues** hors terrain, médiane 16 → 10 joueurs/image, pistes 6 087 → 3 670,
+  durée médiane 4 → 6 images, confiance 0,687. **Cible E-035 (médiane ≥ 25)
+  non atteinte** — dite honnêtement dans `docs/bench.md` ; la ré-identification
+  d'apparence est l'objet de C8.
+- E2E (D-20, comptes synthétiques `@seed.sunu-match.test`, purgés après
+  essai) : import → aperçu + tuiles ; délimitation → relance detect seule ;
+  coupure GPU → échec en ~150 s, aperçu conservé, « Relancer l'analyse » =
+  detect seule ; coupure ingest → **correctif** (bail 3600 s jamais renouvelé
+  → 300 s renouvelés toutes les 60 s) puis échec en ~5 min + relance ingest ;
+  « Score non mesuré » sur un match sans vidéo. Captures dans
+  `docs/relais/captures/c7/`.
+- Limite d'environnement : le navigateur piloté en E2E ne décode aucun mp4
+  (même le lecteur natif sur un fichier local) — la lecture vidéo et le tracé
+  au doigt restent à confirmer par Miad sur son téléphone. La vidéo de test
+  est synthétique (lavfi), aucune personne réelle.
+- 66 tests worker verts (1 gpu désélectionné), 16 vitest, ruff propre.
+
+## Plan C7 (reprise par Kimi)
+
+1. Migration 0018 (seule autorisée) : `expire_stale_jobs` ne met l'enregistrement
+   en `failed` que pour un job ingest ; `retry_analysis` relance le type échoué
+   (detect si `proxy_uri` existe) ; table `pitch_calibrations` (recording_id
+   unique, polygon jsonb ≥ 4 points normalisés 0-1, reference_ms, RLS lecture
+   `can_read_match` / écriture `can_write_match`). Tests RLS d'abord, puis push,
+   puis `--update-lock` (M1 = 18).
+2. Interface : bouton « Délimiter le terrain » (responsables, aperçu existant),
+   tracé de polygone tactile sur l'image de référence, Annuler/Valider/Effacer,
+   bandeau « Terrain non délimité » sinon ; aperçu visible dès que `proxy_uri`
+   existe + bandeau « détection interrompue » (E-034). Tests vitest.
+3. Worker : compensation caméra (affine partielle, repli + confiance réduite),
+   filtre pieds-dans-polygone (ballon : marge 5 %), ByteTrack (licence vérifiée)
+   après le filtre, summary enrichi (pitch_calibrated, part exclue, durées de
+   pistes), confiance plafonnée à 0,5 sans délimitation, FFmpeg silencieux +
+   ligne lisible par étape (E-037). Tests pytest sans GPU.
+4. Mesure SN Boys locale (D-11) : 1 image de référence, polygone excluant le
+   2ᵉ terrain, `detect --pitch-polygon --reference-ms`, tableau AVANT/APRÈS
+   dans bench.md (cible : durée médiane ≥ 25 images, sinon dit honnêtement),
+   controle-c7.mp4 (polygone, exclus en gris, numéros stables).
+5. Tests de bout en bout par moi (D-20, comptes synthétiques uniquement) sur la
+   préview : import → tuiles ; délimitation → relance ; coupure GPU → aperçu
+   conservé + relance detect seule ; coupure ingest → échec + relance ;
+   « Score non mesuré ». Captures < 300 Ko dans docs/relais/captures/c7/.
+6. Autocontrôle --full vert, CI verte (ligne pytest), ECARTS E-034/E-035/E-037/
+   E-038 résolus, passation, PR non fusionnée, préview c7-aca8b02 (jamais --prod).
 
 ## État prouvé de C6
 
@@ -118,11 +181,11 @@ Voir `docs/relais/DECISIONS.md`, D-01 à D-22. **Ne pas les rediscuter.**
 - **Captation à la webcam** : la caméra et le chrono marchent, mais la vidéo n'est jamais relue sur la fiche → E-021 (pas de lecteur sans analyse), E-020 (segments trop lourds pour l'offre Free).
 
 ## Prochaine action
-Claude contrôle la clôture C6 (CI verte sur le SHA final, préview
-`https://c6-da57494--sunu-match.netlify.app` à l'état ready, derrière le SSO
-d'équipe — D-03) puis la PR #4 `c6-detection → main` (non fusionnée). Miad
-regarde l'extrait annoté local `data/out/snboys/detect/controle.mp4`, lance
-les DEUX workers (`docs/worker/LANCER-LE-WORKER.md`), filme 2 min à la
-webcam et vérifie les tuiles « Joueurs détectés » / « Ballon visible », la
-reprise après arrêt brutal et la mention « Score non mesuré ». D-14 réserve
-la mise en production à un accord explicite.
+Claude contrôle la clôture C7 (CI verte sur le SHA final, préview
+`https://c7-aca8b02--sunu-match.netlify.app` à l'état ready, derrière le SSO
+d'équipe — D-03) puis la PR `c7-terrain-suivi → main` (non fusionnée).
+**À TESTER PAR MIAD** (2 actions) : 1) regarder l'extrait annoté local
+`data/out/snboys/detect-c7/controle-c7.mp4` (le 2ᵉ terrain est-il bien grisé ?
+le polygone suit-il la caméra ?) ; 2) délimiter un terrain au doigt sur son
+téléphone sur la préview (import → « Délimiter le terrain » → tracé → tuiles).
+D-14 réserve la mise en production à un accord explicite.
