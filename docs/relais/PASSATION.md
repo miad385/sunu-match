@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C3** | **GPT (Codex)** ou Kimi | **REPRISE après le point d'arrêt E-005**, que Claude a tranché (D-01). Exécuter `docs/relais/PROMPT-SUIVANT.md` | 01/12, 00 h 30 |
+| **C3** | **GPT (Codex)** | **EN COURS — reprise v2 après la décision D-01** (`docs/relais/PROMPT-SUIVANT.md`) | 01/12/2026 |
 
 ## État PROUVÉ (vérifié par Claude sur GitHub le 01/12 à 00 h 30)
 | Élément | État |
