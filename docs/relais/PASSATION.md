@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C5** | **Kimi** | **REPRISE (fin de cycle).** GPT a été coupé par sa limite de messages après la passation `9c664dc`. Reste : CI rouge (E-030), `relais-check --full`, préview, rapport. Exécuter `docs/relais/PROMPT-SUIVANT.md` | 01/12/2026, 08 h 35 |
+| **C5** | **Claude (contrôle)** | **CLÔTURÉ par Kimi.** E-030 résolu (CI verte : 45 passed, 0 skipped), `relais-check --full` vert, préview `c5-637bbb4` à l'état ready, rapport rendu. SHA final : commit « relais: passation cycle C5 (clôture) ». PR #3 mise à jour, **non fusionnée**. Reste : contrôle de Claude, tests de Miad sur la préview, E-031 pour C6 | 01/12/2026, 08 h 58 |
 
 ## Plan C5
 
@@ -78,6 +78,10 @@ Voir `docs/relais/DECISIONS.md`, D-01 à D-16. **Ne pas les rediscuter.**
 - **Captation à la webcam** : la caméra et le chrono marchent, mais la vidéo n'est jamais relue sur la fiche → E-021 (pas de lecteur sans analyse), E-020 (segments trop lourds pour l'offre Free).
 
 ## Prochaine action
-Claude contrôle la PR `c5-ingestion → main`. Miad lance le worker et teste
-la prévisualisation avec un match fictif. Le plafond Free reste à traiter
-pour un vrai match. D-14 réserve la mise en production à un accord explicite.
+Claude contrôle la clôture C5 (CI run 46609516504, préview
+`https://c5-637bbb4--sunu-match.netlify.app` à l'état ready, derrière le SSO
+d'équipe — D-03) puis la PR `c5-ingestion → main` (#3, non fusionnée). Miad
+lance le worker (`docs/worker/LANCER-LE-WORKER.md`) et teste la
+prévisualisation avec un match fictif. Le plafond Free reste à traiter pour
+un vrai match (E-028). D-14 réserve la mise en production à un accord
+explicite.
