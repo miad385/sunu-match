@@ -6,9 +6,9 @@ import { StatValue } from '../components/StatValue'
 import { RawMatchVideo } from '../components/RawMatchVideo'
 import { ProxyMatchVideo } from '../components/ProxyMatchVideo'
 import { PitchRadar, type RadarPoint } from '../components/PitchRadar'
-import { describeScore, goalsConfidence, parseDetectSummary, type DetectSummary } from '../lib/scoreDisplay'
-import { isValidPolygon, type NormPoint } from '../lib/pitchPolygon'
-import { PitchCalibration } from '../components/PitchCalibration'
+import { describeScore, detectStatusText, goalsConfidence, parseDetectSummary, proposedStrategyFor, proposedStrategyLabel, type DetectSummary } from '../lib/scoreDisplay'
+import { isValidFarLine, isValidPolygon, type CalibrationStrategy } from '../lib/pitchPolygon'
+import { PitchCalibration, type CalibrationInitial, type SideLine } from '../components/PitchCalibration'
 import type { Lineup, Match, MatchEvent, MatchTeam, PitchProfile, PlayerMatchStats, Recording } from '../lib/types'
 
 const EVENT_LABEL: Record<string, string> = {
@@ -47,8 +47,11 @@ export default function MatchPage() {
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
   const [detectJob, setDetectJob] = useState<{ status: string; error: string | null } | null>(null)
-  const [calibration, setCalibration] = useState<{ polygon: NormPoint[]; reference_ms: number } | null>(null)
+  const [calibration, setCalibration] = useState<(CalibrationInitial & { reference_ms: number }) | null>(null)
   const [showCalibrator, setShowCalibrator] = useState(false)
+  const [proposedIgnored, setProposedIgnored] = useState(false)
+  const [controlImages, setControlImages] = useState<string[]>([])
+  const [controlDismissed, setControlDismissed] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -111,22 +114,63 @@ export default function MatchPage() {
     return () => { active = false }
   }, [id, recordingId, recordingStatus, detectJob])
 
-  // Délimitation du terrain (D-21) : chargée dès que l'aperçu existe.
+  // Délimitation du terrain (D-21, D-23) : chargée dès que l'aperçu existe.
+  // Rétrocompatible C7 : une calibration « contour » ancienne s'affiche telle quelle.
   useEffect(() => {
     if (!recordingId || !recording?.proxy_uri) return
     let active = true
     void (async () => {
       const { data } = await supabase.from('pitch_calibrations')
-        .select('polygon, reference_ms').eq('recording_id', recordingId).maybeSingle()
+        .select('strategy, polygon, far_line, match_side, side_lines, snap, reference_ms')
+        .eq('recording_id', recordingId).maybeSingle()
       if (!active) return
-      if (data && isValidPolygon(data.polygon)) {
-        setCalibration({ polygon: data.polygon, reference_ms: data.reference_ms })
-      } else {
+      if (!data) { setCalibration(null); return }
+      const strategy: CalibrationStrategy =
+        data.strategy === 'far_line' || data.strategy === 'none' ? data.strategy : 'polygon'
+      const polygon = isValidPolygon(data.polygon) ? data.polygon : null
+      const farLine = isValidFarLine(data.far_line) ? data.far_line : null
+      const sideLines: SideLine[] = Array.isArray(data.side_lines)
+        ? (data.side_lines as unknown[]).filter(
+            (entry): entry is SideLine =>
+              typeof entry === 'object' && entry !== null &&
+              isValidFarLine((entry as SideLine).points) &&
+              ((entry as SideLine).side === 'left' || (entry as SideLine).side === 'right'),
+          )
+        : []
+      // La géométrie requise par la stratégie doit être saine, sinon on
+      // considère qu'il n'y a pas de calibration exploitable (jamais d'erreur).
+      if ((strategy === 'polygon' && !polygon) || (strategy === 'far_line' && !farLine)) {
         setCalibration(null)
+        return
       }
+      setCalibration({
+        strategy, polygon, farLine,
+        matchSide: data.match_side === 'above' ? 'above' : 'below',
+        sideLines, snap: data.snap !== false,
+        reference_ms: data.reference_ms,
+      })
     })()
     return () => { active = false }
   }, [recordingId, recording?.proxy_uri])
+
+  // D-25 : images de contrôle déposées par le worker, signées à la demande.
+  useEffect(() => {
+    if (!id || !recordingId || detectJob?.status !== 'done') return
+    let active = true
+    void (async () => {
+      const { data } = await supabase.from('tracking_artifacts')
+        .select('uri').eq('recording_id', recordingId).eq('kind', 'control_image').order('uri')
+      if (!active || !data?.length) return
+      const urls: string[] = []
+      for (const row of data) {
+        const path = row.uri.replace(/^proxies\//, '')
+        const { data: signed } = await supabase.storage.from('proxies').createSignedUrl(path, 900)
+        if (signed?.signedUrl) urls.push(signed.signedUrl)
+      }
+      if (active) setControlImages(urls)
+    })()
+    return () => { active = false }
+  }, [id, recordingId, detectJob?.status])
 
   // « Relancer l'analyse » et « Délimiter le terrain » sont réservés aux
   // responsables du match (D-13) : on le sait dès que le match est chargé.
@@ -243,12 +287,9 @@ export default function MatchPage() {
       setDetectJob({ status: 'queued', error: null })
     }
   }
+  // E-041 : un job en file n'est PAS « en cours » — le texte ne ment jamais.
   const statusHint = recording?.status === 'ready'
-    ? (detectJob?.status === 'failed'
-      ? 'La détection a été interrompue. L’aperçu reste disponible — tu peux la relancer.'
-      : detectJob?.status === 'queued' || detectJob?.status === 'running'
-        ? 'Détection des joueurs en cours.'
-        : undefined)
+    ? detectStatusText(detectJob?.status ?? '')
     : recording?.status === 'failed' ? (ingestJob?.error || 'L’analyse a échoué. La lecture brute reste disponible.')
     : recording?.status === 'ingesting' || ingestJob?.status === 'running' ? STATUS_HINT.processing
     : recording?.status === 'uploaded' ? STATUS_HINT.uploaded
@@ -259,6 +300,37 @@ export default function MatchPage() {
       recordingId={recording.id} profileId={profileId}
       pollSegments={recording.status === 'pending' || recording.status === 'uploading'} />
   )
+
+  // D-25 : stratégie proposée par le moteur, tant qu'il n'y a pas de délimitation.
+  const proposed = !calibration && summary ? proposedStrategyFor(summary.profile_proposed) : null
+  const proposalLabel = proposed && summary ? proposedStrategyLabel(summary) : null
+
+  /** Accepte la proposition « rien à délimiter » en un geste (proposed_by auto). */
+  const acceptNoneProposal = async () => {
+    if (!recording || !canWrite) return
+    const { error: writeError } = await supabase.from('pitch_calibrations')
+      .upsert(
+        {
+          recording_id: recording.id, strategy: 'none', polygon: null, far_line: null,
+          side_lines: null, match_side: 'below', snap: true, reference_ms: 0, proposed_by: 'auto',
+        },
+        { onConflict: 'recording_id' },
+      )
+    if (writeError) return
+    const { data: active } = await supabase.from('jobs').select('id')
+      .eq('recording_id', recording.id).eq('type', 'detect')
+      .in('status', ['queued', 'running']).limit(1)
+    if (!active?.length) {
+      await supabase.rpc('enqueue_job', {
+        p_match_id: match.id, p_type: 'detect', p_recording_id: recording.id,
+      })
+    }
+    setCalibration({
+      strategy: 'none', polygon: null, farLine: null,
+      matchSide: 'below', sideLines: [], snap: true, reference_ms: 0,
+    })
+    setDetectJob({ status: 'queued', error: null })
+  }
 
   return (
     <div className="space-y-5">
@@ -303,12 +375,37 @@ export default function MatchPage() {
         <video id="match-video" controls playsInline className="w-full rounded-2xl border border-line bg-black" />
       ) : rawVideo}
 
-      {/* D-21 : délimitation du terrain. Sans elle, on prévient que des
-          personnes hors du match peuvent être comptées (E-038). */}
-      {recording?.proxy_uri && !calibration && !showCalibrator && (
+      {/* D-21 / D-25 : délimitation du terrain. Sans elle, on prévient que
+          des personnes hors du match peuvent être comptées (E-038) ; si le
+          moteur a mesuré la captation, il propose la stratégie adaptée. */}
+      {recording?.proxy_uri && !calibration && !showCalibrator && !proposalLabel && (
         <p className="rounded-xl bg-night px-3 py-2 text-sm text-white/70">
           Terrain non délimité : des personnes hors du match peuvent être comptées.
         </p>
+      )}
+      {recording?.proxy_uri && !calibration && !showCalibrator && proposalLabel && (
+        <div className="card space-y-2">
+          <p className="text-sm text-white/80">{proposalLabel}</p>
+          {canWrite && (
+            <div className="flex gap-2">
+              {proposed === 'none' ? (
+                <button type="button" className="btn-primary flex-1" onClick={() => { void acceptNoneProposal() }}>
+                  Utiliser cette proposition
+                </button>
+              ) : (
+                <button type="button" className="btn-primary flex-1" onClick={() => setShowCalibrator(true)}>
+                  Utiliser cette proposition
+                </button>
+              )}
+              <button
+                type="button" className="btn-ghost"
+                onClick={() => { setProposedIgnored(true); setShowCalibrator(true) }}
+              >
+                Choisir moi-même
+              </button>
+            </div>
+          )}
+        </div>
       )}
       {recording?.proxy_uri && canWrite && !showCalibrator && (
         <button type="button" className="btn-primary w-full" onClick={() => setShowCalibrator(true)}>
@@ -319,14 +416,52 @@ export default function MatchPage() {
         <PitchCalibration
           matchId={match.id}
           recordingId={recording.id}
-          initialPolygon={calibration?.polygon}
-          onSaved={(points, referenceMs) => {
-            setCalibration({ polygon: points, reference_ms: referenceMs })
+          initial={calibration ?? undefined}
+          proposedStrategy={calibration || proposedIgnored ? null : proposed}
+          onSaved={(value) => {
+            setCalibration({
+              strategy: value.strategy, polygon: value.polygon, farLine: value.farLine,
+              matchSide: value.matchSide, sideLines: value.sideLines, snap: value.snap,
+              reference_ms: value.referenceMs,
+            })
             setDetectJob({ status: 'queued', error: null })
             setShowCalibrator(false)
           }}
           onCancel={() => setShowCalibrator(false)}
         />
+      )}
+
+      {/* D-25 : les images de contrôle montrent ce que le moteur a retenu.
+          « C'est bon » les masque ; « Corriger » rouvre la délimitation. */}
+      {controlImages.length > 0 && !controlDismissed && !showCalibrator && (
+        <section className="card space-y-2">
+          <h2 className="font-semibold">Images de contrôle</h2>
+          <p className="text-sm text-white/60">
+            Le moteur a retenu ces personnes comme étant dans le match. Si la
+            délimitation est fausse, corrige-la : la détection repartira.
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {controlImages.map((url, i) => (
+              <img
+                key={url} src={url} alt={`Image de contrôle ${i + 1}`}
+                className="w-full rounded-xl border border-line"
+              />
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button type="button" className="btn-ghost flex-1" onClick={() => setControlDismissed(true)}>
+              C’est bon
+            </button>
+            {canWrite && (
+              <button
+                type="button" className="btn-primary flex-1"
+                onClick={() => { setProposedIgnored(true); setShowCalibrator(true) }}
+              >
+                Corriger la délimitation
+              </button>
+            )}
+          </div>
+        </section>
       )}
 
       {pitch && radarPoints.length > 0 && (

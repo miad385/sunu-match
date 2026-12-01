@@ -1,16 +1,24 @@
 /**
- * components/PitchCalibration.tsx — délimitation du terrain (D-21).
+ * components/PitchCalibration.tsx — délimitation du terrain (D-21, D-23, D-25).
  *
- * Un responsable trace le contour de l'aire de jeu VISIBLE (4 points ou
- * plus, au doigt) sur une image de l'aperçu. Le contour est enregistré en
- * coordonnées normalisées, puis la détection est relancée : seules les
- * personnes dont les pieds sont dans le contour compteront (E-038).
+ * Trois stratégies, choisies par le responsable sur une image de l'aperçu :
+ * - « Contour complet » : 4 points ou plus, ordonnés automatiquement autour
+ *   de leur centre (E-042 : le contour ne peut plus se croiser) ;
+ * - « Ligne du fond » : 2 points ou plus, ordonnés de gauche à droite, avec
+ *   le côté du match, le raccrochage à la ligne blanche (snap) et jusqu'à
+ *   deux limites latérales facultatives (côté déduit automatiquement) ;
+ * - « Rien à délimiter » : terrain fermé, toute personne à l'image compte.
+ *
+ * Toutes les coordonnées sont NORMALISÉES (0 à 1) : jamais de pixels,
+ * jamais de dimensions supposées (principe n° 2).
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
-  addPoint, canValidatePolygon, clearPoints, removeLastPoint,
-  toNormalized, toSvgPoints, MIN_POLYGON_POINTS, type NormPoint,
+  addPoint, canValidateLine, canValidatePolygon, clearPoints, lateralMatchSide,
+  orderLinePoints, orderPolygonPoints, removeLastPoint, toNormalized, toSvgPoints,
+  MIN_LINE_POINTS, MIN_POLYGON_POINTS,
+  type CalibrationStrategy, type NormPoint,
 } from '../lib/pitchPolygon'
 
 /** Instants proposés pour l'image de référence (fraction de la durée). */
@@ -20,18 +28,56 @@ const REF_FRACTIONS = [
   { label: 'Fin', fraction: 0.9 },
 ]
 
-export function PitchCalibration({ matchId, recordingId, initialPolygon, onSaved, onCancel }: {
+/** Limite latérale enregistrée : points + côté du match ('left' | 'right'). */
+export interface SideLine {
+  points: NormPoint[]
+  side: 'left' | 'right'
+}
+
+/** Délimitation existante, chargée depuis la base (rétrocompatible C7). */
+export interface CalibrationInitial {
+  strategy: CalibrationStrategy
+  polygon: NormPoint[] | null
+  farLine: NormPoint[] | null
+  matchSide: 'below' | 'above'
+  sideLines: SideLine[]
+  snap: boolean
+}
+
+/** Valeur renvoyée au parent après enregistrement. */
+export interface CalibrationSaved extends CalibrationInitial {
+  referenceMs: number
+}
+
+const STRATEGY_CHOICES: { value: CalibrationStrategy; label: string }[] = [
+  { value: 'polygon', label: 'Contour complet' },
+  { value: 'far_line', label: 'Ligne du fond' },
+  { value: 'none', label: 'Rien à délimiter' },
+]
+
+export function PitchCalibration({ matchId, recordingId, initial, proposedStrategy, onSaved, onCancel }: {
   matchId: string
   recordingId: string
-  initialPolygon?: NormPoint[] | null
-  onSaved: (points: NormPoint[], referenceMs: number) => void
+  initial?: CalibrationInitial | null
+  /** Stratégie proposée par le moteur (D-25) : pré-sélectionnée, modifiable. */
+  proposedStrategy?: CalibrationStrategy | null
+  onSaved: (value: CalibrationSaved) => void
   onCancel: () => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [frameUrl, setFrameUrl] = useState<string | null>(null)
   const [referenceMs, setReferenceMs] = useState<number>(0)
   const [durationMs, setDurationMs] = useState<number>(0)
-  const [points, setPoints] = useState<NormPoint[]>(initialPolygon ?? [])
+  const [strategy, setStrategy] = useState<CalibrationStrategy>(
+    initial?.strategy ?? proposedStrategy ?? 'polygon',
+  )
+  const [points, setPoints] = useState<NormPoint[]>(
+    initial?.strategy === 'far_line' ? (initial.farLine ?? []) : (initial?.polygon ?? []),
+  )
+  const [matchSide, setMatchSide] = useState<'below' | 'above'>(initial?.matchSide ?? 'below')
+  const [snap, setSnap] = useState<boolean>(initial?.snap ?? true)
+  const [sideLines, setSideLines] = useState<SideLine[]>(initial?.sideLines ?? [])
+  const [sideDraft, setSideDraft] = useState<NormPoint[] | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -83,19 +129,63 @@ export function PitchCalibration({ matchId, recordingId, initialPolygon, onSaved
     return () => { active = false }
   }, [matchId, recordingId, captureAt])
 
-  const onTrace = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (saving) return
-    const rect = e.currentTarget.getBoundingClientRect()
-    setPoints((prev) => addPoint(prev, toNormalized(e.clientX, e.clientY, rect)))
+  /** Change de stratégie en rechargeant la géométrie correspondante. */
+  const switchStrategy = (next: CalibrationStrategy) => {
+    setStrategy(next)
+    setSideDraft(null)
+    if (next === 'polygon') setPoints(initial?.polygon ?? [])
+    else if (next === 'far_line') setPoints(initial?.farLine ?? [])
+    else setPoints([])
   }
 
+  const onTrace = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (saving || strategy === 'none') return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const p = toNormalized(e.clientX, e.clientY, rect)
+    if (sideDraft !== null) setSideDraft((prev) => addPoint(prev ?? [], p))
+    else setPoints((prev) => addPoint(prev, p))
+  }
+
+  /** Termine la limite latérale en cours : côté déduit automatiquement. */
+  const finishSideLine = () => {
+    if (!sideDraft || !canValidateLine(sideDraft)) return
+    setSideLines((prev) => [...prev, { points: sideDraft, side: lateralMatchSide(sideDraft, points) }])
+    setSideDraft(null)
+  }
+
+  const valid =
+    strategy === 'polygon' ? canValidatePolygon(points)
+    : strategy === 'far_line' ? canValidateLine(points)
+    : true
+
   const onValidate = async () => {
-    if (!canValidatePolygon(points) || saving) return
+    if (!valid || saving || sideDraft !== null) return
     setSaving(true)
     setError(null)
+    // E-042 / D-23 : l'ordre est corrigé à l'enregistrement, pas au doigt.
+    const payload = strategy === 'polygon'
+      ? {
+          strategy: 'polygon' as const,
+          polygon: orderPolygonPoints(points),
+          far_line: null, side_lines: null, match_side: 'below', snap: true,
+        }
+      : strategy === 'far_line'
+        ? {
+            strategy: 'far_line' as const,
+            polygon: null,
+            far_line: orderLinePoints(points),
+            side_lines: sideLines.length ? sideLines : null,
+            match_side: matchSide,
+            snap,
+          }
+        : {
+            strategy: 'none' as const,
+            polygon: null, far_line: null, side_lines: null,
+            match_side: 'below', snap: true,
+          }
     const { error: writeError } = await supabase.from('pitch_calibrations')
       .upsert(
-        { recording_id: recordingId, polygon: points, reference_ms: referenceMs },
+        { recording_id: recordingId, ...payload, reference_ms: referenceMs, proposed_by: 'user' },
         { onConflict: 'recording_id' },
       )
     if (writeError) {
@@ -113,23 +203,65 @@ export function PitchCalibration({ matchId, recordingId, initialPolygon, onSaved
         p_match_id: matchId, p_type: 'detect', p_recording_id: recordingId,
       })
       if (enqueueError) {
-        setError('Le contour est enregistré, mais la relance de la détection a échoué. Utilise « Relancer l’analyse ».')
+        setError('La délimitation est enregistrée, mais la relance de la détection a échoué. Utilise « Relancer l’analyse ».')
         setSaving(false)
         return
       }
     }
     setSaving(false)
-    onSaved(points, referenceMs)
+    onSaved({
+      strategy,
+      polygon: payload.polygon as NormPoint[] | null,
+      farLine: (payload as { far_line?: NormPoint[] | null }).far_line ?? null,
+      matchSide: payload.match_side as 'below' | 'above',
+      sideLines: strategy === 'far_line' ? sideLines : [],
+      snap: payload.snap,
+      referenceMs,
+    })
   }
+
+  // Points affichés : ordre corrigé pour le dessin (E-042 / D-23), les
+  // marqueurs restent sur les points effectivement touchés.
+  const drawn = strategy === 'polygon' ? orderPolygonPoints(points) : orderLinePoints(points)
 
   return (
     <section className="card space-y-3">
       <h2 className="font-semibold">Délimiter le terrain</h2>
-      <p className="text-sm text-white/60">
-        Touche les coins de l’aire de jeu visible ({MIN_POLYGON_POINTS} points ou plus).
-        Le contour peut ne couvrir qu’une partie du terrain. Seules les personnes
-        dont les pieds sont dans ce contour seront comptées.
-      </p>
+
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Façon de délimiter">
+        {STRATEGY_CHOICES.map(({ value, label }) => (
+          <button
+            key={value} type="button" disabled={saving}
+            onClick={() => switchStrategy(value)}
+            className={`rounded-xl border px-3 py-2 text-sm disabled:opacity-40 ${
+              strategy === value ? 'border-brand bg-brand/10 text-white' : 'border-line text-white/70'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {strategy === 'polygon' && (
+        <p className="text-sm text-white/60">
+          Touche les coins de l’aire de jeu visible ({MIN_POLYGON_POINTS} points ou plus), dans
+          n’importe quel ordre — le contour est remis en ordre automatiquement. Seules les
+          personnes dont les pieds sont dans ce contour seront comptées.
+        </p>
+      )}
+      {strategy === 'far_line' && (
+        <p className="text-sm text-white/60">
+          Trace la ligne du fond du terrain ({MIN_LINE_POINTS} points ou plus, de gauche à
+          droite ou non — l’ordre est corrigé automatiquement). Les personnes au-delà de cette
+          ligne ne seront pas comptées.
+        </p>
+      )}
+      {strategy === 'none' && (
+        <p className="text-sm text-white/60">
+          Terrain fermé (city, futsal) : personne ne se tient hors du jeu à l’image, il n’y a
+          rien à tracer. Toute personne visible sera comptée.
+        </p>
+      )}
 
       {/* Vidéo cachée : sert uniquement à extraire l'image de référence. */}
       <video ref={videoRef} muted playsInline preload="auto" crossOrigin="anonymous" className="hidden" />
@@ -150,55 +282,152 @@ export function PitchCalibration({ matchId, recordingId, initialPolygon, onSaved
       {error && <p className="text-sm text-red-300">{error}</p>}
       {loading && <p className="text-sm text-white/50">Chargement de l’image de référence…</p>}
 
-      {frameUrl && (
+      {frameUrl && strategy !== 'none' && (
         <div
           className="relative w-full select-none touch-none"
           onPointerDown={onTrace}
           role="application"
-          aria-label="Zone de tracé du contour du terrain"
+          aria-label="Zone de tracé de la délimitation du terrain"
         >
           <img src={frameUrl} alt="Image de référence de l’aperçu" className="w-full rounded-xl" draggable={false} />
           <svg
             viewBox="0 0 100 100" preserveAspectRatio="none"
             className="pointer-events-none absolute inset-0 h-full w-full"
           >
-            {points.length >= 2 && (
+            {drawn.length >= 2 && (
               <polyline
-                points={toSvgPoints(points)}
-                fill={points.length >= MIN_POLYGON_POINTS ? 'rgba(74,222,128,0.18)' : 'none'}
+                points={toSvgPoints(drawn)}
+                fill={strategy === 'polygon' && drawn.length >= MIN_POLYGON_POINTS ? 'rgba(74,222,128,0.18)' : 'none'}
                 stroke="#4ade80" strokeWidth="0.6" vectorEffect="non-scaling-stroke"
               />
             )}
             {points.map(([x, y], i) => (
-              <circle key={i} cx={x * 100} cy={y * 100} r="1.2" fill="#4ade80" stroke="#052e16" strokeWidth="0.3" />
+              <circle key={`m${i}`} cx={x * 100} cy={y * 100} r="1.2" fill="#4ade80" stroke="#052e16" strokeWidth="0.3" />
+            ))}
+            {sideLines.map((line, li) => (
+              <polyline
+                key={`s${li}`} points={toSvgPoints(line.points)}
+                fill="none" stroke="#38bdf8" strokeWidth="0.5" strokeDasharray="2 1.4"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            {sideDraft && sideDraft.length > 0 && (
+              <polyline
+                points={toSvgPoints(sideDraft)} fill="none" stroke="#38bdf8"
+                strokeWidth="0.5" strokeDasharray="2 1.4" vectorEffect="non-scaling-stroke"
+              />
+            )}
+            {(sideDraft ?? []).map(([x, y], i) => (
+              <circle key={`d${i}`} cx={x * 100} cy={y * 100} r="1.2" fill="#38bdf8" stroke="#082f49" strokeWidth="0.3" />
             ))}
           </svg>
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button" onClick={() => setPoints((p) => removeLastPoint(p))}
-          disabled={points.length === 0 || saving}
-          className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
-        >
-          Annuler le dernier point
-        </button>
-        <button
-          type="button" onClick={() => setPoints(clearPoints())}
-          disabled={points.length === 0 || saving}
-          className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
-        >
-          Effacer
-        </button>
+      {strategy !== 'none' && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => (sideDraft !== null ? setSideDraft((p) => (p ? removeLastPoint(p) : p)) : setPoints((p) => removeLastPoint(p)))}
+            disabled={(sideDraft !== null ? sideDraft.length === 0 : points.length === 0) || saving}
+            className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
+          >
+            Annuler le dernier point
+          </button>
+          <button
+            type="button"
+            onClick={() => (sideDraft !== null ? setSideDraft([]) : setPoints(clearPoints()))}
+            disabled={(sideDraft !== null ? sideDraft.length === 0 : points.length === 0) || saving}
+            className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
+          >
+            Effacer
+          </button>
+          <button
+            type="button" onClick={() => { void onValidate() }}
+            disabled={!valid || saving || sideDraft !== null}
+            className="btn-primary flex-1 disabled:opacity-40"
+          >
+            {saving ? 'Enregistrement…' : `Valider (${points.length} point${points.length > 1 ? 's' : ''})`}
+          </button>
+        </div>
+      )}
+
+      {strategy === 'far_line' && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Côté du match">
+            <button
+              type="button" disabled={saving} onClick={() => setMatchSide('below')}
+              className={`rounded-xl border px-3 py-2 text-sm disabled:opacity-40 ${
+                matchSide === 'below' ? 'border-brand bg-brand/10 text-white' : 'border-line text-white/70'
+              }`}
+            >
+              Le match est sous la ligne (côté caméra)
+            </button>
+            <button
+              type="button" disabled={saving} onClick={() => setMatchSide('above')}
+              className={`rounded-xl border px-3 py-2 text-sm disabled:opacity-40 ${
+                matchSide === 'above' ? 'border-brand bg-brand/10 text-white' : 'border-line text-white/70'
+              }`}
+            >
+              Le match est au-dessus de la ligne
+            </button>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-white/70">
+            <input type="checkbox" checked={snap} disabled={saving} onChange={(e) => setSnap(e.target.checked)} />
+            Raccrocher automatiquement à la ligne blanche (décocher si le terrain n’en a pas)
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            {sideLines.map((line, i) => (
+              <span key={i} className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm text-white/70">
+                Limite latérale {i + 1} (match à {line.side === 'left' ? 'gauche' : 'droite'})
+                <button
+                  type="button" aria-label={`Retirer la limite latérale ${i + 1}`}
+                  disabled={saving} onClick={() => setSideLines((prev) => prev.filter((_, j) => j !== i))}
+                  className="text-white/50 underline underline-offset-2 disabled:opacity-40"
+                >
+                  retirer
+                </button>
+              </span>
+            ))}
+            {sideDraft === null && sideLines.length < 2 && (
+              <button
+                type="button" disabled={saving} onClick={() => setSideDraft([])}
+                className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
+              >
+                Ajouter une limite latérale (facultatif)
+              </button>
+            )}
+            {sideDraft !== null && (
+              <>
+                <button
+                  type="button" onClick={finishSideLine}
+                  disabled={!canValidateLine(sideDraft)}
+                  className="rounded-xl border border-sky-400 px-3 py-2 text-sm text-sky-200 disabled:opacity-40"
+                >
+                  Terminer cette limite ({sideDraft.length} point{sideDraft.length > 1 ? 's' : ''})
+                </button>
+                <button
+                  type="button" onClick={() => setSideDraft(null)}
+                  className="rounded-xl border border-line px-3 py-2 text-sm text-white/70"
+                >
+                  Annuler cette limite
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {strategy === 'none' && (
         <button
           type="button" onClick={() => { void onValidate() }}
-          disabled={!canValidatePolygon(points) || saving}
-          className="btn-primary flex-1 disabled:opacity-40"
+          disabled={saving}
+          className="btn-primary w-full disabled:opacity-40"
         >
-          {saving ? 'Enregistrement…' : `Valider (${points.length} point${points.length > 1 ? 's' : ''})`}
+          {saving ? 'Enregistrement…' : 'Valider — rien à délimiter'}
         </button>
-      </div>
+      )}
+
       <button type="button" onClick={onCancel} className="w-full text-center text-sm text-white/50 underline underline-offset-2">
         Annuler
       </button>
