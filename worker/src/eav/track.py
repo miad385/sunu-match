@@ -131,6 +131,57 @@ def tracks_to_table(tracks: list[Track], positions_m: dict[int, np.ndarray] | No
     return pl.DataFrame(rows)
 
 
+def track_ball(
+    dets: list[Detection],
+    max_dist_px: float = 150.0,
+    max_gap_frames: int = 30,
+) -> list[Track]:
+    """Suit le ballon en trajectoires (E-039) : on juge la PISTE, pas l'image.
+
+    Association gloutonne au plus proche voisin, comme les joueurs, mais avec
+    une tolérance de distance et de trou bien plus large : le ballon file
+    vite et disparaît souvent (pied, gardien, hors champ). Chaque détection
+    aboutit dans une piste, même d'une seule image — c'est l'appelant qui
+    juge si la piste est le ballon du match.
+    """
+    balls = [d for d in dets if d.cls == "ball"]
+    by_frame: dict[int, list[Detection]] = {}
+    for d in balls:
+        by_frame.setdefault(d.frame, []).append(d)
+
+    tracks: list[Track] = []
+    active: list[Track] = []
+    next_id = 1
+    for frame in sorted(by_frame):
+        current = by_frame[frame]
+        active = [t for t in active if frame - t.last_seen <= max_gap_frames]
+        used: set[int] = set()
+        for t in active:
+            cx, cy = t.centroid()
+            best, best_d = -1, max_dist_px
+            for i, d in enumerate(current):
+                if i in used:
+                    continue
+                dx, dy = ((d.x1 + d.x2) / 2.0) - cx, ((d.y1 + d.y2) / 2.0) - cy
+                dist = float(np.hypot(dx, dy))
+                if dist < best_d:
+                    best, best_d = i, dist
+            if best >= 0:
+                d = current[best]
+                used.add(best)
+                t.frames.append(frame)
+                t.boxes.append((d.x1, d.y1, d.x2, d.y2))
+                t.last_seen = frame
+        for i, d in enumerate(current):
+            if i in used:
+                continue
+            t = Track(track_id=next_id, frames=[frame], boxes=[(d.x1, d.y1, d.x2, d.y2)], last_seen=frame)
+            next_id += 1
+            tracks.append(t)
+            active.append(t)
+    return tracks
+
+
 def bytetrack_available() -> bool:
     """Vrai si le tracker ByteTrack (paquet « trackers », Apache 2.0) est installé.
 

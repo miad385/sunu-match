@@ -28,12 +28,23 @@ from typing import Any, Self
 import httpx
 import numpy as np
 
+from .capture import CaptureMeasurer, CaptureMetrics, propose_profile, resolve_profile
 from .detect import Detection, Detector, detections_to_table, iter_frames
 from .ingest import probe
 from .jobs import JobClient
 from .local_worker import IngestStorage, load_work_settings
-from .pitch import PitchMotionEstimator, PitchTrack, filter_by_pitch
-from .track import Track, bytetrack_available, track_detections, track_detections_bytetrack
+from .pitch import (
+    FarLineEstimator,
+    FarLineTrack,
+    PitchMotionEstimator,
+    PitchTrack,
+    exclude_foreground,
+    filter_by_far_line,
+    foot_in_polygon,
+    point_side_of_line,
+    to_pixels,
+)
+from .track import Track, bytetrack_available, track_ball, track_detections, track_detections_bytetrack
 
 LOGGER = logging.getLogger(__name__)
 
@@ -57,9 +68,37 @@ BALL_MARGIN_RATIO = 0.05
 
 WorkStatus = str  # "idle" | "done" | "failed"
 
+# D-25 : profils de captation reconnus (miroir de la contrainte SQL, 0019).
+CAPTURE_PROFILES = ("fixed_wide", "handheld", "closed", "multi_cam", "unknown")
+# D-23 : une image restée plus de 3 s sans raccrochage perd le filtre.
+UNSAPPED_SECONDS = 3.0
+# E-039 : un ballon dont la trajectoire passe au-dessus de la ligne de fond
+# de moins de cette hauteur reste « dans le match » (ballon en l'air).
+BALL_ABOVE_LINE_PX = 60.0
+
 
 class DetectionJobError(RuntimeError):
     """Motif sans secret que l'utilisateur peut lire."""
+
+
+@dataclass
+class PitchSpec:
+    """Délimitation du match pour un enregistrement (D-23 / D-25).
+
+    strategy : 'polygon' (contour fermé, C7), 'far_line' (ligne de fond,
+    raccrochée si snap), 'none' (enceinte fermée : aucun filtre).
+    fixed_camera : plan fixe — le contour n'est pas propagé (il ne dérive
+    pas puisque la caméra ne bouge pas).
+    """
+
+    strategy: str = "none"
+    polygon: list[tuple[float, float]] | None = None
+    far_line: list[tuple[float, float]] | None = None
+    match_side: str = "below"
+    side_lines: list[tuple[list[tuple[float, float]], str]] = field(default_factory=list)
+    snap: bool = True
+    reference_ms: int = 0
+    fixed_camera: bool = False
 
 
 @dataclass
@@ -74,6 +113,9 @@ class DetectResult:
     ball_detections: list[Detection] = field(default_factory=list)
     excluded: list[Detection] = field(default_factory=list)
     pitch: PitchTrack | None = None
+    far_line_track: FarLineTrack | None = None
+    capture_metrics: CaptureMetrics | None = None
+    control_paths: list[Path] = field(default_factory=list)
 
 
 def _percentile(values: list[float], q: float) -> float:
@@ -94,14 +136,25 @@ def build_summary(
     pitch_failure_ratio: float = 0.0,
     pitch_frames_unfiltered: int = 0,
     tracker_name: str = TRACKER_NAME,
+    strategy: str = "none",
+    capture_profile: str = "unknown",
+    profile_proposed: str = "unknown",
+    profile_overridden: bool = False,
+    profile_override_reason: str | None = None,
+    capture_metrics: CaptureMetrics | None = None,
+    lines_snap_rate: float | None = None,
+    unreliable_frames: int = 0,
+    foreground_excluded: int = 0,
+    snap_capped: bool = False,
 ) -> dict[str, Any]:
     """Résumé lisible par l'équipe : volumes, confiance, modèle, coût.
 
     AGENTS.md : toute statistique porte `confidence` et `source`. Ici tout est
     « auto » (jamais validé humainement) et la confiance est la moyenne des
     confiances du détecteur, plafonnée à 0,5 sans délimitation du terrain
-    (D-21) et réduite de la part des transitions dont le mouvement de caméra
-    n'a pas pu être estimé.
+    (D-21), à 0,6 sur un terrain sans lignes (D-25, snap impossible), et
+    réduite de la part des transitions dont le mouvement de caméra n'a pas
+    pu être estimé.
     """
     players = [d for d in detections if d.cls == "player"]
     ball = [d for d in detections if d.cls == "ball"]
@@ -112,6 +165,10 @@ def build_summary(
     conf_mean = float(np.mean([d.conf for d in detections])) if detections else 0.0
     if pitch_calibrated:
         conf_mean *= 1.0 - min(1.0, pitch_failure_ratio)
+        if snap_capped:
+            from .pitch import CONFIDENCE_CAP_NO_SNAP
+
+            conf_mean = min(conf_mean, CONFIDENCE_CAP_NO_SNAP)
     else:
         conf_mean = min(conf_mean, CONFIDENCE_CAP_UNCALIBRATED)
     ball_frames = {d.frame for d in ball}
@@ -131,6 +188,17 @@ def build_summary(
         "pitch_calibrated": pitch_calibrated,
         "persons_excluded_offpitch": round(persons_excluded / persons_total, 4) if persons_total else 0.0,
         "pitch_frames_unfiltered": pitch_frames_unfiltered,
+        # C8 (D-25) : stratégie et mesures de captation, affichées à l'équipe.
+        "strategy": strategy,
+        "capture_profile": capture_profile,
+        "profile_proposed": profile_proposed,
+        "profile_overridden": profile_overridden,
+        "profile_override_reason": profile_override_reason,
+        "capture_metrics": capture_metrics.to_json() if capture_metrics else None,
+        "lines_snap_rate": round(lines_snap_rate, 4) if lines_snap_rate is not None else None,
+        "unreliable_frames": unreliable_frames,
+        "foreground_excluded": foreground_excluded,
+        "shot_cuts": list(capture_metrics.shot_cuts) if capture_metrics else [],
         "confidence": round(conf_mean, 4),
         "source": "auto",
         "model": MODEL_NAME,
@@ -141,6 +209,66 @@ def build_summary(
     }
 
 
+def _ball_zone_checker(
+    spec: PitchSpec | None,
+    pitch_track: PitchTrack | None,
+    far_track: FarLineTrack | None,
+    unreliable: set[int],
+    *,
+    width: int,
+    height: int,
+) -> Any:
+    """Fabrique le test « ce point est dans la zone du match » pour le ballon.
+
+    E-039 : le ballon n'est plus filtré image par image ; sa PISTE est jugée
+    — elle est gardée si elle passe au moins une fois dans la zone. Le test
+    retourné prend (frame, point) ; une image non fiable compte comme « dans
+    la zone » (dégradation gracieuse : jamais d'exclusion à tort).
+    """
+    ball_margin_px = BALL_MARGIN_RATIO * max(width, height)
+    if spec is None or spec.strategy == "none":
+        return lambda _frame, _point: True
+    if spec.strategy == "polygon":
+        import cv2
+
+        static = None
+        if spec.fixed_camera and spec.polygon is not None:
+            static = to_pixels(spec.polygon, width, height).astype(np.float32)
+
+        def in_zone_polygon(frame: int, point: tuple[float, float]) -> bool:
+            if frame in unreliable:
+                return True
+            poly = static
+            if poly is None:
+                if pitch_track is None:
+                    return True
+                poly = pitch_track.polygons_px.get(frame)
+                if poly is None:
+                    return True
+            dist = cv2.pointPolygonTest(poly.astype(np.float32), (float(point[0]), float(point[1])), True)
+            return dist >= -ball_margin_px
+
+        return in_zone_polygon
+
+    def in_zone_far_line(frame: int, point: tuple[float, float]) -> bool:
+        if frame in unreliable or far_track is None:
+            return True
+        line = far_track.lines_px.get(frame)
+        if line is None:
+            return True
+        if point_side_of_line(point, line, spec.match_side):
+            return True
+        # Ballon en l'air au-dessus de la ligne : tolérance verticale.
+        pts = np.asarray(line, dtype=np.float64)
+        coef = np.polyfit(pts[:, 0], pts[:, 1], 1)
+        gap = float(np.polyval(coef, point[0])) - point[1]
+        if spec.match_side == "below":
+            return gap <= BALL_ABOVE_LINE_PX
+        return -gap <= BALL_ABOVE_LINE_PX
+
+    return in_zone_far_line
+
+
 def run_detect(
     proxy: Path,
     out_dir: Path,
@@ -149,28 +277,48 @@ def run_detect(
     step_fps: float = 10.0,
     pitch_polygon: list[tuple[float, float]] | None = None,
     reference_ms: int | None = None,
+    pitch: PitchSpec | None = None,
+    declared_profile: str | None = None,
 ) -> DetectResult:
     """Détecte joueurs et ballon sur un proxy local, puis suit les joueurs.
 
     `detector` est injectable : les tests passent un détecteur simulé, sans
     GPU. `step_fps` est le pas d'échantillonnage (10 i/s par défaut).
-    Avec `pitch_polygon` (D-21), le mouvement de caméra est estimé dans la
-    même boucle et seules les personnes dont les pieds restent dans le
-    polygone suivi comptent ; le ballon est gardé avec une marge de 5 %.
+
+    D-23/D-25 : `pitch` décrit la stratégie d'appartenance au match
+    ('polygon', 'far_line', 'none') ; l'ancien couple pitch_polygon /
+    reference_ms est conservé pour la CLI et les tests C7. Les mesures de
+    captation (mouvement, lignes, coupures) sont toujours calculées et
+    proposent un profil ; `declared_profile` est la réponse de l'utilisateur.
+    Le ballon est jugé sur sa trajectoire, jamais image par image (E-039).
     """
     if not proxy.is_file():
         raise DetectionJobError(f"Proxy introuvable : {proxy}")
+    if pitch is None and pitch_polygon is not None:
+        pitch = PitchSpec(strategy="polygon", polygon=pitch_polygon,
+                          reference_ms=reference_ms or 0)
     out_dir.mkdir(parents=True, exist_ok=True)
     info = probe(proxy)
     fps = float(info.fps or 25.0)
     stride = max(1, round(fps / step_fps))
+    width, height = int(info.width), int(info.height)
 
+    measurer = CaptureMeasurer(width=width, height=height)
     pitch_estimator = None
-    if pitch_polygon is not None:
-        reference_frame = max(0, round((reference_ms or 0) / 1000.0 * fps))
-        pitch_estimator = PitchMotionEstimator(
-            pitch_polygon, reference_frame, width=int(info.width), height=int(info.height)
-        )
+    far_estimator = None
+    reference_frame = 0
+    if pitch is not None:
+        reference_frame = max(0, round(pitch.reference_ms / 1000.0 * fps))
+        if pitch.strategy == "polygon" and not pitch.fixed_camera:
+            pitch_estimator = PitchMotionEstimator(
+                pitch.polygon or [], reference_frame, width=width, height=height
+            )
+        elif pitch.strategy == "far_line":
+            far_estimator = FarLineEstimator(
+                pitch.far_line or [], reference_frame, width=width, height=height,
+                snap=pitch.snap,
+                max_unsnapped_frames=max(1, round(UNSAPPED_SECONDS * step_fps)),
+            )
 
     det = detector or Detector()
     vram_probe = None
@@ -183,14 +331,24 @@ def run_detect(
     except ImportError:
         vram_probe = None
 
+    # Images de contrôle (D-25) : début, milieu, fin de l'échantillonnage.
+    total_frames = max(1, int(info.duration_s * fps))
+    control_targets = [round(total_frames * r) for r in (0.1, 0.5, 0.9)]
+    control_frames: dict[int, np.ndarray] = {}
+
     start = time.monotonic()
     detections: list[Detection] = []
     batch: list[np.ndarray] = []
     batch_indices: list[int] = []
     sampled = 0
     for index, frame in iter_frames(proxy, stride=stride):
+        measurer.add_frame(index, frame)
         if pitch_estimator is not None:
             pitch_estimator.add_frame(index, frame)
+        if far_estimator is not None:
+            far_estimator.add_frame(index, frame)
+        while control_targets and index >= control_targets[0] and len(control_frames) < 3:
+            control_frames[control_targets.pop(0)] = frame.copy()
         batch.append(frame)
         batch_indices.append(index)
         if len(batch) == 4:
@@ -201,37 +359,97 @@ def run_detect(
         detections.extend(det.infer_batch(batch, batch_indices))
     gpu_seconds = time.monotonic() - start
 
-    # Filtre terrain (D-21) : le polygone suivi écarte le 2ᵉ match et la
-    # personne qui filme (E-038) ; rien n'est écarté sans délimitation, ni
-    # sur les images dont la position du polygone est douteuse (garde-fou
-    # d'honnêteté : un mauvais polygone est pire que pas de polygone).
-    pitch_track = pitch_estimator.finish() if pitch_estimator is not None else None
-    ball_margin_px = BALL_MARGIN_RATIO * max(int(info.width), int(info.height))
-    kept: list[Detection] = []
-    excluded: list[Detection] = []
-    if pitch_track is not None:
-        by_frame: dict[int, list[Detection]] = {}
-        for d in detections:
-            by_frame.setdefault(d.frame, []).append(d)
-        for frame, frame_dets in by_frame.items():
-            polygon_px = pitch_track.polygons_px.get(frame)
-            if frame in pitch_track.unreliable:
-                polygon_px = None
-            frame_kept, frame_excluded = filter_by_pitch(
-                frame_dets, polygon_px, ball_margin_px=ball_margin_px
-            )
-            kept.extend(frame_kept)
-            excluded.extend(frame_excluded)
-        if pitch_track.unreliable:
-            LOGGER.warning(
-                "Polygone douteux sur %s images : filtre désactivé pour celles-ci.",
-                len(pitch_track.unreliable),
-            )
-    else:
-        kept = list(detections)
+    metrics = measurer.finish()
+    proposed, _proposed_snap, propose_reason = propose_profile(metrics, width=width)
+    profile, overridden, override_reason = resolve_profile(declared_profile, proposed, metrics)
+    LOGGER.info("Captation : proposé=%s (%s) · retenu=%s%s", proposed, propose_reason,
+                profile, " · contredit la réponse" if overridden else "")
 
-    players = [d for d in kept if d.cls == "player"]
-    ball = [d for d in kept if d.cls == "ball"]
+    # Filtre d'appartenance au match. Les images non fiables (recalage
+    # douteux, jamais raccrochées, plan sans ancre) ne filtrent PAS :
+    # un mauvais filtre est pire que pas de filtre (dégradation gracieuse).
+    pitch_track = pitch_estimator.finish() if pitch_estimator is not None else None
+    far_track = None
+    if far_estimator is not None:
+        far_estimator.shot_cuts = set(metrics.shot_cuts)  # multi_cam : reset
+        far_track = far_estimator.finish()
+    unreliable: set[int] = set()
+    if pitch_track is not None:
+        unreliable |= pitch_track.unreliable
+    if far_track is not None:
+        unreliable |= far_track.unreliable
+    if unreliable:
+        LOGGER.warning("Géométrie douteuse sur %s images : filtre désactivé pour celles-ci.",
+                       len(unreliable))
+
+    persons = [d for d in detections if d.cls != "ball"]
+    all_ball = [d for d in detections if d.cls == "ball"]
+    kept_persons: list[Detection] = []
+    excluded: list[Detection] = []
+    foreground_excluded = 0
+    if pitch is None or pitch.strategy == "none":
+        kept_persons = persons
+    else:
+        by_frame: dict[int, list[Detection]] = {}
+        for d in persons:
+            by_frame.setdefault(d.frame, []).append(d)
+        side_lines_px = [
+            (to_pixels(line, width, height).astype(np.float32), side)
+            for line, side in pitch.side_lines
+        ]
+        for frame, frame_dets in by_frame.items():
+            if frame in unreliable:
+                kept_persons.extend(frame_dets)
+                continue
+            if pitch.strategy == "polygon":
+                if pitch.fixed_camera and pitch.polygon is not None:
+                    polygon_px = to_pixels(pitch.polygon, width, height).astype(np.float32)
+                else:
+                    polygon_px = pitch_track.polygons_px.get(frame) if pitch_track else None
+                for d in frame_dets:
+                    (kept_persons if polygon_px is not None and foot_in_polygon(d, polygon_px)
+                     else excluded if polygon_px is not None else kept_persons).append(d)
+            else:  # far_line
+                line_px = far_track.lines_px.get(frame) if far_track else None
+                frame_kept, frame_excluded = filter_by_far_line(
+                    frame_dets, line_px, pitch.match_side, side_lines_px
+                )
+                kept_persons.extend(frame_kept)
+                excluded.extend(frame_excluded)
+        # Premier plan (D-23.4) : la personne qui filme et les spectateurs
+        # très près sont écartés par une règle à part, tous profils sauf
+        # 'none' — et seulement là où le filtre a tourné.
+        kept_persons, fg = exclude_foreground(kept_persons, width=width, height=height)
+        foreground_excluded = len(fg)
+        excluded.extend(fg)
+
+    # E-039 : le ballon est jugé sur sa trajectoire. Une piste qui passe au
+    # moins une fois dans la zone du match est gardée entière ; les
+    # détections isolées hors du match (oiseau, ballon du terrain voisin)
+    # sont écartées.
+    in_zone = _ball_zone_checker(pitch, pitch_track, far_track, unreliable,
+                                 width=width, height=height)
+    ball_tracks = track_ball(all_ball)
+    ball_by_frame: dict[int, list[Detection]] = {}
+    for d in all_ball:
+        ball_by_frame.setdefault(d.frame, []).append(d)
+    # Une piste jugée « dans le match » ne garde que SES détections : deux
+    # ballons (match + terrain voisin) partagent souvent les mêmes images.
+    kept_ball_ids: set[int] = set()
+    for t in ball_tracks:
+        centers = [((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0) for b in t.boxes]
+        if any(in_zone(f, c) for f, c in zip(t.frames, centers)):
+            for f, box in zip(t.frames, t.boxes):
+                for d in ball_by_frame.get(f, []):
+                    if (d.x1, d.y1, d.x2, d.y2) == box:
+                        kept_ball_ids.add(id(d))
+    ball = [d for d in all_ball if id(d) in kept_ball_ids]
+    ball_dropped = len(all_ball) - len(ball)
+    if ball_dropped:
+        LOGGER.info("Ballon : %s détections hors match écartées (pistes isolées).", ball_dropped)
+
+    kept = kept_persons + ball
+    players = kept_persons
     # E-035 : ByteTrack dès qu'il est installé (groupe « infer ») ; sinon
     # repli glouton, signalé dans le résumé (dégradation gracieuse).
     if bytetrack_available():
@@ -257,22 +475,112 @@ def run_detect(
     from .track import tracks_to_table
 
     tracks_to_table(tracks).write_parquet(tracks_path)
+    strategy = pitch.strategy if pitch is not None else "none"
     summary = build_summary(
         kept,
         tracks,
         sampled,
         gpu_seconds,
         vram_max_mb,
-        pitch_calibrated=pitch_track is not None,
-        persons_excluded=sum(1 for d in excluded if d.cls != "ball"),
+        pitch_calibrated=strategy != "none",
+        persons_excluded=len(excluded),
         pitch_failure_ratio=pitch_track.failure_ratio if pitch_track else 0.0,
         pitch_frames_unfiltered=len(pitch_track.unreliable) if pitch_track else 0,
         tracker_name=tracker_name,
+        strategy=strategy,
+        capture_profile=profile,
+        profile_proposed=proposed,
+        profile_overridden=overridden,
+        profile_override_reason=override_reason,
+        capture_metrics=metrics,
+        lines_snap_rate=far_track.snap_rate if far_track else None,
+        unreliable_frames=len(unreliable),
+        foreground_excluded=foreground_excluded,
+        snap_capped=pitch is not None and pitch.strategy == "far_line" and not pitch.snap,
     )
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    return DetectResult(
-        detections_path, tracks_path, summary_path, summary, tracks, ball, excluded, pitch_track
+
+    # D-25 : 3 images de contrôle (début, milieu, fin), JPEG < 200 Ko.
+    control_paths = write_control_images(
+        control_frames, out_dir, pitch, pitch_track, far_track,
+        tracks, excluded, metrics.shot_cuts, stride=stride,
     )
+    return DetectResult(
+        detections_path, tracks_path, summary_path, summary, tracks, ball, excluded,
+        pitch_track, far_track, metrics, control_paths,
+    )
+
+
+def write_control_images(
+    control_frames: dict[int, np.ndarray],
+    out_dir: Path,
+    pitch: PitchSpec | None,
+    pitch_track: PitchTrack | None,
+    far_track: FarLineTrack | None,
+    tracks: list[Track],
+    excluded: list[Detection],
+    shot_cuts: list[int],
+    *,
+    stride: int,
+) -> list[Path]:
+    """Écrit les 3 images de contrôle (D-25.3) : ligne ou contour dessiné,
+    joueurs comptés en vert, exclus en gris, coupure signalée. JPEG < 200 Ko.
+
+    L'équipe juge la délimitation DANS l'application (« C'est bon » /
+    « Corriger »), jamais dans un fichier local.
+    """
+    import cv2
+
+    paths: list[Path] = []
+    if not control_frames:
+        return paths
+    boxes_by_frame: dict[int, list[tuple[str, float, float, float, float]]] = {}
+    for t in tracks:
+        for f, box in zip(t.frames, t.boxes):
+            boxes_by_frame.setdefault(f, []).append((f"#{t.track_id}", *box))
+    excluded_by_frame: dict[int, list[tuple[float, float, float, float]]] = {}
+    for d in excluded:
+        excluded_by_frame.setdefault(d.frame, []).append((d.x1, d.y1, d.x2, d.y2))
+    known_poly = sorted(pitch_track.polygons_px) if pitch_track else []
+    known_line = sorted(far_track.lines_px) if far_track else []
+
+    for n, (target, frame) in enumerate(sorted(control_frames.items()), start=1):
+        image = frame.copy()
+        if pitch is not None and pitch.strategy == "polygon":
+            if pitch.fixed_camera and pitch.polygon is not None:
+                contour = to_pixels(pitch.polygon, image.shape[1], image.shape[0]).astype(np.int32)
+                cv2.polylines(image, [contour], True, (255, 160, 40), 2)
+            elif known_poly:
+                known = max((f for f in known_poly if f <= target), default=known_poly[0])
+                contour = pitch_track.polygons_px[known].astype(np.int32)
+                cv2.polylines(image, [contour], True, (255, 160, 40), 2)
+        elif known_line:
+            known = max((f for f in known_line if f <= target), default=known_line[0])
+            points = far_track.lines_px[known].astype(np.int32)
+            cv2.polylines(image, [points], False, (255, 160, 40), 2)
+        for x1, y1, x2, y2 in excluded_by_frame.get(target, []):
+            gray = (150, 150, 150)
+            cv2.rectangle(image, (int(x1), int(y1)), (int(x2), int(y2)), gray, 1)
+        for label, x1, y1, x2, y2 in boxes_by_frame.get(target, []):
+            cv2.rectangle(image, (int(x1), int(y1)), (int(x2), int(y2)), (80, 220, 80), 2)
+            cv2.putText(image, label, (int(x1), max(16, int(y1) - 6)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (80, 220, 80), 2)
+        if any(abs(c - target) <= 2 * stride for c in shot_cuts):
+            cv2.putText(image, "coupure de plan", (10, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2)
+        # JPEG < 200 Ko : on baisse la qualité jusqu'à passer sous le plafond.
+        encoded = None
+        for quality in (85, 75, 65, 55, 45):
+            ok, buf = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
+            if ok and buf.nbytes <= 200_000:
+                encoded = buf
+                break
+        if encoded is None:
+            ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 40])
+        path = out_dir / f"control-{n}.jpg"
+        path.write_bytes(encoded.tobytes())
+        paths.append(path)
+    return paths
 
 
 def write_annotated_excerpt(
@@ -385,22 +693,48 @@ def work_once_gpu(
     try:
         if job.type != "detect" or not job.match_id or not job.recording_id:
             raise DetectionJobError("Job de détection incomplet.")
-        rows = jobs.select("recordings", {"id": job.recording_id}, "id,proxy_uri,status")
+        rows = jobs.select("recordings", {"id": job.recording_id},
+                           "id,proxy_uri,status,capture_profile")
         if not rows or not rows[0].get("proxy_uri"):
             raise DetectionJobError("Aucun aperçu disponible pour cet enregistrement.")
         proxy_uri = str(rows[0]["proxy_uri"])
+        declared_profile = rows[0].get("capture_profile") or None
         prefix = f"{job.match_id}/{job.recording_id}"
 
-        # D-21 : une délimitation du terrain, si le responsable l'a tracée,
-        # filtre les personnes hors du match (table pitch_calibrations, 0018).
+        # D-23/D-25 : la stratégie d'appartenance au match, si le responsable
+        # l'a tracée (table pitch_calibrations, 0018 + 0019). Le contour de
+        # C7 ('polygon') reste lu tel quel ; 'far_line' et 'none' sont C8.
         calibration = jobs.select(
-            "pitch_calibrations", {"recording_id": job.recording_id}, "polygon,reference_ms"
+            "pitch_calibrations", {"recording_id": job.recording_id},
+            "strategy,polygon,far_line,match_side,side_lines,snap,reference_ms",
         )
-        pitch_polygon = None
-        reference_ms = None
-        if calibration and calibration[0].get("polygon"):
-            pitch_polygon = [(float(p[0]), float(p[1])) for p in calibration[0]["polygon"]]
-            reference_ms = int(calibration[0].get("reference_ms") or 0)
+        pitch_spec = None
+        if calibration:
+            row = calibration[0]
+            strategy = str(row.get("strategy") or "polygon")
+            if strategy == "none":
+                pitch_spec = PitchSpec(strategy="none")
+            elif strategy == "far_line" and row.get("far_line"):
+                side_lines = [
+                    ([(float(p[0]), float(p[1])) for p in entry["points"]],
+                     str(entry.get("side") or "left"))
+                    for entry in (row.get("side_lines") or [])
+                ]
+                pitch_spec = PitchSpec(
+                    strategy="far_line",
+                    far_line=[(float(p[0]), float(p[1])) for p in row["far_line"]],
+                    match_side=str(row.get("match_side") or "below"),
+                    side_lines=side_lines,
+                    snap=bool(row.get("snap", True)),
+                    reference_ms=int(row.get("reference_ms") or 0),
+                )
+            elif row.get("polygon"):
+                pitch_spec = PitchSpec(
+                    strategy="polygon",
+                    polygon=[(float(p[0]), float(p[1])) for p in row["polygon"]],
+                    reference_ms=int(row.get("reference_ms") or 0),
+                    fixed_camera=declared_profile == "fixed_wide",
+                )
 
         import tempfile
 
@@ -411,7 +745,7 @@ def work_once_gpu(
             with _LeaseRenewer(jobs, job.id):
                 result = run_detect(
                     proxy, directory / "out", detector=detector,
-                    pitch_polygon=pitch_polygon, reference_ms=reference_ms,
+                    pitch=pitch_spec, declared_profile=declared_profile,
                 )
             for path, content_type in (
                 (result.detections_path, "application/octet-stream"),
@@ -423,13 +757,21 @@ def work_once_gpu(
             storage.upload_object(
                 "proxies", result.summary_path, f"{prefix}/summary.json", "application/json"
             )
+            for control in result.control_paths:
+                storage.upload_object("proxies", control, f"{prefix}/{control.name}", "image/jpeg")
 
-        jobs.insert("tracking_artifacts", [
+        artifacts = [
             {"match_id": job.match_id, "recording_id": job.recording_id,
              "kind": "ball_parquet", "uri": f"datasets/{prefix}/detections.parquet"},
             {"match_id": job.match_id, "recording_id": job.recording_id,
              "kind": "tracks_parquet", "uri": f"datasets/{prefix}/tracks.parquet"},
-        ])
+        ]
+        for n in range(1, len(result.control_paths) + 1):
+            artifacts.append({
+                "match_id": job.match_id, "recording_id": job.recording_id,
+                "kind": "control_image", "uri": f"proxies/{prefix}/control-{n}.jpg",
+            })
+        jobs.insert("tracking_artifacts", artifacts)
         gpu_seconds = float(result.summary.get("gpu_seconds") or 0.0)
         jobs.complete(job.id, cost_cents=0, gpu_seconds=gpu_seconds)
         LOGGER.info("Job %s · détection terminée en %.0f s", job.id, gpu_seconds)

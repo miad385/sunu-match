@@ -104,8 +104,12 @@ class PitchFakeDetector:
 
 def test_run_detect_avec_polygone_exclut_le_hors_terrain(video: Path, tmp_path: Path) -> None:
     """D-21 : seules les personnes dont les pieds sont dans le polygone
-    comptent ; le ballon est gardé avec une marge de 5 % (E-038)."""
-    pentagone = [(0.0, 0.0), (1.0, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 1.0)]
+    comptent (E-038) ; E-039 (C8) : le ballon est jugé sur sa TRAJECTOIRE —
+    une piste qui entre dans la zone est gardée, une détection isolée loin
+    du match est écartée. Le polygone est resserré des bords pour que le
+    glissement naturel du suivi (~15 px sur testsrc2) ne puisse pas amener
+    la zone jusqu'au ballon lointain."""
+    pentagone = [(0.15, 0.15), (0.85, 0.15), (0.85, 0.55), (0.5, 0.85), (0.15, 0.85)]
     result = run_detect(
         video, tmp_path / "out", detector=PitchFakeDetector(), step_fps=10.0,
         pitch_polygon=pentagone, reference_ms=0,
@@ -178,12 +182,16 @@ def test_work_once_gpu_enchaine_depot_et_cloture(video: Path) -> None:
     assert uploads[("datasets", f"{prefix}/tracks.parquet")] == "application/octet-stream"
     assert uploads[("proxies", f"{prefix}/summary.json")] == "application/json"
 
-    # Une ligne par fichier Parquet, jamais de trajectoires dans Postgres.
+    # Une ligne par fichier Parquet, jamais de trajectoires dans Postgres ;
+    # C8 (D-25) ajoute les 3 images de contrôle, lues dans l'application.
     artifacts = jobs.insert.call_args
     assert artifacts.args[0] == "tracking_artifacts"
     kinds = {row["kind"] for row in artifacts.args[1]}
-    assert kinds == {"ball_parquet", "tracks_parquet"}
-    assert all(row["uri"].startswith(f"datasets/{prefix}/") for row in artifacts.args[1])
+    assert kinds == {"ball_parquet", "tracks_parquet", "control_image"}
+    assert all(
+        row["uri"].startswith(f"datasets/{prefix}/") or row["uri"].startswith(f"proxies/{prefix}/")
+        for row in artifacts.args[1]
+    )
 
     complete = jobs.complete.call_args
     assert complete.args[0] == job.id

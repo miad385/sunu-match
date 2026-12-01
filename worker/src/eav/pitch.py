@@ -438,3 +438,431 @@ def track_pitch_polygon_in_video(
     reference_frame = max(0, round(reference_ms / 1000.0 * fps))
     frames = iter_frames(video, stride=stride)
     return track_pitch_polygon(frames, polygon, reference_frame, width=width, height=height)
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# C8 (D-23) — Ligne de fond : raccrochée à la ligne blanche à chaque image.
+# ────────────────────────────────────────────────────────────────────────────
+
+MIN_FAR_LINE_POINTS = 2
+# Bande de recherche de la vraie ligne blanche autour de la position prédite.
+SNAP_BAND_PX = 40
+# Écart d'angle maximal entre la ligne prédite et le segment trouvé (degrés).
+SNAP_MAX_ANGLE_DEG = 15.0
+# Longueur minimale d'un segment candidat : fraction de la portée de la ligne.
+SNAP_MIN_LENGTH_RATIO = 0.3
+# Confiance plafonnée quand le terrain n'a pas de lignes (snap impossible).
+CONFIDENCE_CAP_NO_SNAP = 0.6
+
+
+def is_valid_far_line(raw: object) -> bool:
+    """Au moins 2 points [x, y] normalisés (même règle que la base, 0019)."""
+    if not isinstance(raw, list) or len(raw) < MIN_FAR_LINE_POINTS:
+        return False
+    for point in raw:
+        if not isinstance(point, list | tuple) or len(point) != 2:
+            return False
+        x, y = point
+        if not isinstance(x, int | float) or not isinstance(y, int | float):
+            return False
+        if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+            return False
+    return True
+
+
+def _cross(a: np.ndarray, b: np.ndarray, p: tuple[float, float]) -> float:
+    """Produit vectoriel (b - a) × (p - a) : signe = côté de la droite."""
+    return float((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]))
+
+
+def point_side_of_line(
+    point: tuple[float, float],
+    line_px: np.ndarray,
+    match_side: str,
+) -> bool:
+    """Vrai si le point est du côté du match de la ligne (pixels).
+
+    La ligne est ordonnée de gauche à droite (x croissant). Pour un point,
+    on prend le segment dont la portée en x contient le point (à défaut le
+    segment le plus proche) : 'below' ⟺ produit vectoriel positif (le point
+    est sous la ligne, côté caméra), 'above' l'inverse.
+    """
+    pts = np.asarray(line_px, dtype=np.float64)
+    x = point[0]
+    best = None
+    best_dist = float("inf")
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]
+        lo, hi = min(a[0], b[0]), max(a[0], b[0])
+        if lo <= x <= hi:
+            best = (a, b)
+            break
+        d = min(abs(x - lo), abs(x - hi))
+        if d < best_dist:
+            best_dist = d
+            best = (a, b)
+    if best is None:  # ligne dégénérée (un seul point utile) : pas de filtre
+        return True
+    cross = _cross(best[0], best[1], point)
+    return cross > 0 if match_side == "below" else cross < 0
+
+
+def filter_by_far_line(
+    detections: Iterable[Detection],
+    line_px: np.ndarray | None,
+    match_side: str,
+    side_lines_px: Iterable[tuple[np.ndarray, str]] | None = None,
+) -> tuple[list[Detection], list[Detection]]:
+    """Sépare les détections selon le côté de la ligne de fond (pieds).
+
+    - personne : gardée si ses pieds sont du côté du match de la ligne de
+      fond ET de chaque limite latérale tracée ;
+    - ballon : jamais filtré ici (E-039 : il est jugé sur sa trajectoire) ;
+    - sans ligne : tout est gardé, rien n'est exclu.
+
+    Côté d'une limite latérale : 'right' ⟺ produit vectoriel positif par
+    rapport à la ligne orientée premier → dernier point (convention partagée
+    avec l'application, migration 0019).
+    """
+    kept: list[Detection] = []
+    excluded: list[Detection] = []
+    if line_px is None:
+        return list(detections), excluded
+    laterals = list(side_lines_px or [])
+    for det in detections:
+        if det.cls == "ball":
+            kept.append(det)
+            continue
+        foot = det.foot_point
+        inside = point_side_of_line(foot, line_px, match_side)
+        if inside:
+            for lateral, side in laterals:
+                pts = np.asarray(lateral, dtype=np.float64)
+                cross = _cross(pts[0], pts[-1], foot)
+                if side == "right" and cross < 0:
+                    inside = False
+                    break
+                if side == "left" and cross > 0:
+                    inside = False
+                    break
+        (kept if inside else excluded).append(det)
+    return kept, excluded
+
+
+def _line_angle(seg: tuple[float, float, float, float]) -> float:
+    """Angle d'un segment en degrés, ramené dans [-90, 90)."""
+    angle = float(np.degrees(np.arctan2(seg[3] - seg[1], seg[2] - seg[0])))
+    return (angle + 90.0) % 180.0 - 90.0
+
+
+def snap_line_to_white(
+    predicted_px: np.ndarray,
+    segments: list[tuple[float, float, float, float]],
+    *,
+    band_px: float = SNAP_BAND_PX,
+    max_angle_deg: float = SNAP_MAX_ANGLE_DEG,
+    min_length_ratio: float = SNAP_MIN_LENGTH_RATIO,
+) -> np.ndarray | None:
+    """Raccroche la ligne prédite à la vraie ligne blanche de l'image.
+
+    Cherche un segment assez long, d'angle proche (< 15°) de la direction
+    prédite, et passant dans une bande de ±40 px autour de la ligne prédite
+    (distance mesurée au milieu de la portée). Si trouvé, la ligne est
+    reconstruite sur la droite du segment, en gardant la portée en x de la
+    ligne tracée par l'utilisateur. Sinon : None (image « non raccrochée »).
+    """
+    pts = np.asarray(predicted_px, dtype=np.float64)
+    if len(pts) < 2 or not segments:
+        return None
+    x_min, x_max = float(pts[:, 0].min()), float(pts[:, 0].max())
+    span = max(1.0, x_max - x_min)
+    mid_x = (x_min + x_max) / 2.0
+    # Droite médiane prédite : régression sur les points (robuste aux lignes
+    # brisées tracées au doigt).
+    coef = np.polyfit(pts[:, 0], pts[:, 1], 1)
+    pred_angle = float(np.degrees(np.arctan(coef[0])))
+    pred_y_mid = float(np.polyval(coef, mid_x))
+
+    best: tuple[float, float] | None = None  # (distance, pente)
+    best_intercept = 0.0
+    for seg in segments:
+        length = float(np.hypot(seg[2] - seg[0], seg[3] - seg[1]))
+        if length < min_length_ratio * span:
+            continue
+        if abs(_line_angle(seg) - pred_angle) > max_angle_deg:
+            continue
+        if abs(seg[2] - seg[0]) < 1e-6:
+            continue  # segment vertical : hors cas d'usage d'une ligne de fond
+        slope = (seg[3] - seg[1]) / (seg[2] - seg[0])
+        intercept = seg[1] - slope * seg[0]
+        distance = abs(slope * mid_x + intercept - pred_y_mid)
+        if distance > band_px:
+            continue
+        if best is None or distance < best[0]:
+            best = (distance, slope)
+            best_intercept = intercept
+    if best is None:
+        return None
+    slope, intercept = best[1], best_intercept
+    # La ligne raccrochée reprend la portée tracée par l'utilisateur, sur la
+    # droite de la ligne blanche détectée.
+    xs = pts[:, 0]
+    ys = slope * xs + intercept
+    return np.stack([xs, ys], axis=1).astype(np.float32)
+
+
+@dataclass
+class FarLineTrack:
+    """Ligne de fond suivie : position en pixels à chaque image analysée.
+
+    `unreliable` : images sans position fiable (jamais raccrochées depuis
+    trop longtemps, ou plan sans ancrage après une coupure) — l'appelant y
+    désactive le filtre plutôt que d'exclure à tort."""
+
+    lines_px: dict[int, np.ndarray] = field(default_factory=dict)
+    unreliable: set[int] = field(default_factory=set)
+    snapped: int = 0
+    frames: int = 0
+    cuts_without_anchor: int = 0
+
+    @property
+    def snap_rate(self) -> float:
+        """Part des images dont la ligne a été raccrochée à une ligne blanche."""
+        return self.snapped / self.frames if self.frames else 0.0
+
+
+class FarLineEstimator:
+    """Suit la ligne de fond image par image : propagation + raccrochage.
+
+    Même squelette que PitchMotionEstimator (transitions LK, ré-ancrage ORB
+    sur la référence), avec deux différences (D-23) :
+
+    - si snap=True, la position composée est REMPLACÉE par la vraie ligne
+      blanche quand elle est retrouvée dans la bande de ±40 px : la dérive
+      de propagation ne survit pas au raccrochage ;
+    - une image restée plus de `max_unsnapped_frames` sans raccrochage entre
+      dans `unreliable` (confiance basse, pas de filtre) — dégradation
+      gracieuse, jamais d'exclusion à tort ;
+    - aux coupures de plan (`shot_cuts`), la propagation repart à zéro : le
+      plan ne reprend la ligne de l'utilisateur que si une de ses images clés
+      se ré-ancre directement sur la référence ; sinon tout le plan est
+      marqué non fiable et signalé (cuts_without_anchor).
+    """
+
+    def __init__(
+        self,
+        far_line: Sequence[NormPoint],
+        reference_frame: int,
+        *,
+        width: int,
+        height: int,
+        snap: bool = True,
+        shot_cuts: Sequence[int] = (),
+        max_unsnapped_frames: int = 30,
+        keyframe_every: int = KEYFRAME_EVERY,
+    ) -> None:
+        if not is_valid_far_line(list(far_line)):
+            raise ValueError("ligne de fond invalide : au moins 2 points [x, y] entre 0 et 1")
+        self.far_line = list(far_line)
+        self.reference_frame = max(0, reference_frame)
+        self.width = width
+        self.height = height
+        self.snap = snap
+        self.shot_cuts = set(shot_cuts)
+        self.max_unsnapped_frames = max(1, max_unsnapped_frames)
+        self.keyframe_every = max(1, keyframe_every)
+        self.scale = min(1.0, MOTION_MAX_WIDTH / max(1, width))
+        self._small_size = (max(1, round(width * self.scale)), max(1, round(height * self.scale)))
+        self._orb = None
+        self._indices: list[int] = []
+        self._deltas: dict[int, np.ndarray | None] = {}
+        self._keypoints: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        self._segments: dict[int, list[tuple[float, float, float, float]]] = {}
+        self._prev_gray: np.ndarray | None = None
+        self._prev_index = -1
+
+    def _orb_extract(self, gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Points et descripteurs ORB de l'image réduite (création paresseuse)."""
+        import cv2
+
+        if self._orb is None:
+            self._orb = cv2.ORB_create(nfeatures=500)
+        keypoints, desc = self._orb.detectAndCompute(gray, None)
+        if desc is None or not keypoints:
+            return np.zeros((0, 2), dtype=np.float32), np.zeros((0, 32), dtype=np.uint8)
+        pts = np.array([kp.pt for kp in keypoints], dtype=np.float32)
+        return pts, desc
+
+    def add_frame(self, index: int, frame_bgr: np.ndarray) -> None:
+        """Enregistre une image analysée : transition, ancre, segments blancs."""
+        import cv2
+
+        small = cv2.resize(frame_bgr, self._small_size, interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        count = len(self._indices)
+        self._indices.append(index)
+        nearest = min(self._indices, key=lambda i: abs(i - self.reference_frame))
+        if count % self.keyframe_every == 0 or index == nearest:
+            self._keypoints[index] = self._orb_extract(gray)
+        if self.snap:
+            from .capture import white_line_segments
+
+            # Segments cherchés sur l'image réduite puis ramenés en pleine
+            # résolution (la bande de ±40 px est pleine image).
+            segs = white_line_segments(small, 0.25 * self._small_size[0])
+            if segs:
+                inv = 1.0 / self.scale
+                self._segments[index] = [
+                    (x1 * inv, y1 * inv, x2 * inv, y2 * inv) for x1, y1, x2, y2 in segs
+                ]
+        if self._prev_gray is not None:
+            small_t = estimate_pair_transform(self._prev_gray, gray)
+            self._deltas[self._prev_index] = (
+                None if small_t is None else _to_full_resolution(small_t, self.scale)
+            )
+        self._prev_gray, self._prev_index = gray, index
+
+    def _direct_anchors(self, anchor: int) -> dict[int, np.ndarray]:
+        """Transformations directes référence → image clé (caméra déjà vue)."""
+        ref = self._keypoints.get(anchor)
+        if ref is None or len(ref[0]) < 12:
+            return {}
+        out: dict[int, np.ndarray] = {}
+        for index, (pts, desc) in self._keypoints.items():
+            if index == anchor:
+                continue
+            small = match_reference_affine(ref[0], ref[1], pts, desc,
+                                           frame_width=self._small_size[0])
+            if small is not None:
+                out[index] = _to_full_resolution(small, self.scale)
+        return out
+
+    def _shot_of(self, index: int) -> int:
+        """Numéro de plan : 0, puis +1 à chaque coupure atteinte."""
+        return sum(1 for c in self.shot_cuts if index >= c)
+
+    def _walk(self, ordered: list[int], anchor: int,
+              directs: dict[int, np.ndarray],
+              transforms: dict[int, np.ndarray], *,
+              backward: bool = False) -> None:
+        """Compose depuis l'ancre dans un sens, sans sortir du plan courant."""
+        anchor_shot = self._shot_of(anchor)
+        for prev, cur in itertools.pairwise(ordered):
+            if self._shot_of(cur) != anchor_shot:
+                break  # la propagation ne franchit jamais une coupure
+            delta = self._deltas.get(cur) if backward else self._deltas.get(prev)
+            step = (np.eye(3) if delta is None
+                    else (np.linalg.inv(_as_homogeneous(delta)) if backward
+                          else _as_homogeneous(delta)))
+            transforms[cur] = step @ transforms[prev]
+            if cur in directs:
+                transforms[cur] = _as_homogeneous(directs[cur])
+
+    def finish(self) -> FarLineTrack:
+        """Compose, raccroche et juge la fiabilité image par image."""
+        result = FarLineTrack()
+        if not self._indices:
+            return result
+        ordered = sorted(self._indices)
+        anchor = min(ordered, key=lambda i: abs(i - self.reference_frame))
+        directs = self._direct_anchors(anchor)
+        transforms: dict[int, np.ndarray] = {anchor: np.eye(3)}
+        after = [i for i in ordered if i >= anchor]
+        before = [i for i in reversed(ordered) if i <= anchor]
+        self._walk(after, anchor, directs, transforms)
+        self._walk(before, anchor, directs, transforms, backward=True)
+
+        # Plans sans l'ancre (coupures) : reprise seulement si une image clé
+        # du plan se ré-ancre directement sur la référence ; sinon, pas de
+        # filtre sur tout le plan et c'est signalé.
+        shots: dict[int, list[int]] = {}
+        for i in ordered:
+            shots.setdefault(self._shot_of(i), []).append(i)
+        anchor_shot = self._shot_of(anchor)
+        for shot, members in shots.items():
+            if shot == anchor_shot:
+                continue
+            anchored = None
+            for i in members:
+                if i in transforms:
+                    anchored = i
+                    break
+                if i in directs:
+                    transforms[i] = _as_homogeneous(directs[i])
+                    anchored = i
+                    break
+            if anchored is None:
+                result.cuts_without_anchor += 1
+                result.unreliable.update(members)
+                continue
+            fwd = [i for i in members if i >= anchored]
+            bwd = [i for i in reversed(members) if i <= anchored]
+            self._walk(fwd, anchored, directs, transforms)
+            self._walk(bwd, anchored, directs, transforms, backward=True)
+
+        base = to_pixels(self.far_line, self.width, self.height).astype(np.float64)
+        unsnapped_run = 0
+        for index in ordered:
+            if index in result.unreliable:
+                result.frames += 1
+                continue
+            transform = transforms.get(index)
+            if transform is None:
+                result.unreliable.add(index)
+                result.frames += 1
+                continue
+            ones = np.ones((len(base), 1))
+            moved = (transform @ np.hstack([base, ones]).T).T[:, :2]
+            line_px = moved.astype(np.float32)
+            snapped = False
+            if self.snap:
+                replaced = snap_line_to_white(line_px, self._segments.get(index, []))
+                if replaced is not None:
+                    line_px = replaced
+                    snapped = True
+            if snapped:
+                result.snapped += 1
+                unsnapped_run = 0
+            elif self.snap:
+                unsnapped_run += 1
+                if unsnapped_run > self.max_unsnapped_frames:
+                    result.unreliable.add(index)
+            result.lines_px[index] = line_px
+            result.frames += 1
+        return result
+
+
+def exclude_foreground(
+    detections: Iterable[Detection],
+    *,
+    width: int,
+    height: int,
+    height_ratio: float = 2.5,
+    border_px: float = 2.0,
+) -> tuple[list[Detection], list[Detection]]:
+    """Écarte le premier plan (D-23.4) : la personne qui filme, les spectateurs.
+
+    Une boîte est exclue si elle touche le bord de l'image ET dépasse 2,5
+    fois la hauteur médiane des personnes de la MÊME image. Le ballon n'est
+    jamais concerné. Renvoie (gardées, exclues_premier_plan).
+    """
+    by_frame: dict[int, list[Detection]] = {}
+    for d in detections:
+        by_frame.setdefault(d.frame, []).append(d)
+    kept: list[Detection] = []
+    excluded: list[Detection] = []
+    for frame_dets in by_frame.values():
+        persons = [d for d in frame_dets if d.cls != "ball"]
+        heights = sorted(d.y2 - d.y1 for d in persons)
+        median_h = heights[len(heights) // 2] if heights else 0.0
+        for d in frame_dets:
+            touches_border = (
+                d.x1 <= border_px or d.y1 <= border_px
+                or d.x2 >= width - border_px or d.y2 >= height - border_px
+            )
+            if (d.cls != "ball" and median_h > 0 and touches_border
+                    and (d.y2 - d.y1) > height_ratio * median_h):
+                excluded.append(d)
+            else:
+                kept.append(d)
+    return kept, excluded
