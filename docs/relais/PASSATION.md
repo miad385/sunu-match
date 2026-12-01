@@ -16,13 +16,18 @@
 | `sprint-2-roles` | `df45aef` + commits de Claude `25fa6b8` (contrôle C3) et « prompt C3 v2 » (point de départ de la reprise) |
 | Phases du sprint 2 | A, B (`d396bdd`) puis C, D, E (`05d4376` à `9e9b40d`) : sur GitHub ✓ |
 | Relais | fusionné dans `sprint-2-roles` (`f68a97c`) ✓ ; ordre de lecture ajouté dans `AGENTS.md` ✓ |
-| Migrations | 0001 à 0014 verrouillées et intactes ✓ ; `0015` présente, **non verrouillée** (E-015) |
+| Migrations | 0001 à 0015 présentes dans l’historique distant et verrouillées (verrou `26a3377`). |
 | Tests | 57 RLS et 39 worker ; plancher verrouillé à 94 fonctions de test ✓ ; tests RLS sérialisés (`vitest.config.ts`) ✓ |
+
+## Vérifications du constructeur, reprise C3 v2
+
+- D-01 : branche distante `sprint-1b-exec` supprimée, absence confirmée par `git ls-remote`.
+- Les rôles du compte Google de Miad ont été vérifiés en lecture seule après l’amorçage (script `f74823a`). Les trois comptes de démonstration sont distincts et sans `super_admin`.
+- La connexion par SMS est reportée selon D-02 (`f5b47d1`).
+- Ingestion SN Boys relancée sans HLS. Mesures et contrôle complet en cours.
 
 ## DÉCLARÉ, NON VÉRIFIÉ par Claude
 - 5 × 57/57 tests RLS verts et 39/39 tests worker sans test ignoré (preuve du constructeur, non rejouée : pas d'accès à la base).
-- `0015` appliquée en base (corps de fonction conforme), mais présence dans l'historique distant non contrôlée (E-015).
-- Ingestion SN Boys : `proxy.mp4` seul, arrêt pendant le HLS (E-014).
 
 ## Décisions acquises
 Voir `docs/relais/DECISIONS.md`, D-01 à D-09. **Ne pas les rediscuter.**
