@@ -7,7 +7,15 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C5** | **Kimi ou GPT** | **À DÉMARRER** : ingestion automatique sans dépense, avec un worker local (D-16). Exécuter `docs/relais/PROMPT-SUIVANT.md` sur une nouvelle branche `c5-ingestion`, à partir de `main`. **La mise en production attend toujours le go de Miad (D-14)** | 01/12/2026, 07 h 45 |
+| **C5** | **GPT (Codex)** | **EN COURS** dans `C:\dev\sunu-match`, branche `c5-ingestion` depuis `26f9f96` | 01/12/2026 |
+
+## Plan C5
+
+1. Reproduire le doublon, puis préparer la migration 0016 et relier l’enfilement à l’envoi complet.
+2. Ajouter le worker local et tester le succès, la limite de taille et le segment manquant.
+3. Afficher l’aperçu privé et les pics selon les droits du match. Arrêter le sondage aux états terminaux.
+4. Vérifier les accès et le trajet entier avec des données synthétiques. Mesurer le temps de calcul sur CPU.
+5. Lancer l’autocontrôle, pousser la passation, ouvrir la PR et vérifier la prévisualisation.
 
 ## Tests de Miad sur la préview C4 (01/12, 07 h 30)
 - Webcam de 2 min 30 relue en 3 segments ✓ ; import d'une vidéo lu ✓ ; « Vidéo reçue » après actualisation ✓.
