@@ -222,6 +222,30 @@ afterAll(async () => {
 // ---------------------------------------------------------------------------
 const T = 30_000 // délai par test : réseau sénégalais tolérant
 
+describeDb('C5 · mise en file', () => {
+  test('refuse un doublon de job ingest actif, même avec deux demandes concurrentes', async () => {
+    const { data: recording, error: recordingError } = await ownerC.from('recordings').insert({
+      match_id: ids.matchPrivate, source: 'phone_app', status: 'uploaded',
+    }).select('id').single()
+    if (recordingError) throw new Error(recordingError.message)
+    const { error: segmentError } = await ownerC.from('recording_segments').insert({
+      recording_id: recording.id, idx: 0, uploaded: true,
+      uri: `segments/${ids.matchPrivate}/${recording.id}/0000.mp4`,
+    })
+    if (segmentError) throw new Error(segmentError.message)
+    const enqueue = () => ownerC.rpc('enqueue_job', {
+      p_match_id: ids.matchPrivate, p_type: 'ingest', p_recording_id: recording.id,
+    })
+    const requests = await Promise.all([enqueue(), enqueue()])
+    const result = requests.map(({ error }) => error ? error.code : 'accepté').sort()
+    expect(result).toEqual(['23505', 'accepté'])
+    const { data, error } = await ownerC.from('jobs').select('id')
+      .eq('recording_id', recording.id).eq('type', 'ingest').in('status', ['queued', 'running'])
+    expect(error).toBeNull()
+    expect(data).toHaveLength(1)
+  }, T)
+})
+
 describeDb('Accès interdits (25/25 refus attendus)', () => {
   test('01 · le tiers lit le match privé', async () => {
     const { data } = await outsiderC.from('matches').select('id').eq('id', ids.matchPrivate)
