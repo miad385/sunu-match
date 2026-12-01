@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **—** | **Miad (décision)** | **Sprint 2 FUSIONNÉ dans `main`** (`340d352`, PR #2, D-15). En attente : (1) le go de Miad pour la mise en production (D-14) ; (2) le prompt C5 de Claude. **Aucun constructeur ne démarre de cycle sans le prompt C5.** Les prochains cycles partent de `main` | 01/12/2026, 07 h 35 |
+| **C5** | **Kimi ou GPT** | **À DÉMARRER** : ingestion automatique sans dépense, avec un worker local (D-16). Exécuter `docs/relais/PROMPT-SUIVANT.md` sur une nouvelle branche `c5-ingestion`, à partir de `main`. **La mise en production attend toujours le go de Miad (D-14)** | 01/12/2026, 07 h 45 |
 
 ## Tests de Miad sur la préview C4 (01/12, 07 h 30)
 - Webcam de 2 min 30 relue en 3 segments ✓ ; import d'une vidéo lu ✓ ; « Vidéo reçue » après actualisation ✓.
@@ -52,7 +52,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-15. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-16. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.
