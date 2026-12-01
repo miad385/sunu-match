@@ -1,7 +1,11 @@
 # PROMPT DU PROCHAIN CYCLE — à coller tel quel au constructeur (Kimi ou GPT)
 
-> Écrit par Claude. Il fonctionne avec n'importe quel constructeur qui a accès au
-> dossier du projet. Il remplace le précédent à chaque cycle.
+> **ÉTAT AU 01/12, 11 h 30 : AUCUN CYCLE À LANCER.** C5 est clôturé par Kimi et
+> validé par Claude. On attend les tests de Miad sur la préview C5, puis le
+> prompt C6 de Claude. Un constructeur qui lit ce fichier dans cet état **ne
+> fait rien** et le dit.
+>
+> Le prompt de reprise de C5, exécuté par Kimi, est conservé ci-dessous pour mémoire.
 
 ```
 RELAIS SUNU MATCH — REPRISE ET CLÔTURE DU CYCLE C5 — constructeur : KIMI

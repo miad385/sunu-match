@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C5** | **Claude (contrôle)** | **CLÔTURÉ par Kimi.** E-030 résolu (CI verte : 45 passed, 0 skipped), `relais-check --full` vert, préview `c5-637bbb4` à l'état ready, rapport rendu. SHA final : commit « relais: passation cycle C5 (clôture) ». PR #3 mise à jour, **non fusionnée**. Reste : contrôle de Claude, tests de Miad sur la préview, E-031 pour C6 | 01/12/2026, 08 h 58 |
+| **C5** | **Miad (tests)** | **CLÔTURÉ par Kimi, VALIDÉ par Claude** (01/12, 11 h 30). Miad teste la préview `https://c5-637bbb4--sunu-match.netlify.app` (worker lancé, webcam 2 min, compte joueur, worker arrêté). Ensuite : fusion de la PR #3, puis prompt C6 de Claude. **Aucun constructeur ne démarre de cycle avant ce prompt** | 01/12/2026, 11 h 30 |
 
 ## Plan C5
 
