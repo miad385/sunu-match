@@ -55,7 +55,7 @@ et `avatar_url`/`picture` (métadonnées Google), vérifié sur la vraie base.
 
 ---
 
-## 3. SMS (OTP téléphone) — 🔴 POINT D'ARRÊT, décision requise
+## 3. SMS (OTP téléphone) — reporté après la V1
 
 Le Sénégal est une destination SMS **chère** chez les agrégateurs supportés
 nativement par Supabase Auth (tarifs publics HT, relevés le 30/11/2026) :
@@ -74,12 +74,9 @@ lien magique (coût nul)** et traiter le SMS plus tard via une passerelle locale
 (Orange Sénégal / aggregéteur ouest-africain) branchée sur le *hook* Auth
 « Send SMS » de Supabase (développement spécifique, tarifs locaux à négocier).
 
-**Décision attendue de Mohamed :**
-- (a) pas de SMS au lancement — Google + lien magique seuls *(recommandé)* ;
-- (b) Vonage maintenant (0,42 € HT/SMS, supporté nativement par Supabase) ;
-- (c) Twilio maintenant (0,55 $ HT/SMS, supporté nativement).
-
-Aucun numéro de test à code fixe n'a été créé (interdit par le mandat).
+La décision D-02 retient Google et le lien magique pour la V1. Le téléphone
+reste un champ déclaratif du profil. Les invitations peuvent être partagées
+par WhatsApp.
 
 ---
 
