@@ -17,8 +17,8 @@
  *   - F : joueur lisant les stats d'un coéquipier non mineur ;
  *   - G : représentant légal lisant et révoquant le consentement.
  *
- * Ne modifie en aucun cas tests/rls.spec.ts : les 33 tests du sprint 1b
- * doivent rester verts avec les migrations 0007+.
+ * Les 33 assertions du sprint 1b dans tests/rls.spec.ts restent applicables
+ * avec les migrations 0007+.
  *
  * Prérequis : migrations 0001 à 0010 appliquées, et dans .env :
  *   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SERVICE_ROLE_KEY
@@ -27,6 +27,7 @@
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { describe, test, expect, beforeAll, afterAll } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 
 // ---------------------------------------------------------------------------
@@ -77,7 +78,8 @@ async function clientAs(email: string, password: string): Promise<SupabaseClient
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
-const RUN = Date.now().toString(36)
+// Préfixe propre à cette suite et identifiant unique par exécution.
+const RUN = `rls-roles-${randomUUID()}`
 const PASSWORD = 'Sunu-Roles-' + RUN + '!'
 const T = 30_000 // délai par test : réseau sénégalais tolérant
 
@@ -89,7 +91,7 @@ const ROLES = [
 type RoleKey = (typeof ROLES)[number]
 
 const EMAILS = Object.fromEntries(
-  ROLES.map((r) => [r, `${r}-${RUN}@seed.sunu-match.test`])
+  ROLES.map((r) => [r, `${RUN}-${r}@seed.sunu-match.test`])
 ) as Record<RoleKey, string>
 
 const ids = {} as Record<RoleKey, string>
@@ -120,7 +122,7 @@ beforeAll(async () => {
 
   // --- Organisation : owner + coach (rôle élargi testé plus bas).
   const { data: org } = await admin.from('organizations')
-    .insert({ kind: 'club', name: `Org Roles ${RUN}`, slug: `org-roles-${RUN}`, owner_id: ids.owner })
+    .insert({ kind: 'club', name: `Org Roles ${RUN}`, slug: `${RUN}-org`, owner_id: ids.owner })
     .select('id').single()
   fx.org = org!.id
   await admin.from('org_members').insert([
@@ -153,7 +155,7 @@ beforeAll(async () => {
   // --- Compétition SANS organisation, créée par le client organizer
   //     (décision D : le déclencheur le fait organizer). Vérifiée en test D2.
   const { data: comp1, error: comp1Err } = await clients.organizer.from('competitions')
-    .insert({ name: `Navétanes ${RUN}`, slug: `navi-${RUN}`, kind: 'navetanes', visibility: 'private' })
+    .insert({ name: `Navétanes ${RUN}`, slug: `${RUN}-navetanes`, kind: 'navetanes', visibility: 'private' })
     .select('id').single()
   if (comp1Err) throw new Error(`Création compétition sans org : ${comp1Err.message}`)
   fx.compOrgLess = comp1!.id
@@ -170,7 +172,7 @@ beforeAll(async () => {
 
   // --- Compétition rattachée à l'organisation (héritage owner → organizer).
   const { data: comp2 } = await admin.from('competitions')
-    .insert({ org_id: fx.org, name: `Coupe ${RUN}`, slug: `coupe-${RUN}`, kind: 'cup', visibility: 'private' })
+    .insert({ org_id: fx.org, name: `Coupe ${RUN}`, slug: `${RUN}-coupe`, kind: 'cup', visibility: 'private' })
     .select('id').single()
   fx.compOrg = comp2!.id
 
