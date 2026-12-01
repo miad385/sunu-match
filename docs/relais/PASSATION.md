@@ -7,7 +7,28 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C6** | **Kimi ou GPT** | **À DÉMARRER** : détection des joueurs et du ballon sur le GPU NVIDIA local de Miad (D-17, D-18), E-031, E-032. Exécuter `docs/relais/PROMPT-SUIVANT.md` sur une nouvelle branche `c6-detection`, à partir de `main`. C5 est fusionné (PR #3, D-19) | 01/12/2026, 11 h 45 |
+| **C6** | **Kimi** | **EN COURS** — détection joueurs/ballon sur GPU local (D-17, D-18), E-031, E-032. Branche `c6-detection` depuis `main @ b056c94` | 01/12/2026, 11 h 50 |
+
+## Plan C6 (reprise par Kimi)
+
+1. GPU : `nvidia-smi` ; groupe `infer` (rfdetr figé, torch CUDA selon le pilote) ;
+   preuve `torch.cuda.is_available()` ; test de licence (jamais rfdetr_plus/ultralytics).
+   Pas de GPU CUDA = arrêt.
+2. Migration 0017 (seule autorisée) : filtre de types dans `claim_next_job`,
+   `expire_stale_jobs`, `retry_analysis`, `renew_job_lease` (bail 180 s, renouvelé
+   60 s). Tests RLS d'abord, puis `db push`, puis `--update-lock` (M1 = 17).
+3. Job `detect` : enfilement après ingest ; `work --provider local-gpu` ; RF-DETR
+   (Base par défaut) à 10 i/s sur le proxy 720p ; `track.py` ; Parquet dans
+   `datasets`, `summary.json` dans `proxies` ; échec propre > 50 Mo ; tests sans
+   GPU (détecteur simulé) + marqueur `gpu` désélectionné en CI.
+4. Fiche honnête (E-032) : « Score non mesuré », confiance calculée, tuiles
+   Joueurs/Ballon depuis summary.json (gris < 0,7), bouton « Relancer l'analyse ».
+   Tests vitest avec et sans source.
+5. Mesure locale SN Boys (D-11, rien ne sort du PC) : `eav.cli detect`,
+   bench.md (i/s, s GPU/min, VRAM, joueurs/image, ballon visible), extrait
+   annoté 30 s local, projection Modal L4 en $ HT.
+6. Autocontrôle --full vert, CI verte, LANCER-LE-WORKER (2 workers), passation,
+   PR non fusionnée, préview `--alias c6-<sha>` (jamais --prod).
 
 ## Plan C5
 
