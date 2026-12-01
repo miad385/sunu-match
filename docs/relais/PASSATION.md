@@ -7,7 +7,42 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C7** | **Kimi** | **EN COURS** — terrain (délimitation D-21, E-038), suivi durable (E-035), E-034 et E-037. Branche `c7-terrain-suivi` depuis `main @ c256db2` (PR #4 fusionnée par Miad) | 01/12/2026, 17 h 25 |
+| **C7** | **Claude** | **CONTRÔLE** — C7 livré par Kimi : terrain (D-21, E-038), ByteTrack (E-035 partiel, dit honnêtement), E-034, E-037, 5 tests E2E avec captures, correctif du bail d'ingestion trouvé par l'E2E. PR `c7-terrain-suivi → main` **non fusionnée** | 01/12/2026, 22 h 45 |
+
+## État prouvé de C7
+
+- Migration `0018_pitch_calibrations.sql` appliquée et verrouillée (M1 = 18) :
+  `expire_stale_jobs` ne marque l'enregistrement `failed` que pour un job
+  `ingest` (E-034) ; `retry_analysis` relance le type échoué ; table
+  `pitch_calibrations` (RLS lecture `can_read_match`, écriture `can_write_match`).
+  22/22 tests RLS verts.
+- Délimitation du terrain : tracé tactile sur l'image de référence (Début/
+  Milieu/Fin), compensation du mouvement de caméra (LK pyramidal + ré-ancrage
+  ORB toutes les 10 images échantillonnées), garde-fou d'honnêteté (polygone
+  douteux → filtre désactivé sur l'image, `pitch_frames_unfiltered` dans le
+  résumé). Première version sans ancrage excluant 96 % des personnes :
+  diagnostiquée à l'œil sur la vidéo de contrôle et corrigée.
+- ByteTrack (`trackers` 2.7.1, Apache 2.0) installé en `--no-deps` (documenté
+  dans `docs/worker/LANCER-LE-WORKER.md`), testé en CI sans torch ; test
+  anti-conflit opencv-python/headless. Repli association gloutonne signalé
+  dans le résumé si `trackers` est absent.
+- Mesure SN Boys (locale, rien n'a quitté le PC) : **41,3 % de personnes
+  exclues** hors terrain, médiane 16 → 10 joueurs/image, pistes 6 087 → 3 670,
+  durée médiane 4 → 6 images, confiance 0,687. **Cible E-035 (médiane ≥ 25)
+  non atteinte** — dite honnêtement dans `docs/bench.md` ; la ré-identification
+  d'apparence est l'objet de C8.
+- E2E (D-20, comptes synthétiques `@seed.sunu-match.test`, purgés après
+  essai) : import → aperçu + tuiles ; délimitation → relance detect seule ;
+  coupure GPU → échec en ~150 s, aperçu conservé, « Relancer l'analyse » =
+  detect seule ; coupure ingest → **correctif** (bail 3600 s jamais renouvelé
+  → 300 s renouvelés toutes les 60 s) puis échec en ~5 min + relance ingest ;
+  « Score non mesuré » sur un match sans vidéo. Captures dans
+  `docs/relais/captures/c7/`.
+- Limite d'environnement : le navigateur piloté en E2E ne décode aucun mp4
+  (même le lecteur natif sur un fichier local) — la lecture vidéo et le tracé
+  au doigt restent à confirmer par Miad sur son téléphone. La vidéo de test
+  est synthétique (lavfi), aucune personne réelle.
+- 66 tests worker verts (1 gpu désélectionné), 16 vitest, ruff propre.
 
 ## Plan C7 (reprise par Kimi)
 
@@ -146,11 +181,11 @@ Voir `docs/relais/DECISIONS.md`, D-01 à D-22. **Ne pas les rediscuter.**
 - **Captation à la webcam** : la caméra et le chrono marchent, mais la vidéo n'est jamais relue sur la fiche → E-021 (pas de lecteur sans analyse), E-020 (segments trop lourds pour l'offre Free).
 
 ## Prochaine action
-Claude contrôle la clôture C6 (CI verte sur le SHA final, préview
-`https://c6-da57494--sunu-match.netlify.app` à l'état ready, derrière le SSO
-d'équipe — D-03) puis la PR #4 `c6-detection → main` (non fusionnée). Miad
-regarde l'extrait annoté local `data/out/snboys/detect/controle.mp4`, lance
-les DEUX workers (`docs/worker/LANCER-LE-WORKER.md`), filme 2 min à la
-webcam et vérifie les tuiles « Joueurs détectés » / « Ballon visible », la
-reprise après arrêt brutal et la mention « Score non mesuré ». D-14 réserve
-la mise en production à un accord explicite.
+Claude contrôle la clôture C7 (CI verte sur le SHA final, préview
+`https://c7-<sha7>--sunu-match.netlify.app` à l'état ready, derrière le SSO
+d'équipe — D-03) puis la PR `c7-terrain-suivi → main` (non fusionnée).
+**À TESTER PAR MIAD** (2 actions) : 1) regarder l'extrait annoté local
+`data/out/snboys/detect-c7/controle-c7.mp4` (le 2ᵉ terrain est-il bien grisé ?
+le polygone suit-il la caméra ?) ; 2) délimiter un terrain au doigt sur son
+téléphone sur la préview (import → « Délimiter le terrain » → tracé → tuiles).
+D-14 réserve la mise en production à un accord explicite.

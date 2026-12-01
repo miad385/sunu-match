@@ -1,5 +1,5 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
-**Dernière mise à jour :** 01/12/2026 (Dakar) · **Dépôt :** `miad385/sunu-match` · **Branche :** `c6-detection`
+**Dernière mise à jour :** 01/12/2026 (Dakar) · **Dépôt :** `miad385/sunu-match` · **Branche :** `c7-terrain-suivi`
 
 > Ce fichier détaille l’avancement. Pour reprendre un cycle, lire d’abord
 > `RELAIS.md` puis `docs/relais/PASSATION.md`. Mettre cette page à jour en fin
@@ -102,22 +102,32 @@ local publie l’aperçu MP4 et les pics pour les membres autorisés à lire
 le match. L’essai synthétique a pris 8,78 s de calcul pour 2 min 10 s de
 vidéo. Voir `docs/bench.md` et `docs/worker/LANCER-LE-WORKER.md`.
 
-### Worker d'analyse — **54 tests verts** (+ 1 test « gpu » local, désélectionné en CI)
+### Worker d'analyse — **66 tests verts** (+ 1 test « gpu » local, désélectionné en CI)
 `worker/` : ingestion, géométrie, événements, rendu. **Cycle C6** : le job
 `detect` tourne sur la carte NVIDIA locale (D-17, zéro dépense) — RF-DETR
 Base (Apache 2.0), classes COCO brutes (1 = personne, 37 = ballon), suivi
 simple, Parquet dans `datasets`, `summary.json` dans `proxies`. Prouvé sur
 la vidéo SN Boys : 16 joueurs/image en médiane, ballon visible 48,2 % du
-temps, 64,3 s GPU par minute de vidéo (`docs/bench.md`). Les pistes se
-fragmentent encore (durée médiane 4 images) : le suivi individuel est C7.
-Modal : non déployé.
+temps, 64,3 s GPU par minute de vidéo (`docs/bench.md`).
+**Cycle C7 (livré, en PR)** : délimitation du terrain au doigt
+(`pitch_calibrations`, migration 0018), homographie + ré-ancrage ORB sur les
+lignes, filtrage des personnes hors terrain, suivi **ByteTrack** (`trackers`
+2.7.1, Apache 2.0, installé en `--no-deps` avec dépendances déclarées —
+test anti-conflit OpenCV en CI), baux de travail renouvelés (ingestion et
+analyse : 300 s, reprise en ~5 min après coupure du worker). Mesure C7 sur
+la vidéo SN Boys : 20,9 % d'images sans terrain détecté (non filtrées),
+10 joueurs/image en médiane, pistes de médiane 6 images (p90 33, 565 pistes
+≥ 25 images) — **la cible de 25 images médianes n'est pas atteinte** (E-035
+reste ouvert, dit honnêtement dans `docs/bench.md`). ByteTrack et les tests
+d'occultation tournent **en CI** (supervision 0.32 n'a plus de tracker
+embarqué, vérifié dans le wheel). Modal : non déployé.
 
 ### Infrastructure
 | Service | État |
 |---------|------|
 | **GitHub** | ✅ `miad385/sunu-match` ; sprint 1b mergé (PR #1) ; branche `sprint-2-roles` active |
 | **Netlify** | ✅ prévisualisation en ligne avec SSO d’équipe (D-03). |
-| **Supabase** | ✅ 17 migrations dans l’historique distant et verrouillées, 78 tests RLS verts (67 + 11 C6). CLI v3.4.0 (`--remote`). |
+| **Supabase** | ✅ 18 migrations dans l’historique distant et verrouillées (0018 = `pitch_calibrations` + filet `jobs.leased_until`), 78 tests RLS verts. CLI v3.4.0 (`--remote`). |
 | **Modal (GPU)** | ❌ compte non créé. Bloquant seulement pour l'inférence. |
 | **Cloudflare R2 / Stream** | ❌ non configuré. |
 | **Serveur SSK 3 To** | ❌ tunnel non configuré. |
@@ -139,16 +149,18 @@ Modal : non déployé.
 
 ## 3. La prochaine action, dans l'ordre
 
-1. **Contrôle C6** : Claude vérifie la PR `c6-detection → main` (CI verte,
-   préview `c6-*` à l'état ready), puis Miad teste : extrait annoté local
-   `controle.mp4`, deux workers lancés, captation webcam de 2 min jusqu'aux
-   tuiles « Joueurs détectés » / « Ballon visible », reprise après arrêt
-   brutal du worker, mention « Score non mesuré » sur un match sans analyse.
-2. **C7 (proposé)** : suivi individuel stable (les pistes se fragmentent),
-   puis statistiques d'équipe (possession, vue 2D) à partir des Parquet.
-3. **Réglages dashboard Supabase** (manuels) : Storage → 5 Go (au passage
+1. **Contrôle C7** : Claude vérifie la PR `c7-terrain-suivi → main` (CI
+   verte, préview `c7-*` à l'état ready), puis Miad teste : l'extrait annoté
+   `data/out/snboys/detect-c7/controle-c7.mp4` (polygone au sol + pistes),
+   et une délimitation de terrain au doigt sur son téléphone jusqu'aux
+   tuiles « Joueurs sur le terrain ».
+2. **E-035 (ouvert)** : pistes encore fragmentées (médiane 6 images) —
+   cible 25 non atteinte ; pistes d'amélioration dans `docs/bench.md`.
+3. **C8 (proposé)** : statistiques d'équipe (possession, vue 2D) à partir
+   des Parquet.
+4. **Réglages dashboard Supabase** (manuels) : Storage → 5 Go (au passage
    Pro) ; Auth → protection mots de passe compromis, expiration OTP.
-4. 🔴 Validation juridique (droit à l'image, mineurs, CDP) avant ouverture
+5. 🔴 Validation juridique (droit à l'image, mineurs, CDP) avant ouverture
    publique.
 
 ---
