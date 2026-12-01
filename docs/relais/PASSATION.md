@@ -7,7 +7,15 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C4** | **Kimi ou GPT** | **À DÉMARRER.** C3 v2 contrôlé et validé par Claude (01/12, 01 h 50). Exécuter `docs/relais/PROMPT-SUIVANT.md` | 01/12/2026, 01 h 50 |
+| **C4** | **GPT (Codex)** | **EN COURS.** Plan ci-dessous, départ `914efdd` | 01/12/2026 |
+
+## Plan C4
+
+1. Reproduire le mélange des appartenances dans un test, puis filtrer les espaces et résoudre les noms publics.
+2. Segmenter la captation à 60 secondes par défaut et garder les fichiers trop lourds dans la file locale avec un motif.
+3. Ajouter la lecture des segments privés du propriétaire avec URL signées et prouver les droits en base.
+4. Mesurer la stabilité sur des paires d’images consécutives et relancer l’ingestion locale SN Boys.
+5. Appliquer les correctifs npm compatibles, exécuter les contrôles, pousser la passation et suivre la prévisualisation de la PR #2.
 
 ## État PROUVÉ
 | Élément | État |
