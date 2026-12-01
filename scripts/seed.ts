@@ -70,7 +70,7 @@ async function ensureUsers(): Promise<string[]> {
       email_confirm: true,
       user_metadata: { display_name: `${TAG} Joueur ${i}` },
     })
-    fail(`createUser ${email}`, error)
+    if (error) throw new Error(`createUser ${email} : ${error.message}`)
     ids.push(data.user.id)
   }
   return ids

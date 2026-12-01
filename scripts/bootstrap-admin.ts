@@ -184,7 +184,7 @@ async function findUserId(email: string): Promise<string | null> {
   let page = 1
   while (page > 0) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 })
-    check('recherche du compte', error)
+    if (error) throw new Error(`recherche du compte : ${error.message}`)
     const found = data.users.find((u) => u.email?.toLowerCase() === email.toLowerCase())
     if (found) return found.id
     page = data.nextPage ?? 0
