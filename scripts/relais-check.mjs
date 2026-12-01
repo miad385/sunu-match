@@ -50,7 +50,7 @@ function sha256(path) {
 function walk(dir, exts, out = []) {
   if (!existsSync(dir)) return out
   for (const name of readdirSync(dir)) {
-    if (['node_modules', 'dist', '.git', '__pycache__', '.pytest_cache', 'data'].includes(name)) continue
+    if (['node_modules', 'dist', '.git', '__pycache__', '.pytest_cache', 'data', '.venv'].includes(name)) continue
     const p = join(dir, name)
     const st = statSync(p)
     if (st.isDirectory()) walk(p, exts, out)

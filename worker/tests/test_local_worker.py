@@ -37,6 +37,7 @@ def mocks(video: Path) -> tuple[Mock, Mock, Job]:
         "recording_segments": [{
             "idx": 0, "uploaded": True, "uri": f"segments/{match}/{recording}/0000.mp4",
         }],
+        "jobs": [],  # aucune détection déjà en file (C6)
     }
     jobs.select.side_effect = lambda table, *_args, **_kwargs: rows[table]
     storage.download_segment.side_effect = lambda _name, destination: shutil.copyfile(video, destination)
@@ -61,6 +62,11 @@ def test_ingestion_locale_termine_le_job_et_depose_les_resultats(mocks) -> None:
     })
     jobs.complete.assert_called_once_with(job.id, cost_cents=0, gpu_seconds=0)
     jobs.fail.assert_not_called()
+    # C6 : l'ingestion réussie met en file le job de détection pour le worker GPU.
+    detect_rows = [c for c in jobs.insert.call_args_list if c.args[0] == "jobs"]
+    assert len(detect_rows) == 1
+    assert detect_rows[0].args[1][0]["type"] == "detect"
+    assert detect_rows[0].args[1][0]["recording_id"] == job.recording_id
 
 
 def test_proxy_trop_lourd_est_refuse_avant_tout_depot(mocks, monkeypatch) -> None:

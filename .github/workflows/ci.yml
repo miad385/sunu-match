@@ -20,7 +20,8 @@ jobs:
       # sans lui, 15 tests étaient ignorés et 3 en erreur. Aucun skip ajouté.
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install -e "worker[dev]"
-      - run: ruff check worker && pytest worker -q
+      # Les tests « gpu » exigent la carte locale : désélectionnés, pas ignorés.
+      - run: ruff check worker && pytest worker -q -m "not gpu"
   secrets:
     runs-on: ubuntu-latest
     steps:

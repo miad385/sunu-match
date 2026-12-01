@@ -31,24 +31,58 @@ def main(argv: list[str] | None = None) -> int:
     ing.add_argument("--pitch", default="105x68", help="dimensions du terrain, ex. 105x68 ou 40x20:small")
     ing.add_argument("--no-hls", action="store_true", help="ignorer la génération HLS (plus rapide)")
 
-    work = sub.add_parser("work", help="traite les ingestions sur ce poste")
+    work = sub.add_parser("work", help="traite les jobs sur ce poste")
     work.add_argument("--once", action="store_true", help="traite au plus un job")
     work.add_argument("--poll-seconds", type=float, default=10, help="intervalle si la file est vide")
+    work.add_argument("--provider", default="local", choices=["local", "local-gpu"],
+                      help="local = ingestion (CPU) ; local-gpu = détection (carte NVIDIA)")
+
+    det = sub.add_parser("detect", help="détection locale sur un proxy, sans aucun envoi")
+    det.add_argument("--input", "-i", required=True, help="proxy.mp4 local")
+    det.add_argument("--out", "-o", required=True, help="dossier de sortie")
+    det.add_argument("--step-fps", type=float, default=10.0, help="images analysées par seconde")
+    det.add_argument("--annotate-seconds", type=float, default=30.0,
+                     help="durée de l'extrait annoté de contrôle (0 pour le désactiver)")
 
     args = parser.parse_args(argv)
 
     if args.command == "work":
         if not math.isfinite(args.poll_seconds) or args.poll_seconds <= 0:
             parser.error("--poll-seconds doit être strictement positif")
-        from .local_worker import IngestionError, run_worker
-
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         logging.getLogger("httpx").setLevel(logging.WARNING)
+        from .detect_worker import DetectionJobError, run_gpu_worker
+        from .local_worker import IngestionError, run_worker
+
         try:
+            if args.provider == "local-gpu":
+                return run_gpu_worker(once=args.once, poll_seconds=args.poll_seconds)
             return run_worker(once=args.once, poll_seconds=args.poll_seconds)
         except KeyboardInterrupt:
             return 130
-        except IngestionError as exc:
+        except (IngestionError, DetectionJobError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
+    if args.command == "detect":
+        # Local uniquement (D-11) : aucun envoi, aucune écriture en base.
+        from .detect_worker import DetectionJobError, run_detect, write_annotated_excerpt
+
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        source = Path(args.input)
+        if not source.exists():
+            print(f"fichier introuvable : {source}", file=sys.stderr)
+            return 2
+        if not math.isfinite(args.step_fps) or args.step_fps <= 0:
+            parser.error("--step-fps doit être strictement positif")
+        try:
+            result = run_detect(source, Path(args.out), step_fps=args.step_fps)
+            if args.annotate_seconds > 0:
+                control = Path(args.out) / "controle.mp4"
+                write_annotated_excerpt(source, result, control, seconds=args.annotate_seconds)
+            print(json.dumps(result.summary, ensure_ascii=False, indent=2))
+            return 0
+        except DetectionJobError as exc:
             print(str(exc), file=sys.stderr)
             return 1
 

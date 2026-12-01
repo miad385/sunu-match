@@ -16,7 +16,11 @@ dependencies = [
 [project.optional-dependencies]
 # Inférence : séparée des dépendances de base pour que les étapes géométriques
 # et l'ingestion restent testables sans GPU ni poids de modèle.
-infer = ["rfdetr>=1.0", "supervision>=0.24", "torch>=2.4", "transformers>=4.44"]
+# D-18 : RF-DETR Apache 2.0 uniquement — jamais l'extra « plus » (PML 1.0),
+# jamais la bibliothèque de détection AGPL. torch/torchvision CUDA s'installent séparément
+# depuis l'index officiel PyTorch (voir docs/worker/LANCER-LE-WORKER.md) ;
+# la CI n'installe PAS ce groupe.
+infer = ["rfdetr==1.12.1", "supervision>=0.29", "torch>=2.4", "transformers>=4.44"]
 dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.11"]
 
 [build-system]
@@ -37,3 +41,7 @@ testpaths = ["tests"]
 # le paquet eav, « . » expose le paquet tests (make_fixtures). Équivalent au
 # PYTHONPATH=src:. documenté dans worker/README.md.
 pythonpath = ["src", "."]
+# C6 : les tests marqués « gpu » exigent la carte NVIDIA locale et les poids
+# du modèle ; la CI les désélectionne avec -m "not gpu" (ils ne comptent pas
+# comme ignorés : c'est une désélection explicite, pas un skip).
+markers = ["gpu: exige le GPU local et les poids du modèle (désélectionné en CI)"]

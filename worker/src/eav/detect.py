@@ -18,6 +18,14 @@ import numpy as np
 
 CLASSES = ("player", "goalkeeper", "referee", "ball")
 
+# Poids COCO pré-entraînés de RF-DETR : l'API predict renvoie les
+# identifiants de catégorie COCO BRUTS (1–90, non contigus) — 1 = personne,
+# 37 = ballon de sport. Ce n'est PAS la convention contiguë 0–79 de YOLO
+# (0 = personne, 32 = ballon) : vérifié sur la vidéo SN Boys, où le mauvais
+# mapping écartait 100 % des joueurs. Toute autre classe COCO est ignorée
+# (voitures, chaises… hors sujet).
+COCO_MAP = {1: "player", 37: "ball"}
+
 
 @dataclass
 class Detection:
@@ -39,10 +47,18 @@ class Detector:
     """Enveloppe du modèle. L'import est différé pour que le reste du worker
     reste utilisable sans GPU ni poids téléchargés."""
 
-    def __init__(self, weights: str | None = None, device: str = "cuda", conf: float = 0.35) -> None:
+    def __init__(
+        self,
+        weights: str | None = None,
+        device: str = "cuda",
+        conf: float = 0.35,
+        class_map: dict[int, str] | None = None,
+    ) -> None:
         self.weights = weights
         self.device = device
         self.conf = conf
+        # Par défaut : les classes COCO utiles (personne, ballon de sport).
+        self.class_map = COCO_MAP if class_map is None else class_map
         self._model = None
 
     def load(self) -> None:
@@ -52,17 +68,30 @@ class Detector:
 
         self._model = RFDETRBase(pretrain_weights=self.weights) if self.weights else RFDETRBase()
 
-    def infer_batch(self, frames: list[np.ndarray], start_index: int) -> list[Detection]:
+    def infer_batch(
+        self,
+        frames: list[np.ndarray],
+        indices: list[int] | None = None,
+        start_index: int = 0,
+    ) -> list[Detection]:
+        """Infère sur un lot. `indices` porte les vrais numéros d'image
+        (avec un pas d'échantillonnage, ils ne sont pas contigus)."""
         self.load()
         assert self._model is not None
+        if indices is None:
+            indices = [start_index + i for i in range(len(frames))]
         out: list[Detection] = []
-        for offset, frame in enumerate(frames):
-            res = self._model.predict(frame, threshold=self.conf)
+        for index, frame in zip(indices, frames):
+            # OpenCV lit en BGR ; rfdetr attend du RGB (comme PIL). La vue
+            # inversée est copiée en interne si besoin (documentation rfdetr).
+            res = self._model.predict(frame[:, :, ::-1], threshold=self.conf)
             for box, score, label in zip(res.xyxy, res.confidence, res.class_id):
-                name = CLASSES[int(label)] if int(label) < len(CLASSES) else "player"
+                name = self.class_map.get(int(label))
+                if name is None:
+                    continue  # classe COCO hors sujet
                 out.append(
                     Detection(
-                        frame=start_index + offset,
+                        frame=index,
                         cls=name,
                         conf=float(score),
                         x1=float(box[0]), y1=float(box[1]), x2=float(box[2]), y2=float(box[3]),
