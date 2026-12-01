@@ -7,30 +7,29 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C3** | **GPT (Codex)** | **EN COURS — clôture demandée par Miad** (`docs/relais/PROMPT-SUIVANT.md`) | 01/12/2026 |
+| **C3** | **GPT (Codex)** ou Kimi | **REPRISE après le point d'arrêt E-005**, que Claude a tranché (D-01). Exécuter `docs/relais/PROMPT-SUIVANT.md` | 01/12, 00 h 30 |
 
-## État PROUVÉ (vérifié par Claude sur GitHub le 01/12 à 00 h)
+## État PROUVÉ (vérifié par Claude sur GitHub le 01/12 à 00 h 30)
 | Élément | État |
 |---------|------|
 | `main` | `bfe36f0` — sprint 1b fusionné (PR #1) |
-| `sprint-2-roles` | `d396bdd` — phases A et B du sprint 2 |
-| `relais/protocole` | protocole de relais, basé sur `d396bdd` — **à fusionner dans `sprint-2-roles`** |
-| Migrations | 0001 à 0014 présentes et **verrouillées** (`docs/relais/migrations.lock.json`). 0001-0006 n'ont jamais été modifiées depuis leur application ✓ |
-| Tests | 57 tests RLS (33 + 24) et 39 tests worker présents. Plancher verrouillé : 94 fonctions de test |
-| Autocontrôle | `node scripts/relais-check.mjs` opérationnel ; ses contrôles 🔴 ont été prouvés par sabotage volontaire |
+| `sprint-2-roles` | `df45aef` + commit de contrôle de Claude (point de départ de la reprise) |
+| Phases du sprint 2 | A, B (`d396bdd`) puis C, D, E (`05d4376` à `9e9b40d`) : sur GitHub ✓ |
+| Relais | fusionné dans `sprint-2-roles` (`f68a97c`) ✓ ; ordre de lecture ajouté dans `AGENTS.md` ✓ |
+| Migrations | 0001 à 0014 verrouillées et intactes ✓ ; `0015` présente, **non verrouillée** (E-015) |
+| Tests | 57 RLS et 39 worker ; plancher verrouillé à 94 fonctions de test ✓ ; tests RLS sérialisés (`vitest.config.ts`) ✓ |
 
-## DÉCLARÉ, NON VÉRIFIÉ
-- Migrations 0001-0014 appliquées sur le projet Supabase « sunu-match » : Claude n'a pas accès à l'organisation « miad bis ».
-- Résultats verts des 57 tests RLS : instabilité observée une fois, voir E-002.
-- Phases C, D, E faites en local, **non poussées** (E-001).
-- Ingestion de la vidéo SN Boys en cours ou terminée en local.
+## DÉCLARÉ, NON VÉRIFIÉ par Claude
+- 5 × 57/57 tests RLS verts et 39/39 tests worker sans test ignoré (preuve du constructeur, non rejouée : pas d'accès à la base).
+- `0015` appliquée en base (corps de fonction conforme), mais présence dans l'historique distant non contrôlée (E-015).
+- Ingestion SN Boys : `proxy.mp4` seul, arrêt pendant le HLS (E-014).
+
+## Décisions acquises
+Voir `docs/relais/DECISIONS.md`, D-01 à D-09. **Ne pas les rediscuter.**
 
 ## Prochaine action
-Exécuter `docs/relais/PROMPT-SUIVANT.md` (cycle C3, clôture).
-Point de départ : le dernier commit de `origin/relais/protocole`, à fusionner
-dans `sprint-2-roles` après sauvegarde du travail local (étapes 0 et 1 du prompt).
+Exécuter `docs/relais/PROMPT-SUIVANT.md` (cycle C3, reprise et clôture, puis migration hors OneDrive).
 
-## En attente de Miad
-E-006 client OAuth Google et première connexion · fournisseur SMS (point d'arrêt) ·
-SSO Netlify (point d'arrêt) · E-003 sortir le dépôt de OneDrive · E-007 vidéo
-d'origine · E-008 passage en Pro au moment des vrais uploads.
+## Seule action physique en attente de Miad
+D-07 : créer le client OAuth Google, saisir l'ID et le secret **directement** dans
+le tableau de bord Supabase, puis se connecter une fois par Google sur la préview.

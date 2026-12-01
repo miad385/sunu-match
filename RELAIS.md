@@ -127,6 +127,7 @@ c'est tout l'objet du relais.
 | `docs/relais/MODELE-RAPPORT.md` | Le gabarit du rapport du constructeur | Claude |
 | `docs/relais/JOURNAL.md` | Historique des cycles, en ajout seul | Constructeur, puis Claude |
 | `docs/relais/ECARTS.md` | Registre des écarts : ouverts, résolus, acceptés | Tous |
+| `docs/relais/DECISIONS.md` | Décisions de Miad, acquises : on ne les rediscute pas | Miad, ou Claude par délégation |
 | `docs/relais/migrations.lock.json` | Empreintes des migrations et planchers de tests | `relais-check --update-lock` |
 | `scripts/relais-check.mjs` | L'autocontrôle | Claude |
 

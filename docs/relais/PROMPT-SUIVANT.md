@@ -4,88 +4,79 @@
 > dossier du projet. Il remplace le précédent à chaque cycle.
 
 ```
-RELAIS SUNU MATCH — CYCLE C3 (clôture) — constructeur : Kimi ou GPT
+RELAIS SUNU MATCH — CYCLE C3 (REPRISE ET CLÔTURE) — constructeur : Kimi ou GPT
 
-Tu es le CONSTRUCTEUR du projet SUNU MATCH. Claude est l'architecte-contrôleur :
-il vérifiera sur GitHub tout ce que tu annonces. Ce cycle clôt le sprint 2 et
-installe le protocole de relais, qui permet à Kimi, GPT et Claude de se passer
-le travail sans rien perdre.
+Tu es le CONSTRUCTEUR. Claude, architecte-contrôleur, a contrôlé ton arrêt au
+point E-005 et tranché les décisions en attente, par délégation de Miad.
+Tu reprends C3 exactement là où il s'est arrêté.
 
-Point de départ attendu :
-- GitHub : sprint-2-roles @ d396bdd, et une branche relais/protocole à fusionner.
-- Local : très probablement des modifications NON POUSSÉES des phases C, D et E
-  (connexion multi-méthodes, interface des rôles, invitations, bootstrap-admin,
-  ADR-005, mesures SN Boys).
+══ ÉTAPE 0 — DÉMARRAGE STANDARD (RELAIS.md §5) ══
+1. git fetch origin. Le dernier commit de origin/sprint-2-roles doit être le
+   commit de contrôle de Claude : « relais: contrôle C3 + prompt de reprise C3 ».
+   Si ce n'est pas le cas : ARRÊTE-TOI.
+2. git status doit être propre. Sinon, applique RELAIS.md §5.2 (sauvegarder,
+   ne rien supprimer).
+3. git pull --ff-only. Lis docs/relais/PASSATION.md, DECISIONS.md et ECARTS.md.
+4. Les décisions D-01 à D-09 sont ACQUISES : applique-les, ne les rediscute pas.
 
-══ ÉTAPE 0 — SAUVEGARDER AVANT TOUT, NE RIEN PERDRE ══
-1. Dans le dossier du projet : git status, git log --oneline -5, git stash list.
-2. Une ingestion de la vidéo SN Boys tournait peut-être en tâche de fond.
-   Regarde si data/out/snboys/ contient proxy.mp4 et highlights_candidates.json.
-   Si oui, ne relance rien.
-3. Modifications non commitées sur sprint-2-roles : lance npm run lint et
-   npm run build.
-   - Si le build passe : commit en commits conventionnels séparés par sujet
-     (feat(auth), feat(ui), docs(adr)…).
-   - S'il échoue : commit quand même, en
-     « wip(relais): sauvegarde du travail non commité », et ouvre un écart 🟠.
-   Interdits : git stash drop, git checkout --, git reset --hard, toute suppression.
-4. git push origin sprint-2-roles. Note le SHA.
+══ ÉTAPE 1 — FINIR LES ÉCARTS DE C3 ══
+a) E-005 / D-01 : git push origin --delete sprint-1b-exec.
+   Claude a vérifié la preuve : arbre 2a1931d identique à main.
+b) E-013 : git rm --cached tsconfig.tsbuildinfo, ajoute *.tsbuildinfo à
+   .gitignore, commit chore(git).
+c) E-015 : supabase migration list.
+   - Si 0015 figure dans l'historique distant : rien à faire.
+   - Si elle n'y figure pas, alors que la fonction est bien en base :
+     supabase migration repair --status applied 0015. Cette commande enregistre
+     la migration sans la réexécuter. Ne relance PAS db push sur 0015.
+   - Ensuite : node scripts/relais-check.mjs --update-lock (M4 verrouille 0015).
+   Mets la sortie de migration list dans le rapport.
+d) E-014 : relance l'ingestion SN Boys SANS HLS. Elle s'était arrêtée pendant
+   le HLS (source à 60 i/s, 22 Mbit/s) :
+     python -m eav.cli ingest -i data/raw/snboys-match.mp4 -o data/out/snboys --pitch 105x68 --no-hls
+   D-09 : dimensions estimées.
+   Consigne dans docs/bench.md :
+   - durée, résolution, images par seconde, durée de chaque étape ;
+   - indice de stabilité ;
+   - horodatages des pics sonores en mm:ss.
+   Si l'ingestion dépasse 25 minutes, laisse-la tourner, note « en cours » et
+   poursuis.
+   AUCUN fichier de data/ dans Git.
 
-══ ÉTAPE 1 — INSTALLER LE RELAIS ══
-1. git fetch origin, puis git merge --no-ff origin/relais/protocole.
-   La branche n'ajoute que des fichiers nouveaux. En cas de conflit : ARRÊTE-TOI.
-2. Lis RELAIS.md en entier, puis docs/relais/PASSATION.md et docs/relais/ECARTS.md.
-3. Dans AGENTS.md, section Documentation, ajoute en première ligne :
-   « RELAIS.md puis docs/relais/PASSATION.md — à lire en premier par toute IA. »
-4. Inscris-toi détenteur du cycle C3 dans PASSATION.md.
-5. Lance node scripts/relais-check.mjs et garde sa sortie pour le rapport.
+══ ÉTAPE 2 — AUTOCONTRÔLE, PASSATION, PR ══
+1. node scripts/relais-check.mjs --full. Corrige tout 🔴. Seule ligne 🟠
+   acceptée : G4 (OneDrive), traitée à l'étape 3.
+2. Mets à jour les fichiers du relais :
+   - PASSATION.md : état prouvé, nouveau SHA ;
+   - JOURNAL.md : ajoute la ligne « C3 (clôture) » ;
+   - ECARTS.md : E-005, E-013, E-014, E-015 passent en RÉSOLU, avec preuve.
+3. Dernier commit du cycle : « relais: passation cycle C3 », puis push.
+   Relance relais-check : D1 doit être 🟢.
+4. Ouvre la PR sprint-2-roles → main, ou mets-la à jour. Dans sa description :
+   ce qu'apporte le sprint 2, les décisions D-01 à D-09, les écarts encore ouverts.
+   NE LA FUSIONNE PAS.
 
-══ ÉTAPE 2 — CORRIGER LES ÉCARTS DE TON PÉRIMÈTRE ══
-- E-001 : résolu par l'étape 0. Prouve-le : SHA poussé, liste des fichiers.
-- E-002, tests RLS instables : ajoute un vitest.config.ts qui exécute les
-  fichiers de tests/ en série (fileParallelism: false). Préfixe les
-  identifiants créés par chaque fichier de test pour qu'aucun fichier ne touche
-  aux données d'un autre. Critère : 5 exécutions consécutives de npm test,
-  toutes vertes, aucun test ignoré. Donne les 5 résultats.
-- E-010, tests ignorés : sous Windows, ffmpeg n'était pas dans le PATH et
-  15 tests du worker étaient ignorés en silence. Rends ffmpeg accessible au
-  worker, documente l'installation sous Windows dans worker/README.md, et
-  obtiens 39 tests worker passés, 0 ignoré.
-- E-005 : vérifie avec git branch -r --merged origin/main que sprint-1b-exec
-  est bien fusionnée. Si oui, supprime la branche distante. Sinon, arrête-toi.
-- Ne touche pas aux écarts « ATTENTE MIAD ».
-
-══ ÉTAPE 3 — SN BOYS (seulement si l'ingestion est terminée) ══
-Consigne dans docs/bench.md :
-- durée, résolution, images par seconde ;
-- durée de chaque étape et indice de stabilité ;
-- horodatages des pics sonores, au format mm:ss.
-Miad vérifiera à l'œil s'ils tombent sur les vrais buts.
-AUCUN fichier de data/ ne doit être commité : ce sont des personnes réelles.
-
-══ ÉTAPE 4 — AUTOCONTRÔLE, VERROU, PASSATION ══
-1. node scripts/relais-check.mjs --full. Corrige tout 🔴 avant d'aller plus loin.
-2. Nouvelles migrations : uniquement une fois appliquées en base, lance
-   node scripts/relais-check.mjs --update-lock. Ne modifie jamais une migration
-   verrouillée.
-3. Mets à jour les fichiers du relais :
-   - PASSATION.md : état prouvé, SHA, ce qui reste, en attente de Miad ;
-   - JOURNAL.md : ajoute ta ligne C3 ;
-   - ECARTS.md : statut de chaque écart, avec preuve.
-4. Dernier commit du cycle : « relais: passation cycle C3 », puis push.
-5. Relance node scripts/relais-check.mjs : le contrôle D1 doit être 🟢.
-6. Ouvre la PR sprint-2-roles → main, ou mets-la à jour. Ne la fusionne PAS :
-   Claude la contrôle d'abord.
+══ ÉTAPE 3 — SORTIE DE ONEDRIVE (D-04, D-05) ══
+À faire seulement après le push de l'étape 2. Cette étape ne crée aucun commit.
+1. Cible : C:\dev\sunu-match. Si ce dossier existe déjà : ARRÊTE-TOI.
+2. git clone https://github.com/miad385/sunu-match C:\dev\sunu-match
+   puis git checkout sprint-2-roles.
+3. COPIE (pas de déplacement) .env et le dossier data\ vers le nouveau dossier.
+   Calcule le SHA-256 de data\raw\snboys-match.mp4 à la source et dans la copie :
+   les deux doivent être identiques.
+4. Dans C:\dev\sunu-match :
+   - npm ci ;
+   - environnement Python du worker : pip install -e ".[dev]" ;
+   - node scripts/relais-check.mjs --full : G4 ne doit plus apparaître, tout vert.
+5. NE SUPPRIME RIEN dans l'ancien dossier OneDrive : ni le dépôt, ni la vidéo
+   d'origine. Mets dans le rapport les deux chemins et les deux empreintes.
+6. Dis à Miad que les prochains cycles s'ouvriront dans C:\dev\sunu-match.
 
 ══ POINTS D'ARRÊT ══
-Arrête-toi et attends Miad avant : mise en production, SSO Netlify, toute
-dépense, choix du fournisseur SMS, suppression de données réelles.
-Arrête-toi aussi sur tout conflit de fusion à l'étape 1 et sur tout SHA de
-départ inattendu.
-Si la même erreur revient 3 fois, arrête-toi et explique-la au lieu de boucler.
+Mise en production · toute dépense · SSO Netlify · suppression de données réelles
+· conflit de fusion · SHA de départ inattendu · même erreur 3 fois.
 
 ══ RAPPORT ══
-Rends ton rapport au format de docs/relais/MODELE-RAPPORT.md. Les 10 sections
-sont obligatoires, y compris la section 6 (déclaré mais non vérifié), et la
-section 4 contient la sortie COMPLÈTE de relais-check --full.
+Format docs/relais/MODELE-RAPPORT.md, avec les 10 sections. La section 4
+contient la sortie COMPLÈTE de relais-check --full, exécuté DANS C:\dev\sunu-match.
 ```
