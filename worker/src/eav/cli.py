@@ -43,6 +43,10 @@ def main(argv: list[str] | None = None) -> int:
     det.add_argument("--step-fps", type=float, default=10.0, help="images analysées par seconde")
     det.add_argument("--annotate-seconds", type=float, default=30.0,
                      help="durée de l'extrait annoté de contrôle (0 pour le désactiver)")
+    det.add_argument("--pitch-polygon", default=None,
+                     help='contour de l\'aire de jeu, JSON : "[[x, y], …]" (≥ 4 points, 0 à 1)')
+    det.add_argument("--reference-ms", type=int, default=None,
+                     help="instant (ms) de l'image où le polygone a été tracé")
 
     args = parser.parse_args(argv)
 
@@ -67,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "detect":
         # Local uniquement (D-11) : aucun envoi, aucune écriture en base.
         from .detect_worker import DetectionJobError, run_detect, write_annotated_excerpt
+        from .pitch import parse_pitch_polygon
 
         logging.basicConfig(level=logging.INFO, format="%(message)s")
         source = Path(args.input)
@@ -75,8 +80,21 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if not math.isfinite(args.step_fps) or args.step_fps <= 0:
             parser.error("--step-fps doit être strictement positif")
+        pitch_polygon = None
+        if args.pitch_polygon is not None:
+            try:
+                pitch_polygon = parse_pitch_polygon(args.pitch_polygon)
+            except ValueError as exc:
+                parser.error(f"--pitch-polygon : {exc}")
+            if args.reference_ms is None:
+                parser.error("--pitch-polygon exige --reference-ms (instant du tracé)")
+        elif args.reference_ms is not None:
+            parser.error("--reference-ms n'a de sens qu'avec --pitch-polygon")
         try:
-            result = run_detect(source, Path(args.out), step_fps=args.step_fps)
+            result = run_detect(
+                source, Path(args.out), step_fps=args.step_fps,
+                pitch_polygon=pitch_polygon, reference_ms=args.reference_ms,
+            )
             if args.annotate_seconds > 0:
                 control = Path(args.out) / "controle.mp4"
                 write_annotated_excerpt(source, result, control, seconds=args.annotate_seconds)

@@ -63,7 +63,13 @@ def test_run_detect_ecrit_parquet_et_resume(video: Path, tmp_path: Path) -> None
     assert summary["players_per_frame"]["median"] == 2.0
     assert summary["ball_visibility"] == 0.52  # 13 images (index % 4) sur 25
     assert summary["tracks"] >= 1
-    assert 0.7 < summary["confidence"] <= 1.0
+    # C7 (D-21) : sans délimitation du terrain, la confiance est plafonnée
+    # à 0,5 — la moyenne du détecteur simulé (≈ 0,83) est donc plafonnée.
+    assert summary["confidence"] == 0.5
+    assert summary["pitch_calibrated"] is False
+    assert summary["persons_excluded_offpitch"] == 0.0
+    assert summary["track_median_frames"] >= 1
+    assert summary["tracks_ge_25_frames"] >= 0
     assert summary["source"] == "auto"
     assert summary["model"] == "RF-DETR Base"
     assert summary["model_license"] == "Apache 2.0"
@@ -76,6 +82,44 @@ def test_run_detect_ecrit_parquet_et_resume(video: Path, tmp_path: Path) -> None
     assert set(ball["cls"].to_list()) == {"ball"}
     tracks = pl.read_parquet(result.tracks_path)
     assert tracks["track_id"].n_unique() >= 1
+
+
+class PitchFakeDetector:
+    """Un joueur dans le pentagone, un joueur dans le triangle exclu, un
+    ballon dedans et un ballon loin du bord (une image sur quatre)."""
+
+    def infer_batch(self, frames: list, indices: list[int]) -> list[Detection]:
+        out: list[Detection] = []
+        for index in indices:
+            out.append(Detection(index, "player", 0.9, 30, 30, 50, 70))    # pieds (40, 70)
+            out.append(Detection(index, "player", 0.85, 130, 50, 150, 80))  # pieds (140, 80)
+            if index % 4 == 0:
+                out.append(Detection(index, "ball", 0.7, 94, 54, 106, 60))   # dedans
+                out.append(Detection(index, "ball", 0.6, 140, 78, 160, 88))  # loin (> marge)
+        return out
+
+
+def test_run_detect_avec_polygone_exclut_le_hors_terrain(video: Path, tmp_path: Path) -> None:
+    """D-21 : seules les personnes dont les pieds sont dans le polygone
+    comptent ; le ballon est gardé avec une marge de 5 % (E-038)."""
+    pentagone = [(0.0, 0.0), (1.0, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 1.0)]
+    result = run_detect(
+        video, tmp_path / "out", detector=PitchFakeDetector(), step_fps=10.0,
+        pitch_polygon=pentagone, reference_ms=0,
+    )
+    summary = json.loads(result.summary_path.read_text(encoding="utf-8"))
+    assert summary["pitch_calibrated"] is True
+    assert summary["players_per_frame"]["median"] == 1.0   # un seul joueur compté
+    assert summary["persons_excluded_offpitch"] == 0.5     # un joueur sur deux exclu
+    assert summary["ball_visibility"] == 0.52              # le ballon proche est gardé
+    assert 0.6 < summary["confidence"] <= 0.85             # pas de plafond, pas de maquillage
+    # Les exclus sont conservés pour l'extrait de contrôle (grisés).
+    assert any(d.cls == "player" for d in result.excluded)
+    # Le Parquet du ballon ne contient que les ballons gardés (13 images).
+    import polars as pl
+
+    ball = pl.read_parquet(result.detections_path)
+    assert len(ball) == 13
 
 
 def test_mapping_classes_coco_brutes() -> None:
@@ -143,6 +187,24 @@ def test_work_once_gpu_enchaine_depot_et_cloture(video: Path) -> None:
     assert complete.kwargs["cost_cents"] == 0
     assert complete.kwargs["gpu_seconds"] >= 0
     jobs.fail.assert_not_called()
+
+
+def test_work_once_gpu_lit_la_delimitation_du_terrain(video: Path) -> None:
+    """D-21 : si le responsable a tracé le terrain, le worker le lit dans
+    pitch_calibrations et filtre avec (E-038)."""
+    jobs, storage, _job = _gpu_mocks(video)
+    recordings_rows = jobs.select.return_value
+
+    def _select(table: str, filtres: dict, colonnes: str, **kwargs: object) -> list:
+        if table == "pitch_calibrations":
+            return [{"polygon": [[0, 0], [1, 0], [1, 0.5], [0.5, 1], [0, 1]], "reference_ms": 0}]
+        return recordings_rows
+
+    jobs.select.side_effect = _select
+    status = work_once_gpu(jobs, storage, detector=PitchFakeDetector())
+    assert status == "done"
+    tables = {call.args[0] for call in jobs.select.call_args_list}
+    assert "pitch_calibrations" in tables
 
 
 def test_work_once_gpu_refuse_un_fichier_trop_lourd(video: Path, monkeypatch) -> None:

@@ -54,3 +54,24 @@ responsables du match. La détection exige la carte NVIDIA du PC ; sans elle,
 le worker `local-gpu` refuse de démarrer (pas de repli silencieux sur le
 processeur). Voir [worker/README.md](../../worker/README.md) pour
 réinstaller les prérequis.
+
+## C7 — ByteTrack et délimitation du terrain
+
+Le suivi des joueurs utilise ByteTrack (paquet Roboflow `trackers`,
+Apache 2.0). `trackers` déclare la variante graphique d'OpenCV, incompatible
+avec la variante headless du worker : il s'installe SANS ses dépendances,
+une fois, dans l'environnement du worker :
+
+```powershell
+cd C:\dev\sunu-match
+.\worker\.venv\Scripts\python.exe -m pip install --no-deps trackers docstring_parser jsonargparse
+```
+
+S'il est absent, le worker retombe sur l'association gloutonne et le dit
+dans le résumé (`tracker`), sans échouer.
+
+Si le responsable a délimité le terrain sur la fiche du match, la détection
+ne compte que les personnes dont les pieds sont dans le contour (le ballon
+est gardé avec une marge de 5 %), le contour suit les mouvements de caméra,
+et le résumé l'indique (`pitch_calibrated`, `persons_excluded_offpitch`).
+Sans délimitation, la confiance est plafonnée à 0,5.

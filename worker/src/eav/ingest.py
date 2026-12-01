@@ -95,11 +95,11 @@ def concat_segments(segments: list[str | Path], out_path: str | Path) -> Path:
     listing = out_path.with_suffix(".txt")
     listing.write_text("".join(f"file '{s.resolve()}'\n" for s in segments), encoding="utf-8")
     try:
-        _run(["ffmpeg", "-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
+        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
               "-c", "copy", "-movflags", "+faststart", str(out_path)])
     except FfmpegError:
         # Repli : réencodage. Plus lent, mais on ne perd pas le match.
-        _run(["ffmpeg", "-hide_banner", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
+        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
               "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
               "-c:a", "aac", "-movflags", "+faststart", str(out_path)])
     finally:
@@ -111,7 +111,7 @@ def make_proxy(src: str | Path, out_path: str | Path, height: int = 720, fps: fl
     """Proxy d'analyse : c'est sur lui que tourne toute la vision, jamais sur le master."""
     out_path = Path(out_path)
     _run([
-        "ffmpeg", "-hide_banner", "-y", "-i", str(src),
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
         "-vf", f"scale=-2:{height}:flags=bicubic,fps={fps}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
         "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", str(out_path),
@@ -126,7 +126,7 @@ def make_hls(src: str | Path, out_dir: str | Path, variants: tuple[int, ...] = (
     for h in variants:
         (out_dir / f"{h}p").mkdir(exist_ok=True)
         _run([
-            "ffmpeg", "-hide_banner", "-y", "-i", str(src),
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
             "-vf", f"scale=-2:{h}",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
             "-c:a", "aac", "-b:a", "96k",
@@ -155,7 +155,7 @@ def make_thumbs(src: str | Path, out_dir: str | Path, count: int = 6) -> list[Pa
     for i in range(count):
         t = info.duration_s * (i + 0.5) / count
         p = out_dir / f"thumb_{i:02d}.jpg"
-        _run(["ffmpeg", "-hide_banner", "-y", "-ss", f"{t:.3f}", "-i", str(src),
+        _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", str(src),
               "-frames:v", "1", "-vf", "scale=-2:360", "-q:v", "4", str(p)], timeout=120)
         paths.append(p)
     return paths

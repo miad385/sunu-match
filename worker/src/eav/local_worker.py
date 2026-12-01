@@ -218,7 +218,7 @@ def work_once(jobs: JobClient, storage: IngestStorage) -> WorkStatus:
                 "type": "detect", "max_attempts": 1,
             }])
         jobs.complete(job.id, cost_cents=0, gpu_seconds=0)
-        LOGGER.info("Job %s terminé, calcul CPU : %.2f s.", job.id, compute_seconds)
+        LOGGER.info("Job %s · ingestion terminée en %.0f s", job.id, compute_seconds)
         return "done"
     except (Exception, KeyboardInterrupt) as exc:
         if isinstance(exc, IngestionError):

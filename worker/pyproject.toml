@@ -20,7 +20,13 @@ dependencies = [
 # jamais la bibliothèque de détection AGPL. torch/torchvision CUDA s'installent séparément
 # depuis l'index officiel PyTorch (voir docs/worker/LANCER-LE-WORKER.md) ;
 # la CI n'installe PAS ce groupe.
-infer = ["rfdetr==1.12.1", "supervision>=0.29", "torch>=2.4", "transformers>=4.44"]
+# C7 (E-035) : ByteTrack vit dans le paquet Roboflow « trackers » (Apache 2.0) —
+# supervision 0.32 n'embarque plus de tracker. « trackers » déclare opencv-python
+# (variante graphique, exige libGL) alors que le worker utilise la variante
+# headless : installer avec --no-deps + docstring_parser + jsonargparse
+# (voir docs/worker/LANCER-LE-WORKER.md). La CI n'installe PAS ce groupe.
+infer = ["rfdetr==1.12.1", "supervision>=0.29", "torch>=2.4", "transformers>=4.44",
+         "trackers==2.7.1"]
 dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.11"]
 
 [build-system]
@@ -44,4 +50,9 @@ pythonpath = ["src", "."]
 # C6 : les tests marqués « gpu » exigent la carte NVIDIA locale et les poids
 # du modèle ; la CI les désélectionne avec -m "not gpu" (ils ne comptent pas
 # comme ignorés : c'est une désélection explicite, pas un skip).
-markers = ["gpu: exige le GPU local et les poids du modèle (désélectionné en CI)"]
+markers = [
+  "gpu: exige le GPU local et les poids du modèle (désélectionné en CI)",
+  # C7 : « infer » exige les paquets d'inférence locaux (supervision, trackers)
+  # que la CI n'installe pas — désélection explicite comme « gpu », pas de skip.
+  "infer: exige les paquets d'inférence locaux, supervision et trackers (désélectionné en CI)",
+]
