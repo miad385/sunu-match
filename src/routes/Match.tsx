@@ -7,6 +7,8 @@ import { RawMatchVideo } from '../components/RawMatchVideo'
 import { ProxyMatchVideo } from '../components/ProxyMatchVideo'
 import { PitchRadar, type RadarPoint } from '../components/PitchRadar'
 import { describeScore, goalsConfidence, parseDetectSummary, type DetectSummary } from '../lib/scoreDisplay'
+import { isValidPolygon, type NormPoint } from '../lib/pitchPolygon'
+import { PitchCalibration } from '../components/PitchCalibration'
 import type { Lineup, Match, MatchEvent, MatchTeam, PitchProfile, PlayerMatchStats, Recording } from '../lib/types'
 
 const EVENT_LABEL: Record<string, string> = {
@@ -44,6 +46,9 @@ export default function MatchPage() {
   const [canWrite, setCanWrite] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
+  const [detectJob, setDetectJob] = useState<{ status: string; error: string | null } | null>(null)
+  const [calibration, setCalibration] = useState<{ polygon: NormPoint[]; reference_ms: number } | null>(null)
+  const [showCalibrator, setShowCalibrator] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -89,8 +94,10 @@ export default function MatchPage() {
   const recordingStatus = recording?.status
 
   // Résumé de détection C6, déposé par le worker GPU à côté de l'aperçu.
+  // Rechargé quand une détection relancée (ex. après délimitation) se termine.
   useEffect(() => {
     if (!id || !recordingId || recordingStatus !== 'ready') return
+    if (detectJob && detectJob.status !== 'done' && detectJob.status !== 'failed') return
     let active = true
     void (async () => {
       try {
@@ -102,16 +109,34 @@ export default function MatchPage() {
       }
     })()
     return () => { active = false }
-  }, [id, recordingId, recordingStatus])
+  }, [id, recordingId, recordingStatus, detectJob])
 
-  // Le bouton « Relancer l'analyse » (E-031) est réservé aux responsables du match.
+  // Délimitation du terrain (D-21) : chargée dès que l'aperçu existe.
   useEffect(() => {
-    if (!id || recordingStatus !== 'failed') return
+    if (!recordingId || !recording?.proxy_uri) return
+    let active = true
+    void (async () => {
+      const { data } = await supabase.from('pitch_calibrations')
+        .select('polygon, reference_ms').eq('recording_id', recordingId).maybeSingle()
+      if (!active) return
+      if (data && isValidPolygon(data.polygon)) {
+        setCalibration({ polygon: data.polygon, reference_ms: data.reference_ms })
+      } else {
+        setCalibration(null)
+      }
+    })()
+    return () => { active = false }
+  }, [recordingId, recording?.proxy_uri])
+
+  // « Relancer l'analyse » et « Délimiter le terrain » sont réservés aux
+  // responsables du match (D-13) : on le sait dès que le match est chargé.
+  useEffect(() => {
+    if (!id) return
     let active = true
     void supabase.rpc('can_write_match', { p_match: id })
       .then(({ data }) => { if (active) setCanWrite(Boolean(data)) })
     return () => { active = false }
-  }, [id, recordingStatus])
+  }, [id])
 
   useEffect(() => {
     if (!recordingId || recordingMatchId !== id) return
@@ -122,7 +147,20 @@ export default function MatchPage() {
         .eq('id', recordingId).eq('match_id', recordingMatchId).maybeSingle()
       if (!active) return
       if (current) setRecording(current as Recording)
-      if (current?.status === 'ready') { setIngestJob(null); return }
+      if (current?.status === 'ready') {
+        setIngestJob(null)
+        // C7 / E-034 : la détection a sa propre vie. On suit son dernier job
+        // pour afficher « détection interrompue » sans cacher l'aperçu.
+        const { data: djob } = await supabase.from('jobs').select('status, error')
+          .eq('recording_id', recordingId).eq('type', 'detect')
+          .order('id', { ascending: false }).limit(1).maybeSingle()
+        if (!active) return
+        setDetectJob(djob)
+        if (djob?.status === 'queued' || djob?.status === 'running') {
+          timer = window.setTimeout(() => { void refresh() }, 5_000)
+        }
+        return
+      }
       if (current?.status === 'uploaded' || current?.status === 'ingesting' || current?.status === 'failed') {
         const { data: job } = await supabase.from('jobs').select('status, error')
           .eq('recording_id', recordingId).eq('type', 'ingest').order('id', { ascending: false })
@@ -197,9 +235,20 @@ export default function MatchPage() {
       setRetryError("La relance a été refusée. Seuls les responsables du match peuvent relancer une analyse en échec.")
       return
     }
-    setRecording({ ...recording, status: 'uploaded' })
+    // 0018 : la relance refait le type qui a échoué. Ingestion → 'uploaded' ;
+    // détection → l'enregistrement reste 'ready', on suit le nouveau job.
+    if (recording.status === 'failed') {
+      setRecording({ ...recording, status: 'uploaded' })
+    } else {
+      setDetectJob({ status: 'queued', error: null })
+    }
   }
-  const statusHint = recording?.status === 'ready' ? undefined
+  const statusHint = recording?.status === 'ready'
+    ? (detectJob?.status === 'failed'
+      ? 'La détection a été interrompue. L’aperçu reste disponible — tu peux la relancer.'
+      : detectJob?.status === 'queued' || detectJob?.status === 'running'
+        ? 'Détection des joueurs en cours.'
+        : undefined)
     : recording?.status === 'failed' ? (ingestJob?.error || 'L’analyse a échoué. La lecture brute reste disponible.')
     : recording?.status === 'ingesting' || ingestJob?.status === 'running' ? STATUS_HINT.processing
     : recording?.status === 'uploaded' ? STATUS_HINT.uploaded
@@ -234,7 +283,7 @@ export default function MatchPage() {
             {statusHint}
           </p>
         )}
-        {recording?.status === 'failed' && canWrite && (
+        {(recording?.status === 'failed' || detectJob?.status === 'failed') && canWrite && (
           <button type="button" className="btn-primary mt-3 w-full" disabled={retrying} onClick={() => { void onRetry() }}>
             {retrying ? 'Relance en cours…' : 'Relancer l’analyse'}
           </button>
@@ -247,12 +296,38 @@ export default function MatchPage() {
         )}
       </section>
 
-      {recording?.status === 'ready' && recording.proxy_uri ? (
+      {recording?.proxy_uri ? (
         <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri}`}
           matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri} fallback={rawVideo} />
       ) : legacyHls ? (
         <video id="match-video" controls playsInline className="w-full rounded-2xl border border-line bg-black" />
       ) : rawVideo}
+
+      {/* D-21 : délimitation du terrain. Sans elle, on prévient que des
+          personnes hors du match peuvent être comptées (E-038). */}
+      {recording?.proxy_uri && !calibration && !showCalibrator && (
+        <p className="rounded-xl bg-night px-3 py-2 text-sm text-white/70">
+          Terrain non délimité : des personnes hors du match peuvent être comptées.
+        </p>
+      )}
+      {recording?.proxy_uri && canWrite && !showCalibrator && (
+        <button type="button" className="btn-primary w-full" onClick={() => setShowCalibrator(true)}>
+          {calibration ? 'Modifier la délimitation du terrain' : 'Délimiter le terrain'}
+        </button>
+      )}
+      {showCalibrator && recording && (
+        <PitchCalibration
+          matchId={match.id}
+          recordingId={recording.id}
+          initialPolygon={calibration?.polygon}
+          onSaved={(points, referenceMs) => {
+            setCalibration({ polygon: points, reference_ms: referenceMs })
+            setDetectJob({ status: 'queued', error: null })
+            setShowCalibrator(false)
+          }}
+          onCancel={() => setShowCalibrator(false)}
+        />
+      )}
 
       {pitch && radarPoints.length > 0 && (
         <section className="space-y-2">
