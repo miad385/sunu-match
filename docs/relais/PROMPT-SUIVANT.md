@@ -1,126 +1,136 @@
 # PROMPT DU PROCHAIN CYCLE — à coller tel quel au constructeur (Kimi ou GPT)
 
-> Écrit par Claude. Il fonctionne avec n'importe quel constructeur qui a accès au
-> dossier du projet. Il remplace le précédent à chaque cycle.
+> **ÉTAT AU 01/12, 11 h 30 : AUCUN CYCLE À LANCER.** C5 est clôturé par Kimi et
+> validé par Claude. On attend les tests de Miad sur la préview C5, puis le
+> prompt C6 de Claude. Un constructeur qui lit ce fichier dans cet état **ne
+> fait rien** et le dit.
+>
+> Le prompt de reprise de C5, exécuté par Kimi, est conservé ci-dessous pour mémoire.
 
 ```
-RELAIS SUNU MATCH — CYCLE C5 « ANALYSE AUTOMATIQUE (INGESTION) » — Kimi ou GPT
+RELAIS SUNU MATCH — REPRISE ET CLÔTURE DU CYCLE C5 — constructeur : KIMI
 
-Tu es le CONSTRUCTEUR. Claude a contrôlé C4, et le sprint 2 est fusionné dans
-main (PR #2, D-15). Objectif de C5 : quand une vidéo est entièrement envoyée,
-l'ingestion se lance toute seule. Elle produit un aperçu lisible par TOUTE
-l'équipe du match. Le tout SANS AUCUNE DÉPENSE (D-16) : le worker tourne sur ce
-PC, pas dans le nuage.
-Dossier de travail : C:\dev\sunu-match.
+Tu es le CONSTRUCTEUR. Claude, architecte-contrôleur, écrit les prompts et
+contrôle sur GitHub. Miad (Mohamed Ibn Abdallah Diouf) décide et teste. Tu
+reprends un cycle que GPT (Codex) a dû arrêter : il a atteint sa limite de
+messages. Ce prompt te dit tout ce qu'il faut savoir pour continuer.
 
-══ ÉTAPE 0 — DÉMARRAGE STANDARD (RELAIS.md §5) ══
-1. git fetch origin. Dernier commit de origin/main attendu :
-   « relais: prompt C5 », écrit par Claude. Sinon : ARRÊTE-TOI.
-2. git checkout main, git pull --ff-only, puis git checkout -b c5-ingestion.
-   Les cycles partent désormais de main. sprint-2-roles est clos : n'y pousse
-   plus rien.
-3. Lis PASSATION.md, DECISIONS.md (D-01 à D-16, acquises) et ECARTS.md
-   (ouverts : E-004, E-026, E-027, E-028).
-4. Plan court (20 lignes au plus) dans le commit « relais: reprise du cycle C5 »,
-   puis exécution sans attendre.
+══ LE PROJET EN 10 LIGNES ══
+SUNU MATCH est une PWA de captation et d'analyse de matchs de foot amateur
+(Sénégal). Stack : React + TypeScript + Vite, Supabase (Postgres avec RLS,
+Auth, Storage), worker Python 3.12 (FFmpeg, OpenCV), Netlify.
+Dépôt : github.com/miad385/sunu-match. Dossier local : C:\dev\sunu-match
+(JAMAIS l'ancien dossier OneDrive).
+- Cycles C0 à C2 : socle, base, RLS, rôles.
+- Cycle C3 : connexion Google et compte super admin de Miad.
+- Cycle C4 : espaces filtrés, captation en segments de 60 s, relecture brute.
+  Le sprint 2 est fusionné dans main (PR #2).
+- Cycle C5, en cours : une vidéo entièrement envoyée est mise en file, puis
+  un worker LOCAL (sur ce PC, sans dépense) en fait un aperçu MP4 et les pics
+  sonores, que toute l'équipe du match peut lire.
+Les règles du relais sont dans RELAIS.md.
+- Hiérarchie de la vérité : Git poussé > résultat des commandes > documents >
+  affirmations. Non poussé = n'existe pas.
+- Un seul constructeur à la fois.
 
-══ ÉTAPE 1 — MISE EN FILE AUTOMATIQUE ══
-a) Migration NOUVELLE 0016 (autorisée pour ce cycle, AUCUNE migration existante
-   modifiée). Un seul job « ingest » actif par enregistrement : index unique
-   partiel sur jobs(recording_id, type) pour les statuts queued et running.
-   Écris d'abord un test qui prouve le doublon possible sur le code actuel.
-b) Côté client, Record.tsx, pour la captation ET pour l'import : quand le
-   dernier segment est envoyé et que recordings.status passe à « uploaded »,
-   appelle rpc('enqueue_job', { p_match_id, p_type: 'ingest', p_recording_id }).
-   Un doublon refusé par l'index n'est pas une erreur pour l'utilisateur.
-   Un segment encore en file locale (hors ligne) → la mise en file attend
-   l'envoi complet.
-c) Applique 0016 (supabase db push), puis node scripts/relais-check.mjs
-   --update-lock. Mets la sortie de « supabase migration list » dans le rapport.
+══ CE QUE GPT A FAIT EN C5 (contrôlé par Claude sur GitHub) ══
+Branche c5-ingestion, partie de main @ 26f9f96. 6 commits, de a60f6a1 à 9c664dc.
+- 0016_local_ingestion.sql, appliquée en base et verrouillée :
+  - un seul job « ingest » actif par enregistrement ;
+  - enqueue_job vérifie que tous les segments sont envoyés ;
+  - claim_next_job('local') ne prend que les ingestions ;
+  - le bucket proxies accepte JPEG et JSON.
+- Client : mise en file automatique à la fin de l'envoi (src/lib/upload.ts),
+  aperçu privé et pics sonores (ProxyMatchVideo.tsx, Match.tsx), correctif de
+  création de match privé (NewMatch.tsx, E-029).
+- Worker : python -m eav.cli work (worker/src/eav/local_worker.py), avec
+  3 tests. Mode d'emploi : docs/worker/LANCER-LE-WORKER.md.
+- Bout en bout prouvé sur Supabase : 3 segments synthétiques, job done,
+  enregistrement ready, aperçu lisible par le joueur aligné et refusé à un
+  tiers. Mesures dans docs/bench.md.
+- PR #3 (c5-ingestion → main) ouverte, fusionnable.
 
-══ ÉTAPE 2 — WORKER LOCAL ══
-Nouvelle commande : python -m eav.cli work [--once] [--poll-seconds 10]
-- claim_next_job(p_provider => 'local') avec la clé service_role, lue dans .env
-  et jamais affichée.
-- Télécharge les segments du job (bucket « segments ») dans un dossier
-  temporaire, puis lance run_ingest SANS HLS.
-- Dépose dans le bucket « proxies », sous <match_id>/<recording_id>/ :
-  proxy.mp4, les vignettes et highlights_candidates.json. Les chemins doivent
-  commencer par match_id : la politique de lecture du bucket en dépend
-  (can_read_match).
-- recordings : proxy_uri, status = 'ready', duration_ms ; complete_job avec un
-  coût de 0 et la durée de calcul réelle.
-- E-028 : si proxy.mp4 dépasse 50 Mo, fail_job avec un message explicite,
-  status = 'failed'. Les segments et la lecture brute restent intacts : on
-  ne supprime jamais un segment.
-- Toute autre erreur : fail_job, status = 'failed', message lisible. Le worker
-  ne s'arrête pas pour autant en mode boucle.
-- Ne modifie pas run_ingest. Les 42 tests worker existants restent verts.
-- Tests pytest : Supabase et le stockage simulés, sur une vidéo synthétique
-  générée par le test (aucun binaire dans Git). Couvre le succès, le proxy trop
-  lourd et un segment manquant.
+══ CE QUI MANQUE — TON TRAVAIL ══
+GPT s'est arrêté pendant le contrôle final. Claude a trouvé ceci :
+- 🔴 E-030 : la CI GitHub est ROUGE sur 9c664dc, job « worker » :
+  « 27 passed, 15 skipped, 3 errors » ; FileNotFoundError: 'ffmpeg'.
+  La CI n'installe pas FFmpeg :
+  - les 15 tests FFmpeg y sont ignorés depuis le début ;
+  - les 3 nouveaux tests du worker local échouent.
+- Le contrôle complet final n'a jamais été prouvé.
+- La préview C5 n'est pas déployée.
+- Le rapport C5 n'a pas été écrit.
 
-══ ÉTAPE 3 — LECTURE POUR TOUTE L'ÉQUIPE ══
-a) Match.tsx, ordre de priorité :
-   1. proxy (URL signée du bucket « proxies », 1 h), lisible par quiconque
-      peut lire le match : joueurs et coéquipiers compris ;
-   2. lecture brute (D-13), pour les responsables ;
-   3. sinon, le message adapté au statut.
-b) Statuts affichés :
-   - uploaded → « Vidéo reçue, en attente d'analyse » ;
-   - ingesting ou job running → « Analyse en cours » ;
-   - ready → aperçu + pics sonores en marqueurs mm:ss cliquables ;
-   - failed → message, et la lecture brute reste proposée aux responsables.
-   Le worker passe recordings.status à 'ingesting' au début du job.
-c) E-026 : le sondage s'arrête quand le statut est ready ou failed (ou passe
-   par Realtime).
-d) Tests contre la vraie base, sur des comptes synthétiques préfixés : URL
-   signée du proxy ACCORDÉE au propriétaire et au joueur aligné, REFUSÉE à un
-   compte sans lien. N'en retire aucun.
+══ ÉTAPE 0 — DÉMARRAGE STANDARD ══
+1. cd C:\dev\sunu-match ; git fetch origin.
+   Le dernier commit de origin/c5-ingestion doit être celui de Claude :
+   « relais: contrôle C5 + reprise Kimi ». Sinon : ARRÊTE-TOI.
+2. git status : s'il reste des modifications locales de GPT, NE LES SUPPRIME
+   PAS. Applique RELAIS.md §5.2 : sauvegarde dans une branche wip/, et
+   signale-le. Le fichier .git/c5-smoke.mjs (script d'essai de GPT, hors Git)
+   peut rester où il est.
+3. git checkout c5-ingestion ; git pull --ff-only.
+4. Lis, dans cet ordre : RELAIS.md, docs/relais/PASSATION.md, DECISIONS.md
+   (D-01 à D-16, acquises : ne les rediscute pas), ECARTS.md (E-030, E-031).
+5. node scripts/relais-check.mjs : il doit être vert, ou seulement orange
+   sur G1 si tu as sauvegardé du wip.
 
-══ ÉTAPE 4 — BOUT EN BOUT ET MESURE ══
-1. Avec un compte synthétique : crée un match, envoie une vidéo synthétique de
-   2 min 10 (3 segments), lance « eav.cli work --once ». Vérifie, preuves dans
-   le rapport :
-   - job done ;
-   - recordings.status = ready ;
-   - URL signée du proxy accordée au joueur aligné.
-2. Dans docs/bench.md, mesure le temps de calcul par minute de vidéo. Cette
-   valeur servira à chiffrer C6 en $ HT.
-3. AUCUN import de la vidéo SN Boys sur la plateforme (D-11).
+══ ÉTAPE 1 — E-030 : CI VERTE, SANS TEST IGNORÉ ══
+a) Dans .github/workflows/ci.yml, job « worker », avant pip install, ajoute :
+     - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+   N'ajoute AUCUN skip, et ne supprime aucun test.
+b) Commit « ci(worker): installe FFmpeg, plus aucun test ignoré », puis push.
+c) Attends la fin de la CI sur GitHub. Attendu, job worker :
+   45 passed, 0 skipped. Copie la ligne de résumé pytest de la CI dans le
+   rapport.
+   - Si un test échoue en CI alors qu'il passe en local : corrige la cause,
+     pas le test.
+   - Même échec 3 fois : ARRÊTE-TOI.
 
-══ ÉTAPE 5 — AUTOCONTRÔLE, PASSATION, PR, PRÉVIEW ══
-1. node scripts/relais-check.mjs --full : tout doit être vert. M1 doit
-   montrer 16 migrations verrouillées.
-2. PASSATION.md, JOURNAL.md (ligne « C5 ») et ECARTS.md (E-026 RÉSOLU ;
-   E-028 : le volet C5 RÉSOLU, le volet du vrai match reste OUVERT).
-3. Dernier commit : « relais: passation cycle C5 », push de c5-ingestion.
-4. Ouvre la PR c5-ingestion → main. NE LA FUSIONNE PAS.
-5. Préview : netlify deploy --alias c5-<sha court> (déploiement de branche,
-   JAMAIS --prod). Mets l'URL et l'état « ready » dans le rapport.
-6. docs/worker/LANCER-LE-WORKER.md : comment Miad lance le worker sur son PC,
-   en 3 commandes au plus, et comment il l'arrête.
+══ ÉTAPE 2 — CONTRÔLE COMPLET ══
+node scripts/relais-check.mjs --full. Tout doit être vert : M1 = 16
+migrations intactes ; X3 et X4 sans test ignoré.
 
-══ HORS PÉRIMÈTRE C5 (ne pas commencer) ══
-- Détection des joueurs, suivi, statistiques (GPU), HLS, R2.
-- Déploiement Modal : tu peux préparer modal_app.py pour appeler la même
-  fonction que « work --once », mais tu ne déploies rien et ne crées aucun
-  compte.
-- Mise en production (D-14).
+══ ÉTAPE 3 — PRÉVIEW (JAMAIS LA PRODUCTION) ══
+npm run build, puis :
+  netlify deploy --dir dist --alias c5-<sha court> --message "SUNU MATCH C5 - <sha complet>"
+JAMAIS --prod : la mise en production attend le go de Miad (D-14).
+Vérifie l'état « ready ». Mets l'URL https://c5-<sha>--sunu-match.netlify.app
+dans le rapport.
+
+══ ÉTAPE 4 — PASSATION ══
+1. JOURNAL.md : ajoute une ligne « C5 (clôture) » avec Kimi.
+2. ECARTS.md :
+   - E-030 → RÉSOLU, avec le lien vers l'exécution CI verte ;
+   - E-031 reste OUVERT, pour C6 : NE crée PAS de migration.
+3. PASSATION.md : détenteur = Claude (contrôle), et SHA final.
+4. Dernier commit : « relais: passation cycle C5 (clôture) », puis push.
+   Relance relais-check : D1 doit être vert.
+5. Mets à jour la description de la PR #3. NE LA FUSIONNE PAS.
 
 ══ POINTS D'ARRÊT ══
-Mise en production · toute dépense ou création de compte · SSO Netlify ·
-suppression de données réelles · migration autre que 0016 · modification d'une
-migration verrouillée · conflit de fusion · SHA de départ inattendu · même
-erreur 3 fois.
+Mise en production · toute dépense ou création de compte · nouvelle migration
+ou modification d'une migration · suppression de données réelles · SSO Netlify
+· conflit de fusion · SHA de départ inattendu · même erreur 3 fois.
+Ne lance pas le worker sur de vraies vidéos. Pas de vidéo SN Boys sur la
+plateforme (D-11).
 
-══ RAPPORT ══
-Format docs/relais/MODELE-RAPPORT.md, avec les 10 sections. La section 4
-contient la sortie COMPLÈTE de relais-check --full et les preuves de l'étape 4.
-Termine par « À TESTER PAR MIAD » : 5 actions au plus, avec l'URL de la préview
-C5. Au minimum :
-- lancer le worker sur son PC (renvoi au doc de l'étape 5.6) ;
-- filmer 2 min à la webcam → l'aperçu apparaît tout seul, avec les marqueurs ;
-- ouvrir le même match avec un compte joueur de démonstration → l'aperçu est
-  lisible.
+══ ÉCONOMIE DE CRÉDITS KIMI ══
+- Ne lis pas les fichiers vidéo, les journaux complets ni package-lock.json :
+  utilise grep et tail.
+- Ce cycle est court : aucune refonte, aucun ajout de fonctionnalité.
+
+══ RAPPORT (pour Claude, via Miad) ══
+Format docs/relais/MODELE-RAPPORT.md, avec ses 10 sections :
+- section 2 : SHA final et lien de la CI verte ;
+- section 4 : sortie COMPLÈTE de relais-check --full.
+Termine par « À TESTER PAR MIAD », 4 actions au plus, avec l'URL de la
+préview C5 :
+1. lancer le worker sur son PC (renvoi à docs/worker/LANCER-LE-WORKER.md) ;
+2. filmer 2 min à la webcam ; l'aperçu doit apparaître tout seul, avec les
+   pics en mm:ss cliquables ;
+3. ouvrir le même match avec un compte joueur de démonstration ; l'aperçu
+   doit être lisible ;
+4. arrêter le worker et filmer : la fiche doit rester sur « en attente
+   d'analyse », sans erreur.
 ```

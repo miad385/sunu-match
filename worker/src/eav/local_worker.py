@@ -1,0 +1,230 @@
+"""Exécute la file d'ingestion privée sur le poste local."""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import tempfile
+import time
+from dataclasses import replace
+from pathlib import Path
+from typing import Literal, Self
+from urllib.parse import quote, urlsplit
+from uuid import UUID
+
+import httpx
+
+from .config import SETTINGS, PitchProfile, Settings
+from .jobs import JobClient
+from .pipeline import PipelineResult, run_ingest
+
+LOGGER = logging.getLogger(__name__)
+MAX_FILE_BYTES = 50_000_000
+SEGMENT_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
+WorkStatus = Literal["idle", "done", "failed"]
+
+
+class IngestionError(RuntimeError):
+    """Motif sans secret que l'utilisateur peut lire."""
+
+
+def load_work_settings() -> Settings:
+    """Lit les paramètres Supabase du shell ou du .env à la racine."""
+    env_path = next((path for path in (Path(".env"), Path("../.env")) if path.is_file()), None)
+    values: dict[str, str] = {}
+    if env_path:
+        for line in env_path.read_text(encoding="utf-8-sig").splitlines():
+            key, separator, value = line.partition("=")
+            if separator and key.strip() in {"SUPABASE_URL", "VITE_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"}:
+                values[key.strip()] = value.strip().strip("\"'")
+    url = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL")
+           or values.get("SUPABASE_URL") or values.get("VITE_SUPABASE_URL") or "").rstrip("/")
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or values.get("SUPABASE_SERVICE_ROLE_KEY")
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+            or parsed.path or parsed.query or parsed.fragment or not key):
+        raise IngestionError("Renseigne l’URL HTTPS Supabase et la clé de service dans le fichier .env local.")
+    return replace(SETTINGS, supabase_url=url, supabase_service_key=key)
+
+
+class IngestStorage:
+    """Transfère des objets privés sans conserver d'URL dans les journaux."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.http = httpx.Client(
+            base_url=f"{settings.supabase_url}/storage/v1",
+            headers={
+                "apikey": settings.supabase_service_key,
+                "authorization": f"Bearer {settings.supabase_service_key}",
+            },
+            timeout=60,
+        )
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.http.close()
+
+    def download_segment(self, name: str, destination: Path) -> None:
+        """Télécharge un segment vers un fichier temporaire sur disque."""
+        with self.http.stream("GET", f"/object/authenticated/segments/{quote(name)}") as response:
+            if response.status_code in (400, 404):
+                raise FileNotFoundError
+            response.raise_for_status()
+            with destination.open("wb") as file:
+                for chunk in response.iter_bytes():
+                    file.write(chunk)
+
+    def upload_proxy_asset(self, source: Path, name: str, content_type: str) -> None:
+        """Dépose un résultat C5 dans le bucket privé des aperçus."""
+        with source.open("rb") as content:
+            response = self.http.post(
+                f"/object/proxies/{quote(name)}",
+                headers={
+                    "Content-Type": content_type,
+                    "Content-Length": str(source.stat().st_size),
+                    "x-upsert": "true",
+                    "Cache-Control": "max-age=3600",
+                },
+                content=content,
+            )
+        response.raise_for_status()
+
+
+def _pitch(jobs: JobClient, match_id: str) -> PitchProfile:
+    matches = jobs.select(
+        "matches", {"id": match_id}, "pitch_profiles(length_m,width_m,marking,surface,is_estimated)"
+    )
+    profile = matches[0].get("pitch_profiles") if matches else None
+    if not profile:
+        return PitchProfile(is_estimated=True)
+    return PitchProfile(**profile)
+
+
+def _download_segments(
+    jobs: JobClient, storage: IngestStorage, match_id: str, recording_id: str, directory: Path
+) -> list[Path]:
+    segments = jobs.select(
+        "recording_segments", {"recording_id": recording_id}, "idx,uploaded,uri", order="idx.asc"
+    )
+    if not segments:
+        raise IngestionError("Aucun segment vidéo reçu.")
+    prefix = f"segments/{match_id}/{recording_id}/"
+    inputs: list[Path] = []
+    for index, segment in enumerate(segments):
+        uri = segment.get("uri") or ""
+        filename = uri.removeprefix(prefix)
+        if (segment.get("idx") != index or not segment.get("uploaded") or not uri.startswith(prefix)
+                or not SEGMENT_NAME.fullmatch(filename)):
+            raise IngestionError(f"Segment {index + 1} manquant ou incomplet.")
+        destination = directory / f"{index:06d}{Path(filename).suffix}"
+        try:
+            storage.download_segment(uri.removeprefix("segments/"), destination)
+        except FileNotFoundError:
+            raise IngestionError(f"Segment {index + 1} introuvable dans le stockage.") from None
+        if destination.stat().st_size == 0:
+            raise IngestionError(f"Segment {index + 1} vide.")
+        inputs.append(destination)
+    return inputs
+
+
+def _upload_results(storage: IngestStorage, result: PipelineResult, directory: Path, prefix: str) -> int:
+    proxy = directory / "proxy.mp4"
+    if not proxy.is_file() or not proxy.stat().st_size:
+        raise IngestionError("Le worker n’a pas pu produire un aperçu vidéo.")
+    if proxy.stat().st_size > MAX_FILE_BYTES:
+        size = proxy.stat().st_size / 1_000_000
+        raise IngestionError(f"Aperçu de {size:.2f} Mo : l’offre actuelle accepte 50 Mo par fichier.")
+    if result.status != "done" or any(not stage.ok for stage in result.stages):
+        raise IngestionError("L’ingestion de la vidéo a échoué. Les segments restent disponibles.")
+    metadata = directory / "highlights_candidates.json"
+    thumbs = sorted((directory / "thumbs").glob("*.jpg"))
+    duration = next((stage.metrics["duration_s"] for stage in result.stages
+                     if stage.name == "ingest.concat"), 0)
+    if not metadata.is_file() or not thumbs or not duration:
+        raise IngestionError("Les résultats d’ingestion sont incomplets.")
+    for thumb in thumbs:
+        storage.upload_proxy_asset(thumb, f"{prefix}/thumbs/{thumb.name}", "image/jpeg")
+    storage.upload_proxy_asset(metadata, f"{prefix}/{metadata.name}", "application/json")
+    storage.upload_proxy_asset(proxy, f"{prefix}/{proxy.name}", "video/mp4")
+    return round(float(duration) * 1000)
+
+
+def work_once(jobs: JobClient, storage: IngestStorage) -> WorkStatus:
+    """Réserve, traite puis clôture au plus un travail d'ingestion."""
+    job = jobs.claim(provider="local", lease_seconds=3600)
+    if job is None:
+        return "idle"
+
+    recording_filter = None
+    try:
+        if job.type != "ingest" or not job.match_id or not job.recording_id:
+            raise IngestionError("Job d’ingestion incomplet.")
+        match_id = str(UUID(job.match_id))
+        recording_id = str(UUID(job.recording_id))
+        scope = {"id": recording_id, "match_id": match_id}
+        if not jobs.select("recordings", scope, "id"):
+            raise IngestionError("Cet enregistrement n’appartient pas au match.")
+        recording_filter = scope
+        jobs.update("recordings", scope, {"status": "ingesting"})
+        prefix = f"{match_id}/{recording_id}"
+        pitch = _pitch(jobs, match_id)
+        with tempfile.TemporaryDirectory(prefix="sunu-ingest-") as temporary:
+            directory = Path(temporary)
+            inputs = _download_segments(jobs, storage, match_id, recording_id, directory)
+            output = directory / "out"
+            start = time.monotonic()
+            result = run_ingest(inputs, output, pitch, with_hls=False)
+            compute_seconds = round(time.monotonic() - start, 2)
+            duration_ms = _upload_results(storage, result, output, prefix)
+        jobs.update("jobs", {"id": job.id}, {"payload": {**job.payload, "compute_seconds": compute_seconds}})
+        jobs.update("recordings", scope, {
+            "proxy_uri": f"proxies/{prefix}/proxy.mp4", "status": "ready", "duration_ms": duration_ms,
+        })
+        jobs.complete(job.id, cost_cents=0, gpu_seconds=0)
+        LOGGER.info("Job %s terminé, calcul CPU : %.2f s.", job.id, compute_seconds)
+        return "done"
+    except (Exception, KeyboardInterrupt) as exc:
+        if isinstance(exc, IngestionError):
+            message = str(exc)
+        elif isinstance(exc, KeyboardInterrupt):
+            message = "Ingestion interrompue sur le poste local."
+        else:
+            message = "Le worker n’a pas pu terminer l’ingestion. Les segments restent disponibles."
+        if recording_filter:
+            try:
+                jobs.update("recordings", recording_filter, {"status": "failed"})
+            except (httpx.HTTPError, ValueError):
+                LOGGER.error("Impossible de marquer l’enregistrement du job %s en échec.", job.id)
+        try:
+            jobs.fail(job.id, message, cost_cents=0, gpu_seconds=0)
+        except (httpx.HTTPError, ValueError):
+            LOGGER.error("Impossible de clôturer le job %s.", job.id)
+        LOGGER.warning("Job %s : %s", job.id, message)
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        return "failed"
+
+
+def run_worker(*, once: bool, poll_seconds: float) -> int:
+    """Lance le worker sans dépendre d'un service de calcul distant."""
+    settings = load_work_settings()
+    jobs = JobClient(settings)
+    try:
+        with IngestStorage(settings) as storage:
+            while True:
+                try:
+                    status = work_once(jobs, storage)
+                except (httpx.HTTPError, ValueError, TypeError, KeyError):
+                    LOGGER.error("Impossible d’interroger la file Supabase.")
+                    if once:
+                        return 1
+                    status = "idle"
+                if once:
+                    return int(status == "failed")
+                if status == "idle":
+                    time.sleep(poll_seconds)
+    finally:
+        jobs.close()

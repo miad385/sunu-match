@@ -7,11 +7,28 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C5** | **Kimi ou GPT** | **À DÉMARRER** : ingestion automatique sans dépense, avec un worker local (D-16). Exécuter `docs/relais/PROMPT-SUIVANT.md` sur une nouvelle branche `c5-ingestion`, à partir de `main`. **La mise en production attend toujours le go de Miad (D-14)** | 01/12/2026, 07 h 45 |
+| **C5** | **Miad (tests)** | **CLÔTURÉ par Kimi, VALIDÉ par Claude** (01/12, 11 h 30). Miad teste la préview `https://c5-637bbb4--sunu-match.netlify.app` (worker lancé, webcam 2 min, compte joueur, worker arrêté). Ensuite : fusion de la PR #3, puis prompt C6 de Claude. **Aucun constructeur ne démarre de cycle avant ce prompt** | 01/12/2026, 11 h 30 |
+
+## Plan C5
+
+1. Reproduire le doublon, puis préparer la migration 0016 et relier l’enfilement à l’envoi complet.
+2. Ajouter le worker local et tester le succès, la limite de taille et le segment manquant.
+3. Afficher l’aperçu privé et les pics selon les droits du match. Arrêter le sondage aux états terminaux.
+4. Vérifier les accès et le trajet entier avec des données synthétiques. Mesurer le temps de calcul sur CPU.
+5. Lancer l’autocontrôle, pousser la passation, ouvrir la PR et vérifier la prévisualisation.
 
 ## Tests de Miad sur la préview C4 (01/12, 07 h 30)
 - Webcam de 2 min 30 relue en 3 segments ✓ ; import d'une vidéo lu ✓ ; « Vidéo reçue » après actualisation ✓.
 - **Non testé à la main** : le refus d'un fichier de plus de 50 Mo (couvert par `tests/upload-limit.spec.ts`).
+
+## État prouvé de C5
+
+- Branche `c5-ingestion` depuis `main @ 26f9f96`. La passation est au dernier commit.
+- `0016_local_ingestion.sql` est appliquée et verrouillée. Les quinze migrations précédentes sont intactes.
+- Deux demandes concurrentes créaient deux jobs auparavant. Après la migration, une seule est acceptée.
+- Trois segments synthétiques sont envoyés via TUS hors mode admin. Le worker local conclut `done` et `ready`. Le joueur aligné lit l’aperçu et les pics. Le tiers est refusé. Mesures dans `docs/bench.md`.
+- La sonde des segments s’arrête après l’envoi. La sonde d’analyse s’arrête à `ready` ou `failed`.
+- Lancement Windows dans [LANCER-LE-WORKER.md](../worker/LANCER-LE-WORKER.md). Les liens de la PR et de la prévisualisation sont dans le rapport C5.
 
 ## Plan C4
 
@@ -24,7 +41,7 @@
 ## État PROUVÉ
 | Élément | État |
 |---------|------|
-| `main` | `bfe36f0` — sprint 1b fusionné (PR #1) |
+| `main` | `26f9f96` — sprint 2 fusionné (PR #2, D-15), point de départ C5 |
 | `sprint-2-roles` | Reprise C4 à `149c856`. Dernier correctif `84e0a10`. Le commit « relais: passation cycle C4 » relève le plancher des tests et clôture le cycle |
 | Phases du sprint 2 | A, B (`d396bdd`) puis C, D, E (`05d4376` à `9e9b40d`) : sur GitHub ✓ |
 | Relais | fusionné dans `sprint-2-roles` (`f68a97c`) ✓ ; ordre de lecture ajouté dans `AGENTS.md` ✓ |
@@ -47,6 +64,7 @@
 - Ingestion SN Boys terminée sans HLS. Les cinq étapes, l’indice de stabilité et les six pics sont consignés dans `docs/bench.md`.
 
 ## DÉCLARÉ, NON VÉRIFIÉ
+- Le parcours caméra et le clic sur les marqueurs dans la prévisualisation C5 restent à tester par Miad. La preuve C5 est un essai API/TUS synthétique.
 - La confirmation de Miad couvre sa première connexion Google. Le parcours complet de prévisualisation reste à tester, y compris la réception du lien magique.
 - Les six pics sonores restent à comparer aux buts par Miad.
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
@@ -60,6 +78,10 @@ Voir `docs/relais/DECISIONS.md`, D-01 à D-16. **Ne pas les rediscuter.**
 - **Captation à la webcam** : la caméra et le chrono marchent, mais la vidéo n'est jamais relue sur la fiche → E-021 (pas de lecteur sans analyse), E-020 (segments trop lourds pour l'offre Free).
 
 ## Prochaine action
-Claude contrôle C4 dans la PR #2. Miad teste Espaces et la vidéo sur la
-prévisualisation dont l’URL figure dans le rapport C4. Fusion réservée à Miad
-selon D-12. Dossier de travail : `C:\dev\sunu-match`.
+Claude contrôle la clôture C5 (CI run 46609516504, préview
+`https://c5-637bbb4--sunu-match.netlify.app` à l'état ready, derrière le SSO
+d'équipe — D-03) puis la PR `c5-ingestion → main` (#3, non fusionnée). Miad
+lance le worker (`docs/worker/LANCER-LE-WORKER.md`) et teste la
+prévisualisation avec un match fictif. Le plafond Free reste à traiter pour
+un vrai match (E-028). D-14 réserve la mise en production à un accord
+explicite.

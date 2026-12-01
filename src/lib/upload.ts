@@ -160,6 +160,13 @@ export async function processQueue(opts?: {
           const { error: matchError } = await supabase.from('matches')
             .update({ status: 'uploaded' }).eq('id', item.matchId).eq('status', 'recording')
           if (matchError) throw matchError
+          // Captation et import passent tous deux ici, même après une reprise hors ligne.
+          // Le dernier segment reste dans la file tant que l’enfilement n’est pas confirmé.
+          const { error: enqueueError } = await supabase.rpc('enqueue_job', {
+            p_match_id: item.matchId, p_type: 'ingest', p_recording_id: item.recordingId,
+          })
+          if (enqueueError && !(enqueueError.code === '23505'
+            && enqueueError.message.includes('jobs_one_active_ingest_per_recording'))) throw enqueueError
         }
         opts?.onItemDone?.(item)
         // Le fichier local n'est supprimé qu'après confirmation serveur.

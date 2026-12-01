@@ -50,6 +50,8 @@ class JobClient:
         if not row:
             return None
         row = row[0] if isinstance(row, list) else row
+        if not row or row.get("id") is None:
+            return None
         return Job(
             id=int(row["id"]),
             type=str(row["type"]),
@@ -79,6 +81,22 @@ class JobClient:
         params = {k: f"eq.{v}" for k, v in match.items()}
         r = self._http.patch(f"/{table}", params=params, json=values)
         r.raise_for_status()
+
+    def select(
+        self, table: str, match: dict[str, Any], fields: str, order: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Lit uniquement les colonnes et les lignes demandées pour le job."""
+        params = {k: f"eq.{v}" for k, v in match.items()}
+        params["select"] = fields
+        if order:
+            params["order"] = order
+        r = self._http.get(f"/{table}", params=params)
+        r.raise_for_status()
+        return r.json()
+
+    def close(self) -> None:
+        """Ferme la connexion HTTP du worker."""
+        self._http.close()
 
 
 class CostMeter:

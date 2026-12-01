@@ -14,18 +14,20 @@
     "0012_competitions_created_by.sql": "45e2650698232457fb9675b7ebbc30d110d4236fc800b6483d1b2fa7ca9443c3",
     "0013_propose_score_confirm.sql": "72581ea64f28f0a785acf5f3b196aa13dfa05a1c14f83aba13163e75962c01da",
     "0014_trigger_functions_grants.sql": "b4ebf65c05767c22e5ee3eb80a072f62e7e65adc13de06ee970515b0a6843bba",
-    "0015_handle_new_user_google.sql": "e04b0e5fccbe9d502cb7b9b99a784a5814ed7e863a3be74c5b73c0474920fc4b"
+    "0015_handle_new_user_google.sql": "e04b0e5fccbe9d502cb7b9b99a784a5814ed7e863a3be74c5b73c0474920fc4b",
+    "0016_local_ingestion.sql": "20bdd80de47e1aab8a9f12d7774f3f460a6e846e10827ed7a8e70b764050da1f"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 26,
-    "tests/rls.spec.ts": 33,
+    "tests/rls.spec.ts": 37,
     "worker/tests/test_events.py": 11,
     "worker/tests/test_geometry.py": 11,
     "worker/tests/test_ingest.py": 7,
     "worker/tests/test_render.py": 8,
     "tests/roles.spec.ts": 1,
     "tests/upload-limit.spec.ts": 2,
-    "worker/tests/test_shake.py": 3
+    "worker/tests/test_shake.py": 3,
+    "worker/tests/test_local_worker.py": 3
   },
-  "updated_at": "2026-12-01T06:37:41.155Z"
+  "updated_at": "2026-12-01T07:48:21.524Z"
 }

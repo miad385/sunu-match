@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
+import math
 import sys
 from pathlib import Path
 
@@ -29,7 +31,26 @@ def main(argv: list[str] | None = None) -> int:
     ing.add_argument("--pitch", default="105x68", help="dimensions du terrain, ex. 105x68 ou 40x20:small")
     ing.add_argument("--no-hls", action="store_true", help="ignorer la génération HLS (plus rapide)")
 
+    work = sub.add_parser("work", help="traite les ingestions sur ce poste")
+    work.add_argument("--once", action="store_true", help="traite au plus un job")
+    work.add_argument("--poll-seconds", type=float, default=10, help="intervalle si la file est vide")
+
     args = parser.parse_args(argv)
+
+    if args.command == "work":
+        if not math.isfinite(args.poll_seconds) or args.poll_seconds <= 0:
+            parser.error("--poll-seconds doit être strictement positif")
+        from .local_worker import IngestionError, run_worker
+
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        try:
+            return run_worker(once=args.once, poll_seconds=args.poll_seconds)
+        except KeyboardInterrupt:
+            return 130
+        except IngestionError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
 
     if args.command == "ingest":
         missing = [p for p in args.input if not Path(p).exists()]

@@ -222,6 +222,67 @@ afterAll(async () => {
 // ---------------------------------------------------------------------------
 const T = 30_000 // délai par test : réseau sénégalais tolérant
 
+describeDb('C5 · mise en file', () => {
+  test('refuse un doublon de job ingest actif, même avec deux demandes concurrentes', async () => {
+    const { data: recording, error: recordingError } = await ownerC.from('recordings').insert({
+      match_id: ids.matchPrivate, source: 'phone_app', status: 'uploaded',
+    }).select('id').single()
+    if (recordingError) throw new Error(recordingError.message)
+    const { error: segmentError } = await ownerC.from('recording_segments').insert({
+      recording_id: recording.id, idx: 0, uploaded: true,
+      uri: `segments/${ids.matchPrivate}/${recording.id}/0000.mp4`,
+    })
+    if (segmentError) throw new Error(segmentError.message)
+    const enqueue = () => ownerC.rpc('enqueue_job', {
+      p_match_id: ids.matchPrivate, p_type: 'ingest', p_recording_id: recording.id,
+    })
+    const requests = await Promise.all([enqueue(), enqueue()])
+    const result = requests.map(({ error }) => error ? error.code : 'accepté').sort()
+    expect(result).toEqual(['23505', 'accepté'])
+    const { data, error } = await ownerC.from('jobs').select('id')
+      .eq('recording_id', recording.id).eq('type', 'ingest').in('status', ['queued', 'running'])
+    expect(error).toBeNull()
+    expect(data).toHaveLength(1)
+  }, T)
+})
+
+describeDb('C5 · aperçu privé', () => {
+  let path: string | undefined
+
+  beforeAll(async () => {
+    path = `${ids.matchPrivate}/${ids.recording}/${RUN}-proxy.mp4`
+    const { error } = await admin.storage.from('proxies').upload(
+      path, Buffer.from('Aperçu synthétique pour vérifier les droits', 'utf8'),
+      { contentType: 'video/mp4' },
+    )
+    if (error) throw new Error(error.message)
+  }, T)
+
+  afterAll(async () => {
+    if (!path) return
+    const { error } = await admin.storage.from('proxies').remove([path])
+    if (error) throw new Error(error.message)
+  }, T)
+
+  test('signe l’aperçu pour le propriétaire du match', async () => {
+    const { data, error } = await ownerC.storage.from('proxies').createSignedUrl(path!, 3_600)
+    expect(error).toBeNull()
+    expect(Boolean(data?.signedUrl)).toBe(true)
+  }, T)
+
+  test('signe l’aperçu pour le joueur aligné', async () => {
+    const { data, error } = await playerC.storage.from('proxies').createSignedUrl(path!, 3_600)
+    expect(error).toBeNull()
+    expect(Boolean(data?.signedUrl)).toBe(true)
+  }, T)
+
+  test('refuse de signer l’aperçu pour le compte sans lien', async () => {
+    const { data, error } = await outsiderC.storage.from('proxies').createSignedUrl(path!, 3_600)
+    expect(Boolean(error)).toBe(true)
+    expect(Boolean(data?.signedUrl)).toBe(false)
+  }, T)
+})
+
 describeDb('Accès interdits (25/25 refus attendus)', () => {
   test('01 · le tiers lit le match privé', async () => {
     const { data } = await outsiderC.from('matches').select('id').eq('id', ids.matchPrivate)
