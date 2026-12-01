@@ -7,7 +7,35 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C7** | **Miad, puis Kimi ou GPT** | (1) **Miad fusionne la PR #4** (C6 validé et testé ; Claude ne peut pas le faire à sa place). (2) Puis un constructeur exécute `docs/relais/PROMPT-SUIVANT.md` (C7) sur une nouvelle branche `c7-terrain-suivi`, à partir de `main` | 01/12/2026, 17 h 15 |
+| **C7** | **Kimi** | **EN COURS** — terrain (délimitation D-21, E-038), suivi durable (E-035), E-034 et E-037. Branche `c7-terrain-suivi` depuis `main @ c256db2` (PR #4 fusionnée par Miad) | 01/12/2026, 17 h 25 |
+
+## Plan C7 (reprise par Kimi)
+
+1. Migration 0018 (seule autorisée) : `expire_stale_jobs` ne met l'enregistrement
+   en `failed` que pour un job ingest ; `retry_analysis` relance le type échoué
+   (detect si `proxy_uri` existe) ; table `pitch_calibrations` (recording_id
+   unique, polygon jsonb ≥ 4 points normalisés 0-1, reference_ms, RLS lecture
+   `can_read_match` / écriture `can_write_match`). Tests RLS d'abord, puis push,
+   puis `--update-lock` (M1 = 18).
+2. Interface : bouton « Délimiter le terrain » (responsables, aperçu existant),
+   tracé de polygone tactile sur l'image de référence, Annuler/Valider/Effacer,
+   bandeau « Terrain non délimité » sinon ; aperçu visible dès que `proxy_uri`
+   existe + bandeau « détection interrompue » (E-034). Tests vitest.
+3. Worker : compensation caméra (affine partielle, repli + confiance réduite),
+   filtre pieds-dans-polygone (ballon : marge 5 %), ByteTrack (licence vérifiée)
+   après le filtre, summary enrichi (pitch_calibrated, part exclue, durées de
+   pistes), confiance plafonnée à 0,5 sans délimitation, FFmpeg silencieux +
+   ligne lisible par étape (E-037). Tests pytest sans GPU.
+4. Mesure SN Boys locale (D-11) : 1 image de référence, polygone excluant le
+   2ᵉ terrain, `detect --pitch-polygon --reference-ms`, tableau AVANT/APRÈS
+   dans bench.md (cible : durée médiane ≥ 25 images, sinon dit honnêtement),
+   controle-c7.mp4 (polygone, exclus en gris, numéros stables).
+5. Tests de bout en bout par moi (D-20, comptes synthétiques uniquement) sur la
+   préview : import → tuiles ; délimitation → relance ; coupure GPU → aperçu
+   conservé + relance detect seule ; coupure ingest → échec + relance ;
+   « Score non mesuré ». Captures < 300 Ko dans docs/relais/captures/c7/.
+6. Autocontrôle --full vert, CI verte (ligne pytest), ECARTS E-034/E-035/E-037/
+   E-038 résolus, passation, PR non fusionnée, préview c7-<sha> (jamais --prod).
 
 ## État prouvé de C6
 
