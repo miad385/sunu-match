@@ -4,116 +4,120 @@
 > dossier du projet. Il remplace le précédent à chaque cycle.
 
 ```
-RELAIS SUNU MATCH — CYCLE C3 (REPRISE ET CLÔTURE) — constructeur : Kimi ou GPT
+RELAIS SUNU MATCH — CYCLE C4 « FILMER, ENVOYER, REVOIR » — constructeur : Kimi ou GPT
 
-Tu es le CONSTRUCTEUR. Claude, architecte-contrôleur, a contrôlé ton arrêt au
-point E-005 et tranché les décisions en attente, par délégation de Miad.
-Tu reprends C3 exactement là où il s'est arrêté.
+Tu es le CONSTRUCTEUR. Claude a contrôlé C3 v2 (validé) et intégré les retours
+de Miad après ses tests. Objectif de C4 : qu'un utilisateur puisse filmer,
+envoyer, puis REVOIR sa vidéo sur la fiche du match, sans aucune dépense, et
+que l'écran Espaces ne montre que SES appartenances.
+Dossier de travail : C:\dev\sunu-match (plus jamais le dossier OneDrive).
 
 ══ ÉTAPE 0 — DÉMARRAGE STANDARD (RELAIS.md §5) ══
-1. git fetch origin. Le dernier commit de origin/sprint-2-roles doit être le
-   commit de Claude : « relais: prompt C3 v2 — connexion Google faite, bootstrap admin ».
-   Si ce n'est pas le cas : ARRÊTE-TOI.
-2. git status doit être propre. Sinon, applique RELAIS.md §5.2 (sauvegarder,
-   ne rien supprimer).
-3. git pull --ff-only. Lis docs/relais/PASSATION.md, DECISIONS.md et ECARTS.md.
-4. Les décisions D-01 à D-09 sont ACQUISES : applique-les, ne les rediscute pas.
+1. git fetch origin. Dernier commit de origin/sprint-2-roles attendu :
+   « relais: contrôle C3 v2 + prompt C4 », écrit par Claude. Sinon : ARRÊTE-TOI.
+2. git status propre, puis git pull --ff-only.
+3. Lis PASSATION.md, DECISIONS.md (D-01 à D-12, acquises) et ECARTS.md (E-018 à E-022).
+4. Plan court (20 lignes au plus) dans le commit « relais: reprise du cycle C4 »,
+   puis exécution sans attendre : Claude a déjà validé le périmètre ci-dessous.
 
-══ ÉTAPE 1 — FINIR LES ÉCARTS DE C3 ══
-a) E-005 / D-01 : git push origin --delete sprint-1b-exec.
-   Claude a vérifié la preuve : arbre 2a1931d identique à main.
-b) E-013 : git rm --cached tsconfig.tsbuildinfo, ajoute *.tsbuildinfo à
-   .gitignore, commit chore(git).
-c) E-015 : supabase migration list.
-   - Si 0015 figure dans l'historique distant : rien à faire.
-   - Si elle n'y figure pas, alors que la fonction est bien en base :
-     supabase migration repair --status applied 0015. Cette commande enregistre
-     la migration sans la réexécuter. Ne relance PAS db push sur 0015.
-   - Ensuite : node scripts/relais-check.mjs --update-lock (M4 verrouille 0015).
-   Mets la sortie de migration list dans le rapport.
-d) E-014 : relance l'ingestion SN Boys SANS HLS. Elle s'était arrêtée pendant
-   le HLS (source à 60 i/s, 22 Mbit/s) :
-     python -m eav.cli ingest -i data/raw/snboys-match.mp4 -o data/out/snboys --pitch 105x68 --no-hls
-   D-09 : dimensions estimées.
-   Consigne dans docs/bench.md :
-   - durée, résolution, images par seconde, durée de chaque étape ;
-   - indice de stabilité ;
-   - horodatages des pics sonores en mm:ss.
-   Si l'ingestion dépasse 25 minutes, laisse-la tourner, note « en cours » et
-   poursuis.
-   AUCUN fichier de data/ dans Git.
+══ ÉTAPE 1 — E-019 : ESPACES NE MONTRE QUE MES APPARTENANCES ══
+a) Écris d'abord un test unitaire vitest de loadMySpaces() (src/lib/roles.ts),
+   avec le client Supabase simulé. Les requêtes renvoient des lignes de Miad ET
+   d'autres comptes (coéquipier, membre d'organisation). Attendus :
+   - seules les appartenances de l'utilisateur connecté ;
+   - aucune équipe en double.
+   Le test doit ÉCHOUER sur le code actuel : montre-le dans le rapport.
+b) Corrige : .eq('profile_id', <id de session>) sur org_members,
+   competition_staff et team_members. Dédoublonne par clé d'espace. Le mode
+   admin ne change RIEN à « mes » espaces : il ouvre l'accès, pas l'appartenance.
+c) Spaces.tsx, onglet organisation : remplace l'UUID tronqué par le nom
+   (profiles_public).
+d) Le test passe. Commit : fix(espaces): ne lister que mes appartenances.
 
-══ ÉTAPE 1-bis — COMPTE SUPER ADMIN (E-006, E-016, E-017) ══
-Miad s'est connecté par Google sur la préview le 01/12 à 01 h 07 : son compte
-existe. Avant d'exécuter le script, corrige deux défauts relevés par Claude.
-a) E-016 — fin de ligne Windows. scripts/bootstrap-admin.ts, seed.ts et
-   purge-seed.ts découpent .env avec split('\n'). Si .env est en CRLF, chaque
-   valeur garde un « \r » final : l'URL devient invalide et l'e-mail ne
-   correspond plus (« Compte introuvable »). Remplace par split(/\r?\n/) dans
-   les 3 fichiers. Commit : fix(scripts): lecture .env compatible CRLF.
-b) E-017 — succès affiché sans être vérifié. Dans bootstrap-admin.ts, les
-   upsert de platform_roles, org_members (et toute autre écriture) ignorent
-   { error } puis affichent « ✓ » quand même. Pour chaque écriture : si error,
-   alors throw. Aucun ✓ sans écriture réussie. Même commit ou commit séparé.
-c) Dans .env (jamais dans Git), renseigne :
-     SUPER_ADMIN_EMAIL=momojuve@gmail.com
-     SUPER_ADMIN_NAME=Mohamed Ibn Abdallah Diouf
-     SUPER_ADMIN_PHONE=+221779865067
-   SUPABASE_SERVICE_ROLE_KEY doit déjà y être. Ne l'affiche jamais, ne la
-   colle dans aucun rapport ni aucune conversation.
-d) node scripts/bootstrap-admin.ts
-   (Node < 22.6 : npx tsx scripts/bootstrap-admin.ts). Le script est idempotent.
-   - « Compte introuvable » malgré E-016 corrigé : ARRÊTE-TOI et signale-le.
-     Ne crée PAS le compte toi-même.
-e) PREUVE PAR LA BASE, pas par la sortie du script. En lecture seule, liste
-   tous les rôles du compte (platform_roles, org_members, rôles de compétition,
-   d'équipe et de match) avec le nom de l'entité. Mets le résultat de la
-   requête dans le rapport, section 4. Attendu au minimum : super_admin ;
-   owner SN Boys ; owner du club de test ; organisateur Coupe SN Boys 2026 ;
-   manager et capitaine d'une équipe ; joueur ; camera_operator et scorer.
-   Écart avec l'attendu → ne corrige pas les données à la main, décris-le.
-f) Les 3 comptes de démonstration @seed.sunu-match.test : vérifie qu'ils sont
-   bien distincts du compte de Miad et qu'aucun n'a super_admin.
+══ ÉTAPE 2 — E-020 / D-10 : LA CAPTATION TIENT DANS L'OFFRE FREE ══
+a) Segments de 60 s par défaut, réglables par VITE_SEGMENT_SECONDS (à ajouter
+   dans .env.example). Garde 4 Mbit/s : 60 s ≈ 30 Mo, sous le plafond de 50 Mo.
+b) Import d'un fichier de plus de 50 Mo : message clair AVANT l'envoi (« Fichier
+   de X Mo : l'offre actuelle accepte 50 Mo par fichier »). La vidéo reste dans
+   la file locale : on ne la perd pas, on ne réessaie pas 10 fois en silence.
+c) Un segment en erreur doit s'afficher en erreur dans la file, avec le motif.
+d) Test unitaire de la règle de taille. Commit : fix(capture): segments de 60 s
+   et limite de taille explicite.
 
-══ ÉTAPE 2 — AUTOCONTRÔLE, PASSATION, PR ══
-1. node scripts/relais-check.mjs --full. Corrige tout 🔴. Seule ligne 🟠
-   acceptée : G4 (OneDrive), traitée à l'étape 3.
-2. Mets à jour les fichiers du relais :
-   - PASSATION.md : état prouvé, nouveau SHA ;
-   - JOURNAL.md : ajoute la ligne « C3 (clôture) » ;
-   - ECARTS.md : E-005, E-006, E-013, E-014, E-015, E-016, E-017 passent en
-     RÉSOLU, avec preuve.
-3. Dernier commit du cycle : « relais: passation cycle C3 », puis push.
-   Relance relais-check : D1 doit être 🟢.
-4. Ouvre la PR sprint-2-roles → main, ou mets-la à jour. Dans sa description :
-   ce qu'apporte le sprint 2, les décisions D-01 à D-09, les écarts encore ouverts.
-   NE LA FUSIONNE PAS.
+══ ÉTAPE 3 — E-021 : REVOIR SA VIDÉO, ET DIRE LA VÉRITÉ ══
+a) Match.tsx : le statut « uploaded » ne promet plus une analyse qui n'existe
+   pas. Texte : « Vidéo reçue. L'analyse automatique arrive dans une prochaine
+   version ; tu peux déjà revoir ta vidéo ci-dessous. »
+b) LECTURE BRUTE, en dégradation gracieuse : si recording.hls_uri est vide et
+   que des segments sont envoyés (recording_segments.uploaded = true), lis-les
+   dans l'ordre (idx) dans le <video>, avec des URL signées
+   (storage createSignedUrl, 1 h), en passant au segment suivant à « ended ».
+   Libellé : « Lecture brute — avant analyse ». hls_uri reste prioritaire.
+   Les URL signées ne s'écrivent jamais en base ni dans les journaux.
+c) Contrôle RLS. Le bucket « segments » est privé, et sa politique de lecture
+   (0004) ne l'ouvre qu'au PROPRIÉTAIRE du match. C'est voulu en C4 : pas de
+   migration. Un compte qui n'est pas propriétaire, coéquipier compris, ne
+   doit pas obtenir d'URL signée. Il voit alors « Vidéo réservée au filmeur
+   pour l'instant », pas une erreur. Teste-le contre la vraie base, dans tests/rls.spec.ts
+   ou dans un nouveau fichier : AJOUTE des tests, n'en retire aucun.
+d) Commit : feat(match): lecture brute des segments avant analyse.
 
-══ ÉTAPE 3 — SORTIE DE ONEDRIVE (D-04, D-05) ══
-À faire seulement après le push de l'étape 2. Cette étape ne crée aucun commit.
-1. Cible : C:\dev\sunu-match. Si ce dossier existe déjà : ARRÊTE-TOI.
-2. git clone https://github.com/miad385/sunu-match C:\dev\sunu-match
-   puis git checkout sprint-2-roles.
-3. COPIE (pas de déplacement) .env et le dossier data\ vers le nouveau dossier.
-   Calcule le SHA-256 de data\raw\snboys-match.mp4 à la source et dans la copie :
-   les deux doivent être identiques.
-4. Dans C:\dev\sunu-match :
-   - npm ci ;
-   - environnement Python du worker : pip install -e ".[dev]" ;
-   - node scripts/relais-check.mjs --full : G4 ne doit plus apparaître, tout vert.
-5. NE SUPPRIME RIEN dans l'ancien dossier OneDrive : ni le dépôt, ni la vidéo
-   d'origine. Mets dans le rapport les deux chemins et les deux empreintes.
-6. Dis à Miad que les prochains cycles s'ouvriront dans C:\dev\sunu-match.
+══ ÉTAPE 4 — E-022 : INDICE DE STABILITÉ (erreur de Claude, kit C0) ══
+worker/src/eav/ingest.py, estimate_shake :
+- 60 instants répartis sur la vidéo. À chacun, positionne-toi par
+  CAP_PROP_POS_FRAMES et compare DEUX images CONSÉCUTIVES : plus de lecture
+  intégrale.
+- Retire la translation globale (cv2.phaseCorrelate) : un panoramique régulier
+  n'est pas un tremblement. L'indice mesure la variation de cette translation
+  d'un instant à l'autre, plus le résidu.
+- Tests pytest sur des vidéos synthétiques générées par le test (pas de
+  fichier binaire dans Git) :
+  - image fixe → < 0,15 ;
+  - panoramique lent régulier → < 0,35 ;
+  - secousses aléatoires → > 0,6.
+- Relance sur SN Boys (data/raw/snboys-match.mp4, --no-hls). Dans
+  docs/bench.md, ajoute la nouvelle valeur et la nouvelle durée de l'étape, sans
+  effacer l'ancienne ligne.
+Commit : fix(worker): indice de stabilité sur images consécutives.
+
+══ ÉTAPE 5 — E-018 : DÉPENDANCES ══
+npm audit fix SANS --force. Ensuite, liste chaque alerte restante : paquet,
+sévérité, dev ou prod, et correctif disponible ou non. Une montée de version
+majeure n'est faite que si lint, build et tests restent verts. Sinon, consigne-la
+pour Claude. Commit : chore(deps): correctifs d'audit sans rupture.
+
+══ ÉTAPE 6 — AUTOCONTRÔLE, PASSATION, PR ══
+1. node scripts/relais-check.mjs --update-lock pour relever le plancher de
+   tests. Il ne doit pas toucher aux empreintes des migrations : aucune
+   migration n'est créée ni modifiée en C4. Si une migration te semble
+   nécessaire : ARRÊTE-TOI et explique pourquoi.
+2. node scripts/relais-check.mjs --full : tout doit être vert.
+3. PASSATION.md, JOURNAL.md (ligne « C4 ») et ECARTS.md : E-018 à E-022 passent
+   en RÉSOLU, avec leurs preuves.
+4. Dernier commit : « relais: passation cycle C4 », puis push. D1 doit être vert.
+5. Mets à jour la description de la PR #2 : ajoute C4.
+   NE LA FUSIONNE PAS : la fusion met en production, c'est le geste de Miad
+   (D-12).
+6. Attends la préview Netlify du SHA final. Mets son URL, et l'état « ready »,
+   dans le rapport.
+
+══ HORS PÉRIMÈTRE C4 (ne pas commencer) ══
+Lancement automatique de l'analyse après envoi, déploiement du worker (Modal),
+HLS dans le nuage : c'est le cycle C5, qui impliquera une décision de dépense
+de Miad. Ne pas importer la vidéo SN Boys sur la plateforme (D-11).
 
 ══ POINTS D'ARRÊT ══
-Mise en production · toute dépense · SSO Netlify · suppression de données réelles
-· conflit de fusion · SHA de départ inattendu · même erreur 3 fois.
+Mise en production (dont fusion de PR) · toute dépense · SSO Netlify ·
+suppression de données réelles · migration nécessaire · conflit de fusion ·
+SHA de départ inattendu · même erreur 3 fois.
 
 ══ RAPPORT ══
 Format docs/relais/MODELE-RAPPORT.md, avec les 10 sections. La section 4
-contient la sortie COMPLÈTE de relais-check --full, exécuté DANS C:\dev\sunu-match,
-et le résultat de la requête des rôles (étape 1-bis e).
-Termine le rapport par un bloc « À TESTER PAR MIAD » : 5 actions au plus,
-chacune avec l'URL exacte de la préview et le résultat attendu (bandeau admin,
-Espaces avec SN Boys et la Coupe, invitation d'un joueur, création d'un match).
+contient la sortie COMPLÈTE de relais-check --full, plus la preuve que le test
+E-019 échouait avant le correctif. Termine par « À TESTER PAR MIAD » : 5 actions
+au plus, chacune avec l'URL de la NOUVELLE préview et le résultat attendu. Au
+minimum :
+- Espaces en mode normal, puis en mode admin : mêmes espaces, pas de doublon ;
+- webcam pendant 2 min 30 → Arrêter → la fiche du match relit les 3 segments ;
+- import d'un fichier de plus de 50 Mo → message clair.
 ```

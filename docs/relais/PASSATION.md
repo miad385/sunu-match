@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C3** | **Claude (contrôle)** | **CLÔTURÉ par GPT (Codex)**. Relecture de la PR avant toute fusion | 01/12/2026 |
+| **C4** | **Kimi ou GPT** | **À DÉMARRER.** C3 v2 contrôlé et validé par Claude (01/12, 01 h 50). Exécuter `docs/relais/PROMPT-SUIVANT.md` | 01/12/2026, 01 h 50 |
 
 ## État PROUVÉ
 | Élément | État |
@@ -31,14 +31,13 @@
 - Les six pics sonores restent à comparer aux buts par Miad.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-09. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-12. **Ne pas les rediscuter.**
+
+## Retours des tests de Miad (01/12, 01 h 45)
+- Connexion Google, bandeau admin, invitation et création de match : fonctionnent.
+- **Espaces** affiche des rôles et des équipes qui ne sont pas les siens → E-019.
+- **Captation à la webcam** : la caméra et le chrono marchent, mais la vidéo n'est jamais relue sur la fiche → E-021 (pas de lecteur sans analyse), E-020 (segments trop lourds pour l'offre Free).
 
 ## Prochaine action
-Claude contrôle la PR `sprint-2-roles → main` et le rapport C3. D-04 et D-05
-prévoient la copie locale vérifiée vers `C:\dev\sunu-match` après le push de
-cette passation. Les résultats de cette étape figurent dans le rapport C3.
-
-## Action de Miad
-Première connexion Google effectuée (D-07). Vérifier le bandeau admin, les
-espaces SN Boys, une invitation de joueur et la création d’un match privé sur
-la prévisualisation. Valider à l’image les pics listés dans `docs/bench.md`.
+Cycle C4 « Filmer, envoyer, revoir » : `docs/relais/PROMPT-SUIVANT.md`.
+Dossier de travail : `C:\dev\sunu-match`. La PR #2 reste ouverte, sans fusion (D-12).
