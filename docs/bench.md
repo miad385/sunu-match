@@ -36,3 +36,21 @@ indice est calculé sur deux images consécutives à chacun des 60 instants
 
 Les six pics sonores restent identiques. L’indice C3 ci-dessus reste une
 mesure historique obtenue avec l’ancienne méthode.
+
+## C5 — ingestion bout en bout de trois segments synthétiques
+
+Essai du 01/12/2026 sur le PC local avec une source de 130,06 s en
+320 × 180 à 15 i/s. Ingestion sur CPU, sans HLS.
+
+| Mesure | Résultat |
+|--------|----------|
+| Calcul de l’ingestion locale | 8,78 s |
+| Calcul par minute de vidéo | 4,05 s/min |
+| Durée du job avec stockage et requêtes | 35,844 s |
+| Taille de l’aperçu MP4 | 13 472 433 octets |
+| Pics sonores | 00:18, 01:08, 01:58 |
+| Vérification Supabase | Job `done`, enregistrement `ready`. Lecture partielle HTTP 206 pour le joueur aligné, signature refusée au tiers. |
+
+Le job déclare un coût de 0 et 0 s GPU. Cette mesure concerne une vidéo
+courte de synthèse. Chiffrer C6 exigera un échantillon représentatif et une
+mesure distincte du calcul GPU et des transferts.

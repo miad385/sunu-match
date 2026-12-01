@@ -22,3 +22,4 @@
 | R6 | 01/12 · 07 h 05 | Claude | Contrôle de C4 : validé. E-025 à E-027, D-14. Le bâton passe à Miad pour les tests de la préview C4 | commit « relais: contrôle C4 » | — |
 | R7 | 01/12 · 07 h 35 | Claude | Tests de Miad sur la préview C4 : OK. Fusion de la PR #2 dans `main` (D-15). Production inchangée, en attente du go de Miad (D-14) | `main` : `340d352` puis commit « relais: fusion PR #2 » | — |
 | R8 | 01/12 · 07 h 45 | Claude | D-16 (C5 = ingestion automatique, worker local, zéro dépense ; GPU et hébergement en C6), E-028 (proxy d'un vrai match au-delà de 50 Mo), prompt C5 | `main` : commit « relais: prompt C5 » | — |
+| C5 | 01/12 | GPT (Codex) | Enfilement C5, migration 0016, worker local, aperçu et pics privés pour l’équipe. Essai de trois segments synthétiques validé sur Supabase | `c5-ingestion` de `26f9f96` au commit « relais: passation cycle C5 » | PR C5 à contrôler |

@@ -97,7 +97,12 @@ la file locale. La fiche relit les segments reçus pour les responsables du
 match selon D-13. La lecture HLS reste prioritaire lorsqu’elle est disponible.
 Le rapport C4 donne la nouvelle prévisualisation.
 
-### Worker d'analyse — **42 tests verts** (dont 15 avec ffmpeg réel)
+**Cycle C5** : la fin de l’envoi déclenche un job d’ingestion. Le worker
+local publie l’aperçu MP4 et les pics pour les membres autorisés à lire
+le match. L’essai synthétique a pris 8,78 s de calcul pour 2 min 10 s de
+vidéo. Voir `docs/bench.md` et `docs/worker/LANCER-LE-WORKER.md`.
+
+### Worker d'analyse — **45 tests verts**
 `worker/` : ingestion, géométrie, événements, rendu — inchangés en phase B.
 `detect.py`/`track.py` : non exécutés (poids + GPU). Modal : non déployé.
 
@@ -106,7 +111,7 @@ Le rapport C4 donne la nouvelle prévisualisation.
 |---------|------|
 | **GitHub** | ✅ `miad385/sunu-match` ; sprint 1b mergé (PR #1) ; branche `sprint-2-roles` active |
 | **Netlify** | ✅ prévisualisation en ligne avec SSO d’équipe (D-03). |
-| **Supabase** | ✅ 15 migrations dans l’historique distant et verrouillées, 57 tests RLS verts. CLI v3.4.0 (`--remote`). |
+| **Supabase** | ✅ 16 migrations dans l’historique distant et verrouillées, 67 tests RLS verts. CLI v3.4.0 (`--remote`). |
 | **Modal (GPU)** | ❌ compte non créé. Bloquant seulement pour l'inférence. |
 | **Cloudflare R2 / Stream** | ❌ non configuré. |
 | **Serveur SSK 3 To** | ❌ tunnel non configuré. |

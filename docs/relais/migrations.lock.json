@@ -19,14 +19,15 @@
   },
   "tests": {
     "tests/rls-roles.spec.ts": 26,
-    "tests/rls.spec.ts": 34,
+    "tests/rls.spec.ts": 37,
     "worker/tests/test_events.py": 11,
     "worker/tests/test_geometry.py": 11,
     "worker/tests/test_ingest.py": 7,
     "worker/tests/test_render.py": 8,
     "tests/roles.spec.ts": 1,
     "tests/upload-limit.spec.ts": 2,
-    "worker/tests/test_shake.py": 3
+    "worker/tests/test_shake.py": 3,
+    "worker/tests/test_local_worker.py": 3
   },
-  "updated_at": "2026-12-01T07:42:20.964Z"
+  "updated_at": "2026-12-01T07:48:21.524Z"
 }
