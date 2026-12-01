@@ -41,3 +41,7 @@ testpaths = ["tests"]
 # le paquet eav, « . » expose le paquet tests (make_fixtures). Équivalent au
 # PYTHONPATH=src:. documenté dans worker/README.md.
 pythonpath = ["src", "."]
+# C6 : les tests marqués « gpu » exigent la carte NVIDIA locale et les poids
+# du modèle ; la CI les désélectionne avec -m "not gpu" (ils ne comptent pas
+# comme ignorés : c'est une désélection explicite, pas un skip).
+markers = ["gpu: exige le GPU local et les poids du modèle (désélectionné en CI)"]

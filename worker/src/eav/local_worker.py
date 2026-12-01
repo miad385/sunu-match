@@ -77,6 +77,31 @@ class IngestStorage:
                 for chunk in response.iter_bytes():
                     file.write(chunk)
 
+    def download_object(self, bucket: str, name: str, destination: Path) -> None:
+        """Télécharge un objet d'un bucket privé (ex. le proxy d'analyse)."""
+        with self.http.stream("GET", f"/object/authenticated/{bucket}/{quote(name)}") as response:
+            if response.status_code in (400, 404):
+                raise FileNotFoundError
+            response.raise_for_status()
+            with destination.open("wb") as file:
+                for chunk in response.iter_bytes():
+                    file.write(chunk)
+
+    def upload_object(self, bucket: str, source: Path, name: str, content_type: str) -> None:
+        """Dépose un objet dans un bucket privé (proxies, datasets…)."""
+        with source.open("rb") as content:
+            response = self.http.post(
+                f"/object/{bucket}/{quote(name)}",
+                headers={
+                    "Content-Type": content_type,
+                    "Content-Length": str(source.stat().st_size),
+                    "x-upsert": "true",
+                    "Cache-Control": "max-age=3600",
+                },
+                content=content,
+            )
+        response.raise_for_status()
+
     def upload_proxy_asset(self, source: Path, name: str, content_type: str) -> None:
         """Dépose un résultat C5 dans le bucket privé des aperçus."""
         with source.open("rb") as content:
@@ -183,6 +208,15 @@ def work_once(jobs: JobClient, storage: IngestStorage) -> WorkStatus:
         jobs.update("recordings", scope, {
             "proxy_uri": f"proxies/{prefix}/proxy.mp4", "status": "ready", "duration_ms": duration_ms,
         })
+        # C6 : l'ingestion réussie met en file la détection, traitée par le
+        # worker local-gpu. Pas de doublon : on vérifie qu'aucune détection
+        # n'est déjà en file ou en cours pour cet enregistrement.
+        pending = jobs.select("jobs", {"recording_id": recording_id, "type": "detect"}, "id,status")
+        if not any(j.get("status") in ("queued", "running") for j in pending):
+            jobs.insert("jobs", [{
+                "match_id": match_id, "recording_id": recording_id,
+                "type": "detect", "max_attempts": 1,
+            }])
         jobs.complete(job.id, cost_cents=0, gpu_seconds=0)
         LOGGER.info("Job %s terminé, calcul CPU : %.2f s.", job.id, compute_seconds)
         return "done"
@@ -216,6 +250,8 @@ def run_worker(*, once: bool, poll_seconds: float) -> int:
         with IngestStorage(settings) as storage:
             while True:
                 try:
+                    # E-031 : fait échouer les jobs dont le worker est mort.
+                    jobs.expire_stale()
                     status = work_once(jobs, storage)
                 except (httpx.HTTPError, ValueError, TypeError, KeyError):
                     LOGGER.error("Impossible d’interroger la file Supabase.")

@@ -45,8 +45,15 @@ class JobClient:
         r.raise_for_status()
         return r.json() if r.content else None
 
-    def claim(self, provider: str = "modal", lease_seconds: int = 1800) -> Job | None:
-        row = self._rpc("claim_next_job", {"p_provider": provider, "p_lease_seconds": lease_seconds})
+    def claim(
+        self,
+        provider: str = "modal",
+        lease_seconds: int = 1800,
+        types: list[str] | None = None,
+    ) -> Job | None:
+        row = self._rpc("claim_next_job", {
+            "p_provider": provider, "p_lease_seconds": lease_seconds, "p_types": types,
+        })
         if not row:
             return None
         row = row[0] if isinstance(row, list) else row
@@ -60,6 +67,14 @@ class JobClient:
             payload=row.get("payload") or {},
             attempts=int(row.get("attempts", 0)),
         )
+
+    def renew_lease(self, job_id: int, lease_seconds: int = 180) -> None:
+        """Prolonge le bail d'un job en cours (E-031 : PC éteint détecté en 3 min)."""
+        self._rpc("renew_job_lease", {"p_job_id": job_id, "p_lease_seconds": lease_seconds})
+
+    def expire_stale(self) -> int:
+        """Fait passer en échec les jobs dont le bail a expiré. Appelée à chaque tour."""
+        return int(self._rpc("expire_stale_jobs", {}) or 0)
 
     def complete(self, job_id: int, cost_cents: float = 0.0, gpu_seconds: float = 0.0) -> None:
         self._rpc("complete_job", {"p_job_id": job_id, "p_cost_cents": cost_cents,
