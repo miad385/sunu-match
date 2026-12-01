@@ -56,9 +56,13 @@ export default function NewMatch() {
         .single()
       if (ePitch) throw ePitch
 
-      const { data: match, error: eMatch } = await supabase
+      // La politique de lecture s'appuie sur le match en base. La relire dans
+      // une requête distincte rend la création possible hors mode admin.
+      const matchId = crypto.randomUUID()
+      const { error: eMatch } = await supabase
         .from('matches')
         .insert({
+          id: matchId,
           format,
           pitch_profile_id: pitch!.id,
           kickoff_at: new Date().toISOString(),
@@ -67,13 +71,14 @@ export default function NewMatch() {
           owner_id: session.user.id,
           status: 'draft',
         })
-        .select('id, join_code')
-        .single()
       if (eMatch) throw eMatch
+      const { data: match, error: eReadMatch } = await supabase
+        .from('matches').select('join_code').eq('id', matchId).single()
+      if (eReadMatch) throw eReadMatch
 
       const { error: eTeams } = await supabase.from('match_teams').insert([
-        { match_id: match!.id, side: 'A', label: labelA, color: colorA },
-        { match_id: match!.id, side: 'B', label: labelB, color: colorB },
+        { match_id: matchId, side: 'A', label: labelA, color: colorA },
+        { match_id: matchId, side: 'B', label: labelB, color: colorB },
       ])
       if (eTeams) throw eTeams
 
@@ -84,7 +89,7 @@ export default function NewMatch() {
         width: 320,
         color: { dark: '#0a0f0d', light: '#ffffff' },
       })
-      setCreated({ id: match!.id, code, qr })
+      setCreated({ id: matchId, code, qr })
     } catch (e) {
       setError((e as Error).message)
     } finally {
