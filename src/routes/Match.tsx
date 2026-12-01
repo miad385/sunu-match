@@ -79,7 +79,7 @@ export default function MatchPage() {
   // Lecture HLS : hls.js là où il faut, lecture natale sur Safari.
   useEffect(() => {
     const url = recording?.hls_uri
-    if (!url) return
+    if (loading || !url) return
     const video = document.getElementById('match-video') as HTMLVideoElement | null
     if (!video) return
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -99,7 +99,7 @@ export default function MatchPage() {
       destroy = () => hls.destroy()
     })()
     return () => { active = false; destroy?.() }
-  }, [recording?.hls_uri])
+  }, [loading, recording?.hls_uri])
 
   const radarPoints = useMemo<RadarPoint[]>(() => {
     // En attendant les trajectoires complètes, on place les positions moyennes :

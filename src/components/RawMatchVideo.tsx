@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 
 const RESERVED = 'La vidéo brute est réservée aux responsables du match. Elle sera visible après l’analyse.'
 const UNAVAILABLE = 'La vidéo est temporairement indisponible.'
-const PREFIX = 'segments/'
+const STORAGE_PREFIX = 'segments/'
 
 interface Segment {
   idx: number
@@ -38,10 +38,16 @@ export function RawMatchVideo({ matchId, recordingId, profileId, receivedHint }:
         const { data, error } = await supabase.from('recording_segments').select('idx, uri')
           .eq('recording_id', recordingId).eq('uploaded', true).order('idx')
         if (!active) return
-        if (error) { setAccess('unavailable'); return }
+        if (error) {
+          setAccess((previous) => previous === 'granted' ? previous : 'unavailable')
+          return
+        }
+        const recordingPrefix = `${STORAGE_PREFIX}${matchId}/${recordingId}/`
         setAccess('granted')
         setSegments((data ?? []).flatMap(({ idx, uri }) => (
-          uri?.startsWith(PREFIX) && uri.length > PREFIX.length ? [{ idx, path: uri.slice(PREFIX.length) }] : []
+          uri?.startsWith(recordingPrefix) && uri.length > recordingPrefix.length
+            ? [{ idx, path: uri.slice(STORAGE_PREFIX.length) }]
+            : []
         )))
       } finally {
         refreshing = false
