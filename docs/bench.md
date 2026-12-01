@@ -23,3 +23,16 @@ facturé. Durée totale observée : 6 min 09 s.
 
 Pics d’ambiance dans l’ordre (mm:ss) : **01:58, 02:46, 03:00, 07:04, 07:20, 09:12**.
 Miad vérifiera à l’image lesquels coïncident avec un but.
+
+### Mesure C4 sur la même source
+
+L’ingestion sans HLS a de nouveau réussi (2 min 12 s, CPU local). Le nouvel
+indice est calculé sur deux images consécutives à chacun des 60 instants
+échantillonnés, après compensation du déplacement global.
+
+| Cycle | Indice d’agitation | Durée de l’étape |
+|-------|------------------:|-----------------:|
+| C4 | 0,269 | 9,77 s |
+
+Les six pics sonores restent identiques. L’indice C3 ci-dessus reste une
+mesure historique obtenue avec l’ancienne méthode.
