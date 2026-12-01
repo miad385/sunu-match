@@ -50,11 +50,15 @@ export async function loadMySpaces(): Promise<SpaceOption[]> {
   const spaces: SpaceOption[] = [
     { key: 'personal', type: 'personal', id: null, label: 'Mes matchs', detail: 'espace joueur' },
   ]
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) return spaces
+  const profileId = session.user.id
 
   // Organisations dont je suis membre.
   const { data: orgRows } = await supabase
     .from('org_members')
     .select('role, organizations(id, name)')
+    .eq('profile_id', profileId)
   for (const r of orgRows ?? []) {
     const row = r as unknown as OrgRow
     const org = first(row.organizations)
@@ -67,13 +71,14 @@ export async function loadMySpaces(): Promise<SpaceOption[]> {
   const { data: staffRows } = await supabase
     .from('competition_staff')
     .select('role, competitions(id, name)')
+    .eq('profile_id', profileId)
   const byCompetition = new Map<string, { name: string; roles: string[] }>()
   for (const r of staffRows ?? []) {
     const row = r as unknown as StaffRow
     const c = first(row.competitions)
     if (!c) continue
     const entry = byCompetition.get(c.id) ?? { name: c.name, roles: [] }
-    entry.roles.push(row.role)
+    if (!entry.roles.includes(row.role)) entry.roles.push(row.role)
     byCompetition.set(c.id, entry)
   }
   const adminOrgIds = (orgRows ?? [])
@@ -97,6 +102,7 @@ export async function loadMySpaces(): Promise<SpaceOption[]> {
   const { data: teamRows } = await supabase
     .from('team_members')
     .select('roles, teams(id, name)')
+    .eq('profile_id', profileId)
   for (const r of teamRows ?? []) {
     const row = r as unknown as TeamRow
     const t = first(row.teams)
@@ -107,5 +113,5 @@ export async function loadMySpaces(): Promise<SpaceOption[]> {
     })
   }
 
-  return spaces
+  return [...new Map(spaces.map((space) => [space.key, space])).values()]
 }

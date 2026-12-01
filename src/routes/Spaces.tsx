@@ -235,7 +235,7 @@ function TeamDashboard({ id }: { id: string }) {
 /* ---------- Espace organisation ---------- */
 function OrgDashboard({ id }: { id: string }) {
   const [org, setOrg] = useState<Dict | null>(null)
-  const [members, setMembers] = useState<Dict[]>([])
+  const [members, setMembers] = useState<{ profile_id: string; role: string; name: string }[]>([])
   const [teams, setTeams] = useState<Dict[]>([])
   const [credits, setCredits] = useState<number | null>(null)
 
@@ -244,7 +244,12 @@ function OrgDashboard({ id }: { id: string }) {
       const { data: o } = await supabase.from('organizations').select('*').eq('id', id).single()
       setOrg(o as Dict)
       const { data: m } = await supabase.from('org_members').select('profile_id, role').eq('org_id', id)
-      setMembers((m ?? []) as Dict[])
+      const memberships = m ?? []
+      const { data: profiles } = memberships.length
+        ? await supabase.from('profiles_public').select('id, display_name').in('id', memberships.map((member) => member.profile_id))
+        : { data: [] }
+      const names = new Map((profiles ?? []).map((profile) => [profile.id, profile.display_name]))
+      setMembers(memberships.map((member) => ({ ...member, name: names.get(member.profile_id) ?? 'Membre' })))
       const { data: t } = await supabase.from('teams').select('id, name, kind').eq('org_id', id)
       setTeams((t ?? []) as Dict[])
       const { data: bal } = await supabase.rpc('credits_balance', { p_org: id })
@@ -261,9 +266,9 @@ function OrgDashboard({ id }: { id: string }) {
         <p className="text-sm text-white/60">{members.length} membre(s)</p>
         <ul className="space-y-1 text-sm">
           {members.map((m) => (
-            <li key={m.profile_id as string} className="flex items-center justify-between border-b border-line/50 py-1.5">
-              <span className="text-white/70">{(m.profile_id as string).slice(0, 8)}…</span>
-              <span className="text-xs text-white/50">{roleLabel(m.role as string)}</span>
+            <li key={m.profile_id} className="flex items-center justify-between border-b border-line/50 py-1.5">
+              <span className="text-white/70">{m.name}</span>
+              <span className="text-xs text-white/50">{roleLabel(m.role)}</span>
             </li>
           ))}
         </ul>
