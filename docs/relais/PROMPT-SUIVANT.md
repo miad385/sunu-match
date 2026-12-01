@@ -1,186 +1,192 @@
 # PROMPT DU PROCHAIN CYCLE — à coller tel quel au constructeur (Kimi ou GPT)
 
-> **ÉTAT AU 01/12, 22 h 50 : AUCUN CYCLE À LANCER.** C7 est clôturé par Kimi et
-> validé par Claude. On attend le jugement de Miad (vidéo de contrôle C7,
-> délimitation au doigt sur son téléphone). Claude écrira ensuite le prompt C8.
-> Un constructeur qui lit ce fichier dans cet état **ne fait rien** et le dit.
->
-> Le prompt C7, exécuté, est conservé ci-dessous pour mémoire.
+> Écrit par Claude. Il fonctionne avec n'importe quel constructeur qui a accès au
+> dossier du projet. Il remplace le précédent à chaque cycle.
 
 ```
-RELAIS SUNU MATCH — CYCLE C7 « TERRAIN ET SUIVI » — constructeur : Kimi ou GPT
+RELAIS SUNU MATCH — CYCLE C8 « TERRAIN V2 » — constructeur : Kimi ou GPT
 
 Tu es le CONSTRUCTEUR. Claude, architecte-contrôleur, écrit les prompts et
-contrôle sur GitHub. Miad décide, et juge à l'œil. NOUVEAU (D-20) : c'est TOI
-qui exécutes les tests de bout en bout ; Miad ne garde que le jugement visuel.
+contrôle sur GitHub. Miad décide et juge à l'œil. Tu exécutes toi-même les
+tests de bout en bout (D-20).
 
 ══ OÙ EN EST LE PROJET ══
 SUNU MATCH : PWA de captation et d'analyse de matchs de foot amateur.
-Stack : React, Supabase, worker Python, Netlify.
-Dossier : C:\dev\sunu-match (jamais OneDrive).
+Dossier : C:\dev\sunu-match.
 Fusionné dans main :
-- C2-C5 : rôles, Google, espaces, captation et ingestion automatique ;
-- C6 : détection RF-DETR sur le GPU local (RTX 4070 Laptop), job « detect »,
-  bail renouvelé, relance, fiche honnête.
-Deux workers : docs/worker/LANCER-LE-WORKER.md.
+- C2-C6 : rôles, captation, ingestion automatique, détection RF-DETR sur le
+  GPU local ;
+- C7 : délimitation du terrain par contour, ByteTrack (trackers 2.7.1,
+  Apache 2.0), bail court, tests de bout en bout par le constructeur.
 
-Verdict de Miad sur C6 : la détection suit bien les joueurs et le ballon.
-MAIS elle compte aussi les joueurs d'un 2ᵉ match en arrière-plan et la
-personne qui filme (E-038).
-Défauts à corriger :
-- les pistes sont trop fragmentées (E-035 : durée médiane de 4 images) ;
-- un detect interrompu cache l'aperçu (E-034) ;
-- la console d'ingestion est noyée de messages FFmpeg (E-037).
+Jugement de Miad sur C7 (01/12, 22 h 59, avec captures) :
+- ✓ les personnes hors du contour sont bien grisées ;
+- ✗ E-043 : le contour SUIVI est faux sur une bonne partie de la vidéo. Il
+  change souvent et coupe le terrain, si bien que des joueurs du match sont
+  grisés à tort ;
+- ✗ E-042 : sur une vue partielle du terrain, un contour n'a pas de sens
+  quand la caméra pivote. Et les points touchés dans le désordre font se
+  croiser le contour ;
+- ✗ E-041 : la fiche dit « Détection des joueurs en cours » alors que le job
+  attend, faute de worker GPU lancé ;
+- reste de C7 : E-039, le ballon recule de 48 à 32 %.
 
-══ OBJECTIF DE C7 ══
-1. Ne compter QUE les acteurs du match (D-21).
-2. Suivre chaque joueur dans la durée.
-3. Corriger E-034 et E-037.
-Les équipes, l'identité et les maillots dépareillés, c'est C8 (D-22) : n'y
-touche pas.
+══ OBJECTIF DE C8 (D-23, D-24) ══
+Remplacer le contour fermé par une LIGNE DE FOND raccrochée à la vraie ligne
+blanche à chaque image. Montrer à l'utilisateur, DANS l'application, 3 images
+de contrôle qu'il valide.
+Rendre les statuts honnêtes, et récupérer le ballon.
+PAS d'équipes, PAS de ré-identification : c'est C9.
 
 ══ ÉTAPE 0 — DÉMARRAGE STANDARD ══
-1. git fetch origin. Le commit « relais: prompt C7 » doit être DANS
-   origin/main : git merge-base --is-ancestor <son sha> origin/main.
-   Cela suppose que Miad a fusionné la PR #4. Sinon : ARRÊTE-TOI et
-   dis-lui de fusionner la PR #4.
-2. git checkout main, git pull --ff-only, puis git checkout -b c7-terrain-suivi.
-3. Lis PASSATION.md, DECISIONS.md (D-01 à D-22, acquises) et ECARTS.md
-   (ouverts : E-004, E-027, E-028, E-034, E-035, E-036, E-037, E-038).
-4. Plan court (20 lignes au plus) dans « relais: reprise du cycle C7 »,
+1. git fetch origin. Dernier commit de origin/main attendu :
+   « relais: prompt C8 », écrit par Claude. Sinon : ARRÊTE-TOI.
+2. git checkout main, git pull --ff-only, puis git checkout -b c8-terrain-v2.
+3. Lis PASSATION.md, DECISIONS.md (D-01 à D-24, acquises : D-23 est la
+   spécification de ce cycle) et ECARTS.md (ouverts : E-035, E-039, E-041,
+   E-042, E-043, plus les anciens).
+4. Plan court (20 lignes au plus) dans « relais: reprise du cycle C8 »,
    puis exécution sans attendre.
 
-══ ÉTAPE 1 — MIGRATION 0018 (la seule autorisée) ══
-a) E-034 :
-   - expire_stale_jobs ne passe l'enregistrement en failed QUE pour un job
-     « ingest ». Pour « detect », seul le job échoue.
-   - retry_analysis relance le TYPE qui a échoué. Un detect en échec n'est
-     relancé qu'en detect, si proxy_uri existe.
-b) Délimitation du terrain (D-21) : table pitch_calibrations, avec :
-   - recording_id (unique) ;
-   - polygon jsonb : au moins 4 points, en coordonnées normalisées de 0 à 1 ;
-   - reference_ms (instant de l'image de référence) ;
-   - created_by, created_at.
-   RLS : lecture via can_read_match ; écriture via can_write_match.
-c) Écris d'abord les tests contre la vraie base, avec des comptes synthétiques
-   préfixés :
-   - un detect expiré laisse l'enregistrement « ready » ;
-   - un joueur ne peut pas écrire de calibration, un responsable le peut ;
-   - un polygone de moins de 4 points est refusé.
-d) supabase db push, puis relais-check --update-lock (M1 = 18), puis la
-   sortie de « supabase migration list » dans le rapport.
+══ ÉTAPE 1 — MIGRATION 0019 (la seule autorisée) ══
+pitch_calibrations évolue SANS casser les calibrations existantes :
+- kind : 'polygon', valeur héritée de C7, ou 'lines' ;
+- far_line jsonb : 2 points ou plus, normalisés ;
+- side_lines jsonb nullable : 0 à 2 lignes, chacune avec son côté ('left'
+  ou 'right') ;
+- match_side : 'below', valeur par défaut, ou 'above'. C'est le côté de la
+  ligne de fond où se trouve le match.
+Ajoute aussi la validation des formes et des tests contre la vraie base, sur
+des comptes synthétiques :
+- un joueur ne peut pas écrire ;
+- une ligne d'un seul point est refusée ;
+- une ancienne ligne 'polygon' reste lisible.
+supabase db push, puis --update-lock (M1 = 19).
 
-══ ÉTAPE 2 — DÉLIMITER LE TERRAIN (interface) ══
-Fiche du match, pour les responsables (can_write_match), quand l'aperçu
-existe : bouton « Délimiter le terrain ».
-- Il affiche une vignette existante, ou l'image de l'aperçu à reference_ms.
-- On touche les coins de l'aire de jeu visible (4 points ou plus) : ce
-  contour peut ne couvrir qu'une partie du terrain.
-- Boutons « Annuler le dernier point », « Valider » et « Effacer ».
-- Utilisable au doigt sur mobile.
-- L'enregistrement remet un job detect en file : retry_analysis ou une
-  fonction dédiée de 0018.
-Sans délimitation, la fiche affiche « Terrain non délimité : des personnes
-hors du match peuvent être comptées », avec le bouton.
-Tests vitest du composant : ajout et retrait de points, validation à 4 points
-minimum.
+══ ÉTAPE 2 — INTERFACE (au doigt, sur téléphone d'abord) ══
+1. « Délimiter le terrain » devient « Tracer la ligne du fond ».
+   - Aide : « Touche 2 points ou plus sur la ligne blanche qui sépare ce
+     match du terrain d'à côté (en général, la ligne la plus éloignée de la
+     caméra). »
+   - Les points sont reliés dans l'ordre gauche → droite automatiquement :
+     plus aucun croisement possible.
+   - Garde les boutons « Annuler le dernier point » et « Effacer », et le
+     choix de l'image (début, milieu, fin).
+2. Bouton facultatif « Ajouter une limite de côté » (gauche ou droite),
+   seulement si une ligne latérale est visible.
+3. Après validation et une fois la détection faite, la fiche affiche 3 IMAGES
+   DE CONTRÔLE (début, milieu et fin), produites par le worker dans le bucket
+   proxies :
+   - la ligne suivie y est dessinée ;
+   - les joueurs comptés sont en vert, les exclus en gris.
+   Boutons « C'est bon » et « Corriger la ligne ».
+4. E-041, statuts :
+   - job queued → « En attente du moteur d'analyse — lance le worker GPU sur
+     ton PC (voir l'aide) », avec un lien vers l'aide ;
+   - running → « Détection en cours », avec l'avancement en % si le worker
+     l'écrit dans jobs.progress, ou dans une colonne existante équivalente ;
+     n'ajoute pas de colonne hors de 0019.
+5. Tests vitest :
+   - ordre automatique des points ;
+   - au moins 2 points exigés ;
+   - textes des statuts queued et running.
 
-══ ÉTAPE 3 — WORKER : TERRAIN + SUIVI ══
-a) Compensation du mouvement de caméra : à chaque image analysée, estime une
-   transformation affine partielle (cv2.estimateAffinePartial2D) entre images
-   consécutives, sur des points du décor. Fais suivre le polygone depuis
-   reference_ms, en avant comme en arrière. Si la transformation échoue, garde
-   la dernière valide et baisse la confiance.
-b) Filtre : une détection « personne » ne compte que si le milieu du bas de sa
-   boîte (les pieds) est dans le polygone. Le ballon est gardé avec une marge
-   de 5 % autour du polygone.
-c) Suivi : supervision.ByteTrack (licence MIT, déjà dans le groupe infer ;
-   vérifie la licence du paquet installé et cite-la). Il remplace
-   l'association naïve de track.py, appliqué APRÈS le filtre du terrain.
-   Garde track.py pour les tests sans GPU, ou adapte-le : AUCUN test retiré.
-d) summary.json reçoit en plus :
-   - pitch_calibrated (booléen) ;
-   - persons_excluded_offpitch (part exclue) ;
-   - track_median_frames, track_p90_frames ;
-   - tracks_ge_25_frames (nombre).
-   La confiance est plafonnée à 0,5 sans délimitation.
-e) E-037 :
-   - FFmpeg en -hide_banner -loglevel error, partout dans le worker ;
-   - une ligne lisible par étape : « Job 181 · ingestion terminée en 12 s ».
-f) Tests pytest sans GPU :
-   - point dans le polygone et pieds de la boîte ;
-   - polygone qui suit une translation simulée ;
-   - échec d'estimation géré ;
-   - ByteTrack sur des détections simulées : une personne qui traverse
-     donne UNE piste.
+══ ÉTAPE 3 — WORKER : LIGNE RACCROCHÉE + EXCLUSIONS ══
+a) Prédiction : la ligne de fond est propagée d'image en image par le
+   mouvement de caméra. Garde le code de C7 (homographie ou affine), mais
+   seulement comme PRÉDICTION.
+b) Raccrochage : dans une bande de ±40 px autour de la ligne prédite, cherche
+   la ligne blanche (masque des pixels blancs peu saturés, puis
+   HoughLinesP ou LSD d'OpenCV, en Apache 2.0 ou BSD). Si un segment cohérent
+   est trouvé (angle proche, assez long), la ligne s'y RACCROCHE.
+   - Sinon : garde la prédiction et marque l'image « non raccrochée ».
+   - Une image non raccrochée plus de 3 s après le dernier raccrochage
+     → confiance basse, et pas de filtre ; c'est la dégradation gracieuse
+     de C7.
+c) Règle d'appartenance : une personne compte si ses pieds sont du côté
+   match_side de la ligne de fond, et du bon côté des limites latérales
+   s'il y en a.
+d) Premier plan (D-23, point 4) : on exclut une boîte qui touche le bord de
+   l'image ET dont la hauteur dépasse 2,5 fois la médiane des hauteurs. Elle
+   est comptée à part, dans summary.json (foreground_excluded).
+e) Ballon (E-039) : il n'est plus filtré image par image. Une piste de ballon
+   compte si elle passe au moins une fois du côté du match ; les détections
+   de ballon isolées hors du match sont écartées.
+f) Le worker produit les 3 images de contrôle (JPEG < 200 Ko chacune) et
+   écrit l'avancement.
+g) summary.json ajoute :
+   - lines_snap_rate (part des images raccrochées) ;
+   - foreground_excluded ;
+   - ball_visibility.
+   La méthode « lines » est indiquée.
+h) Tests pytest SANS GPU, sur des images synthétiques générées par le test :
+   - une ligne blanche décalée par translation ou rotation → raccrochage
+     retrouvé ;
+   - ligne absente → repli, et image marquée ;
+   - côté du match, en dessous et au-dessus ;
+   - exclusion du premier plan ;
+   - piste de ballon qui entre dans le match → gardée ; détection isolée
+     hors du match → écartée.
+   Garde les tests de C7 du polygone : le kind 'polygon' reste pris en charge.
 
 ══ ÉTAPE 4 — MESURE SN BOYS, EN LOCAL (D-11) ══
-1. Extrais UNE image de référence de data\out\snboys\proxy.mp4 (une image
-   fixe a le droit d'être regardée). Choisis-y le contour de l'aire de jeu du
-   match principal, en EXCLUANT le terrain du fond.
-2. Relance : python -m eav.cli detect -i data\out\snboys\proxy.mp4
-   -o data\out\snboys\detect-c7 --pitch-polygon "<points>" --reference-ms <ms>
-   Rien n'est envoyé sur la plateforme.
-3. Dans docs/bench.md, un tableau AVANT (C6) / APRÈS (C7) :
-   - joueurs par image (médiane) ;
-   - part exclue hors terrain ;
-   - pistes : nombre, durée médiane, p90, nombre de pistes de 25 images ou
-     plus ;
-   - ballon visible ;
+1. Sur UNE image extraite, place la ligne de fond du match principal : la
+   ligne blanche qui le sépare du terrain du fond.
+2. Relance la détection en local, avec --far-line "<points>" et
+   --reference-ms <ms>.
+3. bench.md, tableau C6 / C7 / C8 :
+   - joueurs par image ;
+   - part exclue ;
+   - lines_snap_rate (cible ≥ 90 %) ;
+   - images non fiables (cible < 5 %) ;
+   - ballon visible (cible ≥ 45 %) ;
+   - foreground_excluded ;
+   - pistes (médiane, p90) ;
    - images par seconde.
-   Cible : durée médiane ≥ 25 images. Si elle n'est pas atteinte, dis-le et
-   explique pourquoi. Ne maquille pas.
-4. controle-c7.mp4 (30 s, local) : le polygone suivi est dessiné, les
-   personnes exclues sont en gris, les pistes gardent leur numéro.
+   Si une cible n'est pas atteinte : dis-le et explique pourquoi.
+4. controle-c8.mp4 (60 s, local), plus 3 extraits annotés pris à 3 endroits
+   où C7 se trompait (environ t = 15 s, 27 s, et un grand panoramique).
 
-══ ÉTAPE 5 — TES PROPRES TESTS DE BOUT EN BOUT (D-20) ══
-Sur la préview C7, workers lancés sur ce PC, comptes synthétiques préfixés
-UNIQUEMENT (jamais le compte Google de Miad ; tu ne saisis ni mot de passe ni
-code) :
-1. Import d'une vidéo synthétique, ou d'une courte vidéo de test SANS
-   personnes réelles identifiables : aperçu, puis tuiles.
-2. Délimitation du terrain, puis le detect est relancé et la tuile change.
-3. Coupure du worker GPU en plein detect, attente de 3 min : l'aperçu reste
-   visible et « Relancer l'analyse » relance la détection seule (E-034).
-4. Coupure du worker d'ingestion : échec affiché, puis relance OK.
-5. Match sans analyse : « Score non mesuré ».
-Une capture d'écran par test, dans docs/relais/captures/c7/ (PNG de moins de
-300 Ko, aucune vidéo, aucune personne réelle), et un tableau OK/KO dans le
-rapport.
+══ ÉTAPE 5 — TES TESTS DE BOUT EN BOUT (D-20) ══
+Préview C8, workers lancés, comptes synthétiques UNIQUEMENT, clip
+synthétique. Si une vidéo d'essai a des lignes, génère-la avec des lignes
+blanches.
+1. Tracer la ligne : 2 points, puis la détection, puis les 3 images de
+   contrôle affichées.
+2. Worker GPU arrêté → « En attente du moteur d'analyse » (et NON « en
+   cours ») ; worker relancé → « Détection en cours », puis fini.
+3. « Corriger la ligne » → nouvelle détection, puis nouvelles images de
+   contrôle.
+4. Un ancien match C7 au contour 'polygon' s'affiche toujours sans erreur.
+Une capture par test (PNG < 300 Ko, sans personnes réelles), dans
+docs/relais/captures/c8/, et un tableau OK/KO dans le rapport.
 
-══ ÉTAPE 6 — AUTOCONTRÔLE, PASSATION, PR, PRÉVIEW ══
-1. relais-check --full : tout doit être vert, 0 ignoré. La CI GitHub doit être
-   VERTE sur le SHA final : copie la ligne pytest.
-2. PASSATION, JOURNAL (« C7 ») et ECARTS : E-034, E-035 (si la cible est
-   atteinte), E-037 et E-038 RÉSOLUS, avec leurs preuves.
-3. LANCER-LE-WORKER.md à jour.
-4. Dernier commit : « relais: passation cycle C7 », puis push. PR
-   c7-terrain-suivi → main, NON fusionnée.
-5. netlify deploy --alias c7-<sha court>, JAMAIS --prod.
+══ ÉTAPE 6 — CLÔTURE ══
+1. relais-check --full : tout doit être vert. CI GitHub VERTE sur le SHA final :
+   copie la ligne pytest du job worker.
+2. ECARTS : E-039, E-041, E-042 et E-043 → RÉSOLU, ou RÉSOLU PARTIELLEMENT,
+   avec leurs chiffres. RECOPIE les intitulés depuis ECARTS.md : en C7, le
+   rapport en avait mal recopié (E-040).
+3. PASSATION, JOURNAL (« C8 »), LANCER-LE-WORKER.md.
+4. Dernier commit : « relais: passation cycle C8 », puis push. PR
+   c8-terrain-v2 → main, NON fusionnée.
+5. netlify deploy --alias c8-<sha court> du SHA FINAL, JAMAIS --prod.
 
 ══ POINTS D'ARRÊT ══
-Mise en production · toute dépense ou création de compte · migration autre
-que 0018 · modification d'une migration verrouillée · licence autre que
-MIT/Apache/BSD pour un nouveau paquet · PML ou AGPL · reconnaissance faciale ·
-vidéo SN Boys envoyée sur la plateforme · compte de Miad utilisé dans les tests ·
-suppression de données réelles · SSO Netlify · conflit · SHA de départ
-inattendu · même erreur 3 fois.
-
-══ ÉCONOMIE DE CRÉDITS ══
-Ne lis ni les vidéos, ni les Parquet, ni les journaux complets : passe par des
-scripts, grep et tail. Une seule image extraite pour le polygone. Plus de
-10 fichiers touchés : découpe en commits.
+Mise en production · dépense ou création de compte · migration autre que
+0019 · modification d'une migration verrouillée · licence autre que
+MIT/Apache/BSD · PML ou AGPL · reconnaissance faciale · vidéo SN Boys sur la
+plateforme · compte de Miad dans les tests · suppression de données réelles ·
+SSO Netlify · conflit · SHA de départ inattendu · même erreur 3 fois.
 
 ══ RAPPORT (pour Claude, via Miad) ══
-Format docs/relais/MODELE-RAPPORT.md, avec ses 10 sections. La section 4
-contient :
-- la sortie COMPLÈTE de relais-check --full ;
-- la ligne pytest de la CI ;
-- le tableau AVANT/APRÈS ;
-- le tableau de tes 5 tests.
-« À TESTER PAR MIAD » se réduit au jugement à l'œil, 2 actions au plus :
-1. regarder controle-c7.mp4 : le 2ᵉ match et la personne qui filme sont-ils
-   bien grisés ? les numéros restent-ils stables sur un même joueur ?
-2. délimiter lui-même le terrain d'un de ses matchs sur la préview, au doigt
-   sur son téléphone : est-ce simple ?
+Format docs/relais/MODELE-RAPPORT.md, avec ses 10 sections. Copie les
+chiffres et les intitulés DEPUIS les fichiers, jamais de mémoire.
+« À TESTER PAR MIAD », 3 actions au plus :
+1. regarder controle-c8.mp4 et les 3 extraits : plus aucun joueur du match
+   grisé à tort ? la ligne suit-elle la ligne blanche ?
+2. sur son téléphone, tracer la ligne du fond sur SON match de 1 min 29, puis
+   juger les 3 images de contrôle ;
+3. vérifier que le message d'attente s'affiche bien quand le worker GPU est
+   éteint.
 ```

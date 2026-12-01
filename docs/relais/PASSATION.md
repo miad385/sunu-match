@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C7** | **Miad (jugement)** | **CLÔTURÉ par Kimi, VALIDÉ par Claude** (01/12, 22 h 50). Miad : (1) regarde `data\out\snboys\detect-c7\controle-c7.mp4` ; (2) délimite un terrain au doigt sur son téléphone, sur `https://c7-aca8b02--sunu-match.netlify.app`, et vérifie que la vidéo se lit. Ensuite : fusion de la PR #5 par Miad, puis prompt C8 (D-22, E-035, E-039). **Aucun constructeur ne démarre de cycle avant ce prompt** | 01/12/2026, 22 h 50 |
+| **C8** | **Kimi ou GPT** | **À DÉMARRER** : terrain v2 (D-23 : ligne de fond raccrochée à la ligne blanche, images de contrôle dans l'application), statuts honnêtes (E-041), ballon (E-039). Exécuter `docs/relais/PROMPT-SUIVANT.md` sur une nouvelle branche `c8-terrain-v2`, à partir de `main`. C7 est fusionné (PR #5, par Miad) | 01/12/2026, 23 h 10 |
 
 ## État prouvé de C7
 
@@ -173,7 +173,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-22. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-24. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.
