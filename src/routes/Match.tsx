@@ -6,6 +6,7 @@ import { StatValue } from '../components/StatValue'
 import { RawMatchVideo } from '../components/RawMatchVideo'
 import { ProxyMatchVideo } from '../components/ProxyMatchVideo'
 import { PitchRadar, type RadarPoint } from '../components/PitchRadar'
+import { describeScore, goalsConfidence, parseDetectSummary, type DetectSummary } from '../lib/scoreDisplay'
 import type { Lineup, Match, MatchEvent, MatchTeam, PitchProfile, PlayerMatchStats, Recording } from '../lib/types'
 
 const EVENT_LABEL: Record<string, string> = {
@@ -39,6 +40,10 @@ export default function MatchPage() {
   const [pitch, setPitch] = useState<PitchProfile | null>(null)
   const [recording, setRecording] = useState<Recording | null>(null)
   const [ingestJob, setIngestJob] = useState<{ status: string; error: string | null } | null>(null)
+  const [summary, setSummary] = useState<DetectSummary | null>(null)
+  const [canWrite, setCanWrite] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [retryError, setRetryError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -81,6 +86,32 @@ export default function MatchPage() {
 
   const recordingId = recording?.id
   const recordingMatchId = recording?.match_id
+  const recordingStatus = recording?.status
+
+  // Résumé de détection C6, déposé par le worker GPU à côté de l'aperçu.
+  useEffect(() => {
+    if (!id || !recordingId || recordingStatus !== 'ready') return
+    let active = true
+    void (async () => {
+      try {
+        const { data } = await supabase.storage.from('proxies').download(`${id}/${recordingId}/summary.json`)
+        if (!active || !data) return
+        setSummary(parseDetectSummary(JSON.parse(await data.text())))
+      } catch {
+        // Pas de résumé : la fiche reste entièrement lisible (dégradation gracieuse).
+      }
+    })()
+    return () => { active = false }
+  }, [id, recordingId, recordingStatus])
+
+  // Le bouton « Relancer l'analyse » (E-031) est réservé aux responsables du match.
+  useEffect(() => {
+    if (!id || recordingStatus !== 'failed') return
+    let active = true
+    void supabase.rpc('can_write_match', { p_match: id })
+      .then(({ data }) => { if (active) setCanWrite(Boolean(data)) })
+    return () => { active = false }
+  }, [id, recordingStatus])
 
   useEffect(() => {
     if (!recordingId || recordingMatchId !== id) return
@@ -154,6 +185,20 @@ export default function MatchPage() {
   const teamA = teams.find((t) => t.side === 'A')
   const teamB = teams.find((t) => t.side === 'B')
   const goals = events.filter((e) => e.type === 'goal')
+  // E-032 : le score n'est affiché que s'il a une source réelle.
+  const score = describeScore(match, goals)
+  const onRetry = async () => {
+    if (!recording) return
+    setRetrying(true)
+    setRetryError(null)
+    const { error } = await supabase.rpc('retry_analysis', { p_recording_id: recording.id })
+    setRetrying(false)
+    if (error) {
+      setRetryError("La relance a été refusée. Seuls les responsables du match peuvent relancer une analyse en échec.")
+      return
+    }
+    setRecording({ ...recording, status: 'uploaded' })
+  }
   const statusHint = recording?.status === 'ready' ? undefined
     : recording?.status === 'failed' ? (ingestJob?.error || 'L’analyse a échoué. La lecture brute reste disponible.')
     : recording?.status === 'ingesting' || ingestJob?.status === 'running' ? STATUS_HINT.processing
@@ -172,24 +217,30 @@ export default function MatchPage() {
         <div className="flex items-center justify-between gap-3">
           <div className="flex-1 text-center">
             <div className="text-sm text-white/60">{teamA?.label ?? 'Équipe A'}</div>
-            <div className="text-4xl font-extrabold tabular-nums">{match.score_a}</div>
+            <div className="text-4xl font-extrabold tabular-nums">{score.known ? match.score_a : '—'}</div>
           </div>
           <div className="text-white/30">—</div>
           <div className="flex-1 text-center">
             <div className="text-sm text-white/60">{teamB?.label ?? 'Équipe B'}</div>
-            <div className="text-4xl font-extrabold tabular-nums">{match.score_b}</div>
+            <div className="text-4xl font-extrabold tabular-nums">{score.known ? match.score_b : '—'}</div>
           </div>
         </div>
         <div className="mt-2 text-center text-xs text-white/50">
-          {match.format} · {match.score_source === 'manual' || match.score_source === 'validated'
-            ? 'score confirmé par un humain'
-            : 'score détecté automatiquement'}
-          {match.confidence !== null && ` · fiabilité globale ${Math.round(match.confidence * 100)} %`}
+          {match.format} · {score.label}
+          {score.confidence !== null && ` · fiabilité globale ${Math.round(score.confidence * 100)} %`}
         </div>
         {statusHint && (
           <p className="mt-3 rounded-xl bg-night px-3 py-2 text-center text-sm text-white/70">
             {statusHint}
           </p>
+        )}
+        {recording?.status === 'failed' && canWrite && (
+          <button type="button" className="btn-primary mt-3 w-full" disabled={retrying} onClick={() => { void onRetry() }}>
+            {retrying ? 'Relance en cours…' : 'Relancer l’analyse'}
+          </button>
+        )}
+        {retryError && (
+          <p className="mt-2 text-center text-xs text-red-300">{retryError}</p>
         )}
         {match.status === 'draft' && (
           <Link to={`/match/${match.id}/filmer`} className="btn-primary mt-3 w-full">Filmer le match</Link>
@@ -250,8 +301,30 @@ export default function MatchPage() {
       <section className="space-y-2">
         <h2 className="font-semibold">Statistiques d'équipe</h2>
         <div className="grid grid-cols-2 gap-2">
-          <StatValue label="Buts" value={goals.length} confidence={1} />
+          <StatValue
+            label="Buts"
+            value={score.known ? goals.length || (match.score_a ?? 0) + (match.score_b ?? 0) : null}
+            confidence={goalsConfidence(match, goals)}
+            hint="Score non mesuré — saisis-le"
+          />
           <StatValue label="Joueurs alignés" value={lineups.length || null} confidence={1} hint="Compose les équipes pour les suivre individuellement" />
+          {summary && (
+            <StatValue
+              label="Joueurs détectés"
+              value={summary.players_per_frame?.median ?? null}
+              confidence={summary.confidence ?? null}
+              hint="En attente de l'analyse des joueurs"
+            />
+          )}
+          {summary && (
+            <StatValue
+              label="Ballon visible"
+              value={summary.ball_visibility != null ? Math.round(summary.ball_visibility * 100) : null}
+              unit="%"
+              confidence={summary.confidence ?? null}
+              hint="En attente de l'analyse"
+            />
+          )}
           <StatValue
             label="Possession A"
             value={null}
