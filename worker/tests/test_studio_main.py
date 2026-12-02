@@ -93,3 +93,62 @@ def test_studio_complet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     state.stop.set()
     th.join(timeout=10)
     assert rc == [0]
+
+
+def test_progression_ne_change_pas_la_detection(tmp_path: Path) -> None:
+    """La notification suit les images réellement lues et préserve les résultats."""
+    from test_detect_worker import FakeDetector
+
+    video = tmp_path / "clip.mp4"
+    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 25, (160, 90))
+    for _ in range(13):
+        writer.write(np.full((90, 160, 3), (0, 128, 0), dtype=np.uint8))
+    writer.release()
+    first = eav.detect_worker.run_detect(video, tmp_path / "cli", detector=FakeDetector())
+    progress: list[tuple[float, str]] = []
+    other = eav.detect_worker.run_detect(video, tmp_path / "app", detector=FakeDetector(),
+                                        on_progress=lambda fraction, msg: progress.append((fraction, msg)))
+    assert first.ball_detections == other.ball_detections
+    for key in ("players_per_frame", "ball_visibility", "track_median_frames", "confidence"):
+        assert first.summary[key] == other.summary[key]
+    fractions = [fraction for fraction, _ in progress]
+    assert fractions[0] == 0 and fractions[-1] == 1
+    assert len(fractions) >= 4 and fractions == sorted(fractions)
+
+
+def test_application_bibliotheque_locale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """L’accueil ne sert que la bibliothèque et exige une requête de même origine."""
+    import urllib.error
+    from functools import partial
+
+    from eav.studio import app
+
+    monkeypatch.setattr(app, "REPO", tmp_path)
+    studio = app.StudioApp(tmp_path / "studio")
+    (studio.venues / "test.json").write_text('{"width_m": 68}', encoding="utf-8")
+    studio.map_action("test.json", "copie", duplicate=True)
+    studio.map_action("copie.json", "terrain", duplicate=False)
+    server = app.AppServer(("127.0.0.1", 0), studio.handler())
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    request = partial(urllib.request.urlopen, timeout=5)
+    try:
+        assert b"Mes analyses" in request(base + "/").read()
+        assert json.loads(request(base + "/api/library").read())["venues"] == ["terrain.json", "test.json"]
+        bad_origin = urllib.request.Request(base + "/api/new", method="POST", data=b"{}")
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            request(bad_origin)
+        assert exc.value.code == 403
+        unconfirmed = urllib.request.Request(base + "/api/trash", method="POST",
+                                             data=b"{}", headers={"Origin": base})
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            request(unconfirmed)
+        assert exc.value.code == 400
+        studio.last_activity -= 61
+        assert studio.expired()
+        studio.busy = True
+        assert not studio.expired()
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -20,6 +20,7 @@ import json
 import mimetypes
 import re
 import threading
+import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -48,6 +49,10 @@ class StudioState:
         self.on_teams: Callable[[dict[int, str]], None] | None = None
         self.stop = threading.Event()  # fermeture propre (tests, Ctrl+C)
         self.lock = threading.Lock()
+        self.desktop = False
+        self.home_url = '/'
+        self.last_activity = 0.0
+        self.progress: dict[str, Any] = {}
 
 
 def frame_jpeg(proxy: Path, t_ms: float, max_width: int = 1280) -> bytes:
@@ -185,10 +190,72 @@ def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
                     return p
             return None
 
+        def _desktop_page(self, path: Path) -> None:
+            controls = """
+<section class="card noprint" id="desktop-progress" hidden>
+  <h2 id="desktop-stage">Détection</h2>
+  <progress max="100" id="desktop-percent"></progress>
+  <span id="desktop-time" role="status"></span>
+  <button id="desktop-cancel">Annuler</button>
+  <pre id="desktop-journal" style="white-space:pre-wrap"></pre>
+</section>
+<script>
+const desktopHome = document.createElement("a");
+desktopHome.href = "__STUDIO_HOME__";
+desktopHome.textContent = "Accueil";
+document.querySelector("header")?.append(desktopHome);
+const desktopCancel = document.getElementById("desktop-cancel");
+desktopCancel.onclick = async () => {
+  desktopCancel.disabled = true;
+  try {
+    const response = await fetch("/api/cancel", {method: "POST"});
+    if (!response.ok) throw new Error("Annulation indisponible.");
+    document.getElementById("desktop-time").textContent = "Annulation demandée…";
+  } catch (error) {
+    document.getElementById("desktop-time").textContent = error.message;
+    desktopCancel.disabled = false;
+  }
+};
+async function desktopHeartbeat() {
+  try {
+    const reply = await fetch("/api/status");
+    const state = await reply.json();
+    if (!location.pathname.endsWith("/setup.html")) return;
+    const active = ["setup", "analysing"].includes(state.phase);
+    document.getElementById("desktop-progress").hidden = state.phase === "ready";
+    desktopCancel.hidden = !active;
+    document.getElementById("desktop-stage").textContent = state.stage || state.message;
+    document.getElementById("desktop-percent").hidden = state.percent == null;
+    if (state.percent != null) document.getElementById("desktop-percent").value = state.percent;
+    document.getElementById("desktop-time").textContent = state.remaining_s == null
+      ? "" : "Environ " + state.remaining_s + " s restantes";
+    document.getElementById("desktop-journal").textContent = state.journal || "";
+  } catch (error) {
+    document.getElementById("desktop-time").textContent = "Le serveur local ne répond plus.";
+  }
+}
+desktopHeartbeat();
+setInterval(desktopHeartbeat, 10000);
+if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 2000);
+</script>
+"""
+            controls = controls.replace("__STUDIO_HOME__", state.home_url)
+            body = path.read_text(encoding="utf-8").replace("</body>", controls + "</body>").encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         # ── routes ────────────────────────────────────────────────────
         def do_GET(self) -> None:
             url = urlparse(self.path)
             try:
+                if state.desktop:
+                    if self.headers.get('Host') != f'{HOST}:{self.server.server_port}':
+                        self._json({'message': 'Hôte local requis.'}, 403)
+                        return
+                    state.last_activity = time.monotonic()
                 if url.path == "/":
                     page = "setup.html" if state.phase in ("setup", "analysing") else "player.html"
                     self.send_response(302)
@@ -202,10 +269,11 @@ def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
                     if state.venue:
                         names = {k: [round(v[0], 2), round(v[1], 2)] for k, v in
                                  landmark_points(VenueMap.from_json(state.venue)).items()}
-                    self._json({**state.info, "venue": state.venue, "landmark_names": names})
+                    self._json({**state.info, "venue": state.venue, "landmark_names": names,
+                                "desktop": state.desktop})
                     return
                 if url.path == "/api/status":
-                    self._json({"phase": state.phase, "message": state.message})
+                    self._json({"phase": state.phase, "message": state.message, **state.progress})
                     return
                 if url.path == "/api/frame.jpg":
                     t_ms = float(parse_qs(url.query).get("t_ms", ["0"])[0])
@@ -220,13 +288,26 @@ def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
                 if path is None:
                     self._json({"error": "introuvable"}, 404)
                     return
-                self._file(path)
+                if state.desktop and path.suffix == ".html":
+                    self._desktop_page(path)
+                else:
+                    self._file(path)
             except (ValueError, OSError) as exc:
                 self._json({"error": str(exc)}, 400)
 
         def do_POST(self) -> None:
             url = urlparse(self.path)
             try:
+                if state.desktop:
+                    origin = f"http://{HOST}:{self.server.server_port}"
+                    if self.headers.get("Host") != origin[7:] or self.headers.get("Origin") != origin:
+                        self._json({"message": "Requête locale attendue."}, 403)
+                        return
+                    state.last_activity = time.monotonic()
+                    if url.path == "/api/cancel":
+                        state.stop.set()
+                        self._json({"ok": True})
+                        return
                 body = self._body()
                 if url.path == "/api/preview":
                     self._json(preview_segments(body["venue"], body["landmarks"],

@@ -21,7 +21,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Self
@@ -395,6 +395,7 @@ def run_detect(
     landmarks: Sequence[dict] | None = None,
     sensors: dict | None = None,
     match_format: str | None = None,
+    on_progress: Callable[[float, str], None] | None = None,
 ) -> DetectResult:
     """Détecte joueurs et ballon sur un proxy local, puis suit les joueurs.
 
@@ -477,6 +478,8 @@ def run_detect(
     batch_indices: list[int] = []
     sampled = 0
     first_frame: np.ndarray | None = None
+    if on_progress is not None:
+        on_progress(0.0, 'Début de la détection')
     for index, frame in iter_frames(proxy, stride=stride):
         measurer.add_frame(index, frame)
         if venue_map is not None and first_frame is None:
@@ -504,6 +507,8 @@ def run_detect(
             if calibrator is not None:
                 _feed_calibrator(calibrator, found, batch, batch_indices)
             batch, batch_indices = [], []
+            if on_progress is not None:
+                on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Détection et recalage')
         sampled += 1
     if batch:
         found = det.infer_batch(batch, batch_indices)
@@ -511,6 +516,8 @@ def run_detect(
         if calibrator is not None:
             _feed_calibrator(calibrator, found, batch, batch_indices)
     gpu_seconds = time.monotonic() - start
+    if on_progress is not None:
+        on_progress(0.95, 'Suivi des pistes et images de contrôle')
 
     metrics = measurer.finish()
     # La calibration court sur toute la vidéo : les poses lissées (médiane)
@@ -764,6 +771,8 @@ def run_detect(
             zero = out_dir / "control-0.jpg"
             zero.write_bytes(buf.tobytes())
             control_paths.insert(0, zero)
+    if on_progress is not None:
+        on_progress(1.0, 'Détection terminée')
     return DetectResult(
         detections_path, tracks_path, summary_path, summary, tracks, ball, excluded,
         pitch_track, far_track, metrics, control_paths, calib_result, membership,

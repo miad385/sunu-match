@@ -19,9 +19,9 @@ import argparse
 import json
 import shutil
 import sys
-import time
 import traceback
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +38,8 @@ def _write_outputs(out_dir: Path, data: dict[str, Any]) -> None:
         shutil.copyfile(STATIC / page, out_dir / page)
 
 
-def _prepare_proxy(video: Path, out_dir: Path) -> tuple[Path, list[float]]:
+def _prepare_proxy(video: Path, out_dir: Path,
+                   progress: Callable[[float, str], None] | None = None) -> tuple[Path, list[float]]:
     """Aperçu H.264 720p et pics sonores, par l'ingestion existante (sans HLS)."""
     from ..config import PitchProfile
     from ..pipeline import run_ingest
@@ -47,12 +48,68 @@ def _prepare_proxy(video: Path, out_dir: Path) -> tuple[Path, list[float]]:
     peaks_file = out_dir / "ingest" / "highlights_candidates.json"
     if not proxy.is_file():
         print("Préparation de l'aperçu (quelques minutes pour une longue vidéo)…", flush=True)
-        run_ingest([video], out_dir / "ingest", PitchProfile(), with_hls=False)
+        result = run_ingest([video], out_dir / "ingest", PitchProfile(), with_hls=False, on_progress=progress)
+        if not proxy.is_file():
+            error = next((stage.error for stage in result.stages if not stage.ok), None)
+            raise RuntimeError(f"Impossible de préparer la vidéo. {error or ''}".strip())
     peaks: list[float] = []
     if peaks_file.is_file():
         raw = json.loads(peaks_file.read_text(encoding="utf-8"))
         peaks = [float(c["t_s"]) for c in raw.get("candidates", [])]
     return proxy, peaks
+
+
+def run_analysis(state: StudioState, peaks: list[float], *, step_fps: float = 10.0,
+                 detector: Any = None,
+                 progress: Callable[[float, str], None] | None = None) -> None:
+    """Analyse le match configuré et installe le recalcul des équipes."""
+    proxy, out_dir = state.proxy, state.out_dir
+    config = state.config or {}
+    from ..calibration import VenueMap
+    from ..detect_worker import run_detect
+    from .analysis import build_studio
+
+    venue_map = VenueMap.from_json(config["venue"]) if config.get("venue") else None
+    landmarks = config.get("landmarks") or None
+    match_format = config.get("format") or state.info.get("format")
+    state.message = "Détection des joueurs et recalage (carte graphique)…"
+    result = run_detect(proxy, out_dir / "detect", step_fps=step_fps,
+                        venue_map=venue_map, landmarks=landmarks,
+                        match_format=match_format, detector=detector,
+                        on_progress=progress)
+
+    overrides_file = out_dir / "equipes.json"
+
+    def rebuild(overrides: dict[int, str] | None = None) -> None:
+        if overrides is not None:
+            saved = json.loads(overrides_file.read_text(encoding="utf-8")) \
+                if overrides_file.is_file() else {}
+            saved.update({str(k): v for k, v in overrides.items()})
+            overrides_file.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+        saved = json.loads(overrides_file.read_text(encoding="utf-8")) \
+            if overrides_file.is_file() else {}
+        state.message = "Calcul des statistiques…"
+        data = build_studio(
+            result, proxy=proxy, venue_map=venue_map, fps=float(state.info["fps"] or 25.0),
+            step_fps=step_fps, width=int(state.info["width"]), height=int(state.info["height"]),
+            team_overrides={int(k): v for k, v in saved.items()},
+            audio_peaks_s=peaks,
+        )
+        data["meta"]["video"] = "ingest/proxy.mp4"
+        data["meta"]["video_name"] = state.info["video_name"]
+        data["meta"]["duration_ms"] = state.info["duration_ms"]
+        data["meta"]["format"] = match_format
+        data["meta"]["capture_profile"] = config.get("capture_profile")
+        _write_outputs(out_dir, data)
+
+    if progress is not None:
+        progress(0.0, "Calcul des statistiques")
+    rebuild()
+    if progress is not None:
+        progress(1.0, "Calcul des statistiques")
+    state.on_teams = rebuild
+    state.phase, state.message = "ready", "Analyse terminée"
+
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -95,48 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         while not state.config_ready.wait(1):  # attente interruptible par Ctrl+C
             if state.stop.is_set():
                 return 0
-        config = state.config or {}
-        from ..calibration import VenueMap
-        from ..detect_worker import run_detect
-        from .analysis import build_studio
-
-        venue_map = VenueMap.from_json(config["venue"]) if config.get("venue") else None
-        landmarks = config.get("landmarks") or None
-        match_format = config.get("format") or args.format
-        state.message = "Détection des joueurs et recalage (carte graphique)…"
-        print(state.message, flush=True)
-        t0 = time.monotonic()
-        result = run_detect(proxy, out_dir / "detect", step_fps=args.step_fps,
-                            venue_map=venue_map, landmarks=landmarks,
-                            match_format=match_format)
-        print(f"Détection terminée en {time.monotonic() - t0:.0f} s.", flush=True)
-
-        overrides_file = out_dir / "equipes.json"
-
-        def rebuild(overrides: dict[int, str] | None = None) -> None:
-            if overrides is not None:
-                saved = json.loads(overrides_file.read_text(encoding="utf-8")) \
-                    if overrides_file.is_file() else {}
-                saved.update({str(k): v for k, v in overrides.items()})
-                overrides_file.write_text(json.dumps(saved, indent=2), encoding="utf-8")
-            saved = json.loads(overrides_file.read_text(encoding="utf-8")) \
-                if overrides_file.is_file() else {}
-            state.message = "Calcul des statistiques…"
-            data = build_studio(
-                result, proxy=proxy, venue_map=venue_map, fps=float(info.fps or 25.0),
-                step_fps=args.step_fps, width=int(info.width), height=int(info.height),
-                team_overrides={int(k): v for k, v in saved.items()},
-                audio_peaks_s=peaks,
-            )
-            data["meta"]["video"] = "ingest/proxy.mp4"
-            data["meta"]["video_name"] = video.name
-            data["meta"]["format"] = match_format
-            data["meta"]["capture_profile"] = config.get("capture_profile")
-            _write_outputs(out_dir, data)
-
-        rebuild()
-        state.on_teams = rebuild
-        state.phase, state.message = "ready", "Analyse terminée"
+        run_analysis(state, peaks, step_fps=args.step_fps)
         print(f"Lecteur : {url}player.html   Rapport : {url}rapport.html", flush=True)
         print(f"Fichiers : {out_dir}", flush=True)
         while not state.stop.wait(1):
