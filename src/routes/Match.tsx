@@ -153,21 +153,21 @@ export default function MatchPage() {
     return () => { active = false }
   }, [recordingId, recording?.proxy_uri])
 
-  // D-25 : images de contrôle déposées par le worker, signées à la demande.
+  // D-25 : images de contrôle déposées par le worker à des places connues
+  // (proxies/<match>/<enregistrement>/control-N.jpg), signées à la demande.
+  // Elles ne sont pas inscrites dans tracking_artifacts : la contrainte CHECK
+  // de 0001 n'y accepte que les Parquet.
   useEffect(() => {
     if (!id || !recordingId || detectJob?.status !== 'done') return
     let active = true
     void (async () => {
-      const { data } = await supabase.from('tracking_artifacts')
-        .select('uri').eq('recording_id', recordingId).eq('kind', 'control_image').order('uri')
-      if (!active || !data?.length) return
       const urls: string[] = []
-      for (const row of data) {
-        const path = row.uri.replace(/^proxies\//, '')
-        const { data: signed } = await supabase.storage.from('proxies').createSignedUrl(path, 900)
+      for (const n of [1, 2, 3]) {
+        const { data: signed } = await supabase.storage.from('proxies')
+          .createSignedUrl(`${id}/${recordingId}/control-${n}.jpg`, 900)
         if (signed?.signedUrl) urls.push(signed.signedUrl)
       }
-      if (active) setControlImages(urls)
+      if (active && urls.length) setControlImages(urls)
     })()
     return () => { active = false }
   }, [id, recordingId, detectJob?.status])
@@ -301,9 +301,15 @@ export default function MatchPage() {
       pollSegments={recording.status === 'pending' || recording.status === 'uploading'} />
   )
 
-  // D-25 : stratégie proposée par le moteur, tant qu'il n'y a pas de délimitation.
-  const proposed = !calibration && summary ? proposedStrategyFor(summary.profile_proposed) : null
-  const proposalLabel = proposed && summary ? proposedStrategyLabel(summary) : null
+  // D-25 : stratégie proposée par le moteur, tant qu'il n'y a pas de
+  // délimitation. La réponse « terrain fermé » fait foi même quand le résumé
+  // vient d'une détection antérieure à la réponse (resolve_profile, worker).
+  const proposed = !calibration && summary
+    ? proposedStrategyFor(summary.profile_proposed, recording?.capture_profile)
+    : null
+  const proposalLabel = proposed && summary
+    ? proposedStrategyLabel(summary, recording?.capture_profile)
+    : null
 
   /** Accepte la proposition « rien à délimiter » en un geste (proposed_by auto). */
   const acceptNoneProposal = async () => {

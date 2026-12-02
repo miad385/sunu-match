@@ -73,4 +73,18 @@ describe('D-25 · proposition de stratégie, miroir du worker', () => {
     expect(proposedStrategyLabel({ profile_proposed: 'unknown' })).toBeNull()
     expect(proposedStrategyLabel({})).toBeNull()
   })
+
+  test('« terrain fermé » déclaré fait foi, même si le résumé est antérieur à la réponse', () => {
+    // Cas mesuré en C8 (test 3) : la détection a tourné avant la réponse
+    // « Terrain fermé » et propose un contour — resolve_profile dit que la
+    // réponse fait foi pour une propriété du lieu.
+    expect(proposedStrategyFor('fixed_wide', 'closed')).toBe('none')
+    expect(proposedStrategyFor('handheld', 'closed')).toBe('none')
+    expect(proposedStrategyLabel({ profile_proposed: 'fixed_wide' }, 'closed')).toContain('enceinte fermée')
+    // Les autres réponses ne contredisent pas la mesure côté proposition :
+    // les contradictions de mouvement sont arbitrées par le worker.
+    expect(proposedStrategyFor('fixed_wide', 'handheld')).toBe('polygon')
+    expect(proposedStrategyFor('handheld', 'fixed_wide')).toBe('far_line')
+    expect(proposedStrategyFor('fixed_wide', null)).toBe('polygon')
+  })
 })

@@ -182,12 +182,13 @@ def test_work_once_gpu_enchaine_depot_et_cloture(video: Path) -> None:
     assert uploads[("datasets", f"{prefix}/tracks.parquet")] == "application/octet-stream"
     assert uploads[("proxies", f"{prefix}/summary.json")] == "application/json"
 
-    # Une ligne par fichier Parquet, jamais de trajectoires dans Postgres ;
-    # C8 (D-25) ajoute les 3 images de contrôle, lues dans l'application.
+    # Une ligne par fichier Parquet, jamais de trajectoires dans Postgres.
+    # Les images de contrôle restent hors de la table (contrainte CHECK de
+    # 0001) : l'application les lit par convention control-N.jpg.
     artifacts = jobs.insert.call_args
     assert artifacts.args[0] == "tracking_artifacts"
     kinds = {row["kind"] for row in artifacts.args[1]}
-    assert kinds == {"ball_parquet", "tracks_parquet", "control_image"}
+    assert kinds == {"ball_parquet", "tracks_parquet"}
     assert all(
         row["uri"].startswith(f"datasets/{prefix}/") or row["uri"].startswith(f"proxies/{prefix}/")
         for row in artifacts.args[1]

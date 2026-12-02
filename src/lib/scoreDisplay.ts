@@ -124,23 +124,38 @@ export function detectStatusText(status: 'queued' | 'running' | 'failed' | 'done
 /**
  * Stratégie déduite du profil proposé par le moteur — miroir exact de
  * `strategy_for_profile` côté worker (capture.py). null si rien à proposer.
+ * `declared` est la réponse de l'utilisateur (recordings.capture_profile) :
+ * comme `resolve_profile` côté worker, « terrain fermé » est une propriété
+ * du lieu, non mesurable à l'image — la réponse fait foi, même si le
+ * résumé téléchargé vient d'une détection antérieure à la réponse.
  */
-export function proposedStrategyFor(profileProposed: string | undefined): 'polygon' | 'far_line' | 'none' | null {
+export function proposedStrategyFor(
+  profileProposed: string | undefined,
+  declared?: string | null,
+): 'polygon' | 'far_line' | 'none' | null {
+  if (declared === 'closed') return 'none'
   if (profileProposed === 'fixed_wide') return 'polygon'
   if (profileProposed === 'handheld' || profileProposed === 'multi_cam') return 'far_line'
   if (profileProposed === 'closed') return 'none'
   return null
 }
 
-/** Proposition de stratégie lisible, à partir du profil mesuré par le worker. */
-export function proposedStrategyLabel(summary: Pick<DetectSummary, 'profile_proposed' | 'strategy'>): string | null {
+/**
+ * Proposition de stratégie lisible, à partir du profil mesuré par le
+ * worker. La réponse « terrain fermé » (declared) l'emporte sur la mesure,
+ * comme `resolve_profile` côté worker.
+ */
+export function proposedStrategyLabel(
+  summary: Pick<DetectSummary, 'profile_proposed' | 'strategy'>,
+  declared?: string | null,
+): string | null {
   const reasonByProfile: Record<string, string> = {
     fixed_wide: 'contour fermé — la caméra est fixe et le terrain entier est visible',
     handheld: 'ligne du fond — la caméra bouge et des lignes blanches sont visibles',
     closed: 'rien à délimiter — enceinte fermée, personne hors du jeu à l’image',
     multi_cam: 'ligne du fond par plan — des coupures de plan ont été détectées',
   }
-  const proposed = summary.profile_proposed
+  const proposed = declared === 'closed' ? 'closed' : summary.profile_proposed
   if (!proposed || proposed === 'unknown' || !(proposed in reasonByProfile)) return null
   return `Nous proposons : ${reasonByProfile[proposed]}.`
 }

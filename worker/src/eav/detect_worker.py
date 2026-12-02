@@ -70,8 +70,12 @@ WorkStatus = str  # "idle" | "done" | "failed"
 
 # D-25 : profils de captation reconnus (miroir de la contrainte SQL, 0019).
 CAPTURE_PROFILES = ("fixed_wide", "handheld", "closed", "multi_cam", "unknown")
-# D-23 : une image restée plus de 3 s sans raccrochage perd le filtre.
-UNSAPPED_SECONDS = 3.0
+# D-23 : une image restée longtemps sans raccrochage perd le filtre.
+# Fenêtre portée à 8 s (mesure SN Boys du 02/12 : la correction au
+# raccrochage reste ≤ 37 px même après 100 images sans preuve, dans la
+# bande de 40 px — la chaîne affine dérive peu, la ligne de fond d'une
+# prise à main levée n'est visible que par intermittence).
+UNSAPPED_SECONDS = 8.0
 # E-039 : un ballon dont la trajectoire passe au-dessus de la ligne de fond
 # de moins de cette hauteur reste « dans le match » (ballon en l'air).
 BALL_ABOVE_LINE_PX = 60.0
@@ -146,6 +150,8 @@ def build_summary(
     unreliable_frames: int = 0,
     foreground_excluded: int = 0,
     snap_capped: bool = False,
+    cuts_ignored_motion: int | None = None,
+    cuts_without_anchor: int | None = None,
 ) -> dict[str, Any]:
     """Résumé lisible par l'équipe : volumes, confiance, modèle, coût.
 
@@ -198,6 +204,10 @@ def build_summary(
         "lines_snap_rate": round(lines_snap_rate, 4) if lines_snap_rate is not None else None,
         "unreliable_frames": unreliable_frames,
         "foreground_excluded": foreground_excluded,
+        # C8 (02/12) : alertes d'histogramme démenties par le mouvement
+        # continu (fausses coupures) et vraies coupures jamais re-prouvées.
+        "cuts_ignored_motion": cuts_ignored_motion,
+        "cuts_without_anchor": cuts_without_anchor,
         "shot_cuts": list(capture_metrics.shot_cuts) if capture_metrics else [],
         "confidence": round(conf_mean, 4),
         "source": "auto",
@@ -499,6 +509,8 @@ def run_detect(
         unreliable_frames=len(unreliable),
         foreground_excluded=foreground_excluded,
         snap_capped=pitch is not None and pitch.strategy == "far_line" and not pitch.snap,
+        cuts_ignored_motion=far_track.cuts_ignored_motion if far_track else None,
+        cuts_without_anchor=far_track.cuts_without_anchor if far_track else None,
     )
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -768,11 +780,9 @@ def work_once_gpu(
             {"match_id": job.match_id, "recording_id": job.recording_id,
              "kind": "tracks_parquet", "uri": f"datasets/{prefix}/tracks.parquet"},
         ]
-        for n in range(1, len(result.control_paths) + 1):
-            artifacts.append({
-                "match_id": job.match_id, "recording_id": job.recording_id,
-                "kind": "control_image", "uri": f"proxies/{prefix}/control-{n}.jpg",
-            })
+        # Les images de contrôle ne sont PAS inscrites dans tracking_artifacts :
+        # la contrainte CHECK de 0001 n'accepte que les Parquet, et l'application
+        # les retrouve par convention (proxies/<match>/<enregistrement>/control-N.jpg).
         jobs.insert("tracking_artifacts", artifacts)
         gpu_seconds = float(result.summary.get("gpu_seconds") or 0.0)
         jobs.complete(job.id, cost_cents=0, gpu_seconds=gpu_seconds)
