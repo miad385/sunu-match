@@ -8,10 +8,12 @@
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
 | C10 | Claude (constructeur) | **Terminé** : studio livré sur `c10-studio` (`96f8dda`), PR #8 en brouillon (base `c9-carte-calibration`), CI verte. Jamais essayé sur une vraie vidéo | 02/12/2026, 15 h 45 |
-| **C11** | **GPT (Codex)** | **En cours** sur `c10-studio` depuis `38e621f`. Contrôles de départ avant les modifications du Studio. | 02/12/2026 |
+| **C11** | **GPT (Codex)** | **En cours, arrêté à l’étape 0.4 (E-051)** sur `c10-studio` depuis `38e621f`. | 02/12/2026 |
 | C12 | Libre (2ᵉ piste, D-35) | Plateforme en ligne : même moteur et même `studio.json` sur la fiche du match. Dossier séparé `C:\dev\sunu-match-web`. Prompt à écrire par Claude | — |
 
 ## Plan C11
+
+**Point de reprise.** Python 3.12.16, torch 2.11.0+cu128, CUDA actif sur la RTX 4070 Laptop, RF-DETR 1.12.1 et trackers 2.7.1. Pytest hors GPU donne `120 passed, 1 deselected in 74.28s (0:01:14)`. `npm test` et `relais-check --full` attendent l’arbitrage E-051 sur les tests Supabase. Le code du Studio est au point de départ.
 
 1. Valider l’environnement de départ, dont CUDA et les tests.
 2. J1 — Réutiliser le Studio existant pour l’installateur Windows, l’accueil, la gestion locale des analyses et la progression.
