@@ -9,7 +9,7 @@
 |-------|-----------|--------|--------|
 | C10 | Claude (constructeur) | **Terminé** : studio livré sur `c10-studio` (`96f8dda`), PR #8 en brouillon (base `c9-carte-calibration`), CI verte. Jamais essayé sur une vraie vidéo | 02/12/2026, 15 h 45 |
 | **C11** | **GPT (Codex)** | **En cours, J1 et J2 poussés. Reprise à J3** après confirmation d’une vidéo fixe ou arbitrage E-052. | 02/12/2026 |
-| C12 | **Antigravity** — à inscrire à la prise du bâton (piste en ligne, D-35, D-38) | **À prendre** : résultats d'analyse sur la fiche du match en ligne. Dossier `C:\dev\sunu-match-web` (worktree), branche `c12-web`, prompt `PROMPT-WEB.md` | 02/12/2026, 20 h 30 |
+| **C12** | **Claude (constructeur)** — Antigravity indisponible (capacité), à la demande de Miad | **En cours** : résultats d'analyse sur la fiche du match en ligne (D-38). Branche `c12-web`, construite dans l'espace cloud de Claude. La migration 0021 et les tests RLS contre la base seront lancés par Miad sur son PC (Claude n'a pas accès à la base) | 02/12/2026, 20 h 40 |
 
 ## Plan C11
 
