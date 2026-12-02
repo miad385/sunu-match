@@ -222,6 +222,41 @@ afterAll(async () => {
 // ---------------------------------------------------------------------------
 const T = 30_000 // délai par test : réseau sénégalais tolérant
 
+describeDb('C9 · carte et calibration', () => {
+  test('le créateur écrit la carte, le tiers la lit sans la modifier et le polygone invalide est refusé', async () => {
+    const venue = randomUUID()
+    try {
+      const created = await ownerC.from('venues').insert({ id: venue, name: RUN, created_by: ids.owner })
+      expect(created.error).toBeNull()
+      const field = await ownerC.from('venue_fields').insert({
+        venue_id: venue, length_m: 90, width_m: 60, marking_template: 'full_11',
+      }).select('id').single()
+      expect(field.error).toBeNull()
+      const id = field.data!.id
+      const visible = await outsiderC.from('venue_fields').select('length_m').eq('id', id).single()
+      expect(visible.data?.length_m).toBe(90)
+      const edit = await outsiderC.from('venue_fields').update({ length_m: 91 }).eq('id', id).select('id')
+      expect(edit.error).toBeNull()
+      expect(edit.data).toEqual([])
+      const pitch = { field_id: id, name: RUN, polygon_m: [[0,0],[30,0],[30,45],[0,45]], goals: [[15,0],[15,45]] }
+      expect((await ownerC.from('venue_pitches').insert(pitch)).error).toBeNull()
+      expect((await outsiderC.from('venue_pitches').insert(pitch)).error?.code).toBe('42501')
+      expect((await ownerC.from('venue_pitches').insert({ ...pitch, polygon_m: [[0,0],[1,0],[0,1]] })).error?.code).toBe('23514')
+    } finally {
+      await admin.from('venues').delete().eq('id', venue)
+    }
+  }, T)
+
+  test('le joueur aligné lit la calibration du responsable, seul le responsable peut écrire', async () => {
+    const calibration = { recording_id: ids.recording, method: 'fallback', quality: {} }
+    expect((await playerC.from('recording_calibrations').insert(calibration)).error?.code).toBe('42501')
+    expect((await ownerC.from('recording_calibrations').insert(calibration)).error).toBeNull()
+    const read = (client: SupabaseClient) => client.from('recording_calibrations').select('method').eq('recording_id', ids.recording)
+    expect((await read(playerC)).data).toEqual([{ method: 'fallback' }])
+    expect((await read(outsiderC)).data).toEqual([])
+  }, T)
+})
+
 describeDb('C5 · mise en file', () => {
   test('refuse un doublon de job ingest actif, même avec deux demandes concurrentes', async () => {
     const { data: recording, error: recordingError } = await ownerC.from('recordings').insert({
