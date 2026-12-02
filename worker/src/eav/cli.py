@@ -47,6 +47,11 @@ def main(argv: list[str] | None = None) -> int:
                      help='contour de l\'aire de jeu, JSON : "[[x, y], …]" (≥ 4 points, 0 à 1)')
     det.add_argument("--reference-ms", type=int, default=None,
                      help="instant (ms) de l'image où le polygone a été tracé")
+    det.add_argument("--pitch-spec", default=None,
+                     help='délimitation C8 complète, JSON : {"strategy": "far_line", '
+                          '"far_line": [[x, y], …], "match_side": "below", '
+                          '"side_lines": [{"points": [[x, y], …], "side": "left"}], '
+                          '"snap": true, "reference_ms": 25000, "capture_profile": "handheld"}')
 
     args = parser.parse_args(argv)
 
@@ -90,10 +95,33 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("--pitch-polygon exige --reference-ms (instant du tracé)")
         elif args.reference_ms is not None:
             parser.error("--reference-ms n'a de sens qu'avec --pitch-polygon")
+        pitch = None
+        declared_profile = None
+        if args.pitch_spec is not None:
+            from .detect_worker import PitchSpec
+            try:
+                raw = json.loads(args.pitch_spec)
+                pitch = PitchSpec(
+                    strategy=raw.get("strategy", "none"),
+                    polygon=[tuple(p) for p in raw["polygon"]] if raw.get("polygon") else None,
+                    far_line=[tuple(p) for p in raw["far_line"]] if raw.get("far_line") else None,
+                    match_side=raw.get("match_side", "below"),
+                    side_lines=[
+                        ([tuple(p) for p in entry["points"]], entry["side"])
+                        for entry in raw.get("side_lines") or []
+                    ],
+                    snap=bool(raw.get("snap", True)),
+                    reference_ms=int(raw.get("reference_ms", 0)),
+                    fixed_camera=bool(raw.get("fixed_camera", False)),
+                )
+                declared_profile = raw.get("capture_profile")
+            except (KeyError, TypeError, ValueError) as exc:
+                parser.error(f"--pitch-spec : {exc}")
         try:
             result = run_detect(
                 source, Path(args.out), step_fps=args.step_fps,
                 pitch_polygon=pitch_polygon, reference_ms=args.reference_ms,
+                pitch=pitch, declared_profile=declared_profile,
             )
             if args.annotate_seconds > 0:
                 control = Path(args.out) / "controle.mp4"
