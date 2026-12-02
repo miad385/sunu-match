@@ -9,7 +9,7 @@
 |-------|-----------|--------|--------|
 | C10 | Claude (constructeur) | **Terminé** : studio livré sur `c10-studio` (`96f8dda`), PR #8 en brouillon (base `c9-carte-calibration`), CI verte. Jamais essayé sur une vraie vidéo | 02/12/2026, 15 h 45 |
 | **C11** | **GPT (Codex)** | **En cours, J1 et J2 poussés. Reprise à J3** après confirmation d’une vidéo fixe ou arbitrage E-052. | 02/12/2026 |
-| **C12** | **Claude (constructeur)** — Antigravity indisponible (capacité), à la demande de Miad | **En cours** : résultats d'analyse sur la fiche du match en ligne (D-38). Branche `c12-web`, construite dans l'espace cloud de Claude. La migration 0021 et les tests RLS contre la base seront lancés par Miad sur son PC (Claude n'a pas accès à la base) | 02/12/2026, 20 h 40 |
+| C12 | Claude (constructeur) — **rendu à Claude (contrôleur)** | **Livré sur `c12-web`, en attente de Miad** : worker (résultats web + job 'stats'), migration 0021 (vérifiée dans un Postgres en mémoire, PAS encore appliquée), section Analyse + rapport, repères en ligne. Reste : `scripts/c12-appliquer-0021.ps1` sur le PC de Miad (db push, tests RLS réels, verrou M1 = 21, préview). PR `c12-web → c10-studio` en brouillon | 02/12/2026, 21 h 30 |
 
 ## Plan C11
 
@@ -294,3 +294,20 @@ d'équipe — D-03) puis la PR `c7-terrain-suivi → main` (non fusionnée).
 le polygone suit-il la caméra ?) ; 2) délimiter un terrain au doigt sur son
 téléphone sur la préview (import → « Délimiter le terrain » → tracé → tuiles).
 D-14 réserve la mise en production à un accord explicite.
+
+## Plan C12 — état prouvé et suite (piste en ligne)
+
+**Prouvé dans l'espace de Claude :**
+- worker : 143 tests verts hors GPU (dont 9 nouveaux : fichiers web, échantillonnage 5 Hz, plafond 400 Ko, cache, job 'stats' avec correction validée, relance sans cache, repères horodatés) ;
+- 0021 : les 21 migrations appliquées dans un Postgres 17 en mémoire (PGlite) avec les droits par défaut de Supabase ; 17 contrôles verts (RPC, refus du tiers et d'anon, écriture directe fermée, job 'stats' pris par local-gpu, D-31 par instant, 64 repères au plus, compatibilité 0020) ;
+- web : lint, typecheck, build verts ; 53 tests JS hors base dont la PARITÉ avec le Studio local et les repères ; fiche, rapport et éditeur de repères vérifiés dans Chromium avec une base simulée et des données produites par le vrai moteur (captures `docs/relais/captures/c12/`).
+
+**Pas encore prouvé (déclaré, non vérifié) :**
+- 0021 sur la vraie base et les tests RLS réels (`tests/rls-analysis-c12.spec.ts`) ;
+- un vrai job « detect » en ligne qui publie `analyse/` (le worker du PC tourne encore le code de `c10-studio`) ;
+- la préview Netlify et le temps d'affichage en 3G.
+
+**Suite :**
+1. Miad : `powershell -ExecutionPolicy Bypass -File C:\dev\sunu-match-web\scripts\c12-appliquer-0021.ps1` (après `git worktree`, fait par le script lui-même depuis `C:\dev\sunu-match`).
+2. Claude contrôle la sortie, puis le bout en bout réel se fait après la fusion des deux pistes (C11 puis C12), avec le worker GPU.
+
