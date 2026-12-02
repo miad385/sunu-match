@@ -161,3 +161,67 @@ de l'association gloutonne.
 
 Extrait de contrôle annoté : `data/out/snboys/detect-c7/controle-c7.mp4`
 (30 s, local uniquement, jamais dans Git ni en ligne).
+
+## C8 — Stratégies de délimitation par profil de captation (02/12, RTX 4070 Laptop)
+
+Même vidéo SN Boys, même machine, même stride. La vidéo est filmée à la main
+en suivant le jeu : la stratégie applicable est `far_line` — ligne du fond
+tracée sur l'image de référence, propagée par le mouvement de caméra
+(chaînage affine), raccrochée à la ligne blanche quand elle est visible
+(snap). Trois exécutions :
+
+- **run 1** : propagation sans ré-ancrage suffisant — dérive mesurée ≤ 37 px
+  après 100 images pour une bande de 40 px (`diag-drift.json`) ;
+- **run 2** : chaînage affine + snap ; fenêtre de propagation 3 s ;
+- **run 3 (retenu)** : fenêtre portée à 8 s + fausses coupures démenties par
+  le mouvement Lucas–Kanade (14 sur 44) ; le résumé expose
+  `cuts_ignored_motion` et `cuts_without_anchor`.
+
+| Métrique | C6 | C7 (polygon) | C8 run 1 | C8 run 3 (far_line) |
+|----------|---:|-------------:|---------:|--------------------:|
+| Joueurs par image, médiane | 16 | **10** | 15 | 15 (p10 : 9 · p90 : 19) |
+| Personnes exclues hors match | — | 41,3 % | 9,5 % | 1,8 % |
+| Images sans filtre (non fiables) | — | 20,9 % | 26,7 % | **77,1 %** |
+| Taux de raccrochage (snap) | — | — | 42,8 % | 12,8 % |
+| Ballon visible | 48,2 % | 32,3 % | 47,1 % | **48,2 %** |
+| Pistes | 6 087 | 3 670 | 5 372 | 5 923 |
+| Durée médiane d'une piste | 4 images | 6 images | 6 images | 6 images |
+| Pistes ≥ 25 images | 1 086 | 565 | — | 899 |
+| Confiance moyenne | 0,678 | 0,687 | 0,684 | 0,677 |
+| Calcul GPU | 596,14 s | 661,19 s | 1 623,52 s | 1 024,08 s |
+
+Profil mesuré par le moteur : `multi_cam` (44 « coupures » d'histogramme,
+faux positifs des panoramiques brutaux avec saut d'exposition). La réponse
+« À la main » fait foi (`resolve_profile`) : profil retenu **handheld**.
+
+### Lecture honnête
+
+1. **E-039 réparé** : le ballon est jugé sur sa trajectoire (une piste qui
+   entre une fois dans la zone est gardée entière) et remonte de 32,3 %
+   (C7) à 48,2 % — le niveau C6, sans renoncer à la délimitation.
+2. **Les cibles snap ≥ 90 % et non fiables < 5 % sont inatteignables sur
+   cette vidéo** — et ce n'est pas un défaut du code : à cadrage serré qui
+   suit le jeu, la ligne du fond est tout simplement **hors champ** la
+   majeure partie du temps (`diag-farline.json` : 64 % des échecs de
+   détection sont des « angle refusé », ligne non visible). Le moteur de
+   propagation est la chaîne affine ; le snap ne fait qu'ancrer quand la
+   ligne passe. Conséquence assumée : 77 % des images sont marquées non
+   fiables, le filtre n'y est pas appliqué (dégradation gracieuse), donc
+   seulement 1,8 % de personnes sont exclues — le filtre far_line ne
+   tranche que lorsqu'il sait où est la ligne. La fenêtre 8 s n'a presque
+   rien changé (5 554 → 5 360 images non fiables) : les déserts viennent
+   des 23 vraies coupures sans ré-ancre, pas de la fenêtre.
+3. **Le profil mesuré se trompe sur ce match** : 44 « coupures »
+   d'histogramme proposaient `multi_cam` sur une prise continue. Les
+   coupures n'ont plus le droit de contredire la réponse de l'utilisateur ;
+   14 des 44 sont d'ailleurs démenties par le mouvement (translation LK
+   médiane 38 px à travers l'« alerte », contre 5 px hors coupures —
+   `diag-cuts.json`).
+4. **Images de contrôle vérifiées à l'œil** : sur les plans larges la ligne
+   suit la ligne blanche et les joueurs du match restent verts ; sur les
+   plans serrés sans ligne visible, personne n'est grisé à tort (pas de
+   filtre sans ancre). Reste à l'œil de Miad sur les extraits.
+
+Extrait de contrôle annoté : `data/out/snboys/detect-c8c/controle-c8.mp4`
+(60 s) et trois extraits (`extrait-c8-debut.mp4`, `extrait-c8-milieu.mp4`,
+`extrait-c8-panoramique.mp4`) — local uniquement, jamais dans Git ni en ligne.
