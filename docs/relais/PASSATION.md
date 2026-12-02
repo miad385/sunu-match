@@ -8,8 +8,16 @@
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
 | C10 | Claude (constructeur) | **Terminé** : studio livré sur `c10-studio` (`96f8dda`), PR #8 en brouillon (base `c9-carte-calibration`), CI verte. Jamais essayé sur une vraie vidéo | 02/12/2026, 15 h 45 |
-| **C11** | **GPT (Codex)** — à inscrire à la prise du bâton | **À prendre** : logiciel complet « SUNU MATCH Studio » en local, tous formats et toutes caméras (D-34, D-35), plus essais réels sur la carte graphique (D-20). Dossier `C:\dev\sunu-match`, branche `c10-studio`. Prompt : `PROMPT-SUIVANT.md`. Antigravity n'a rien poussé (erreur de capacité) | 02/12/2026, 16 h 50 |
+| **C11** | **GPT (Codex)** | **En cours** sur `c10-studio` depuis `38e621f`. Contrôles de départ avant les modifications du Studio. | 02/12/2026 |
 | C12 | Libre (2ᵉ piste, D-35) | Plateforme en ligne : même moteur et même `studio.json` sur la fiche du match. Dossier séparé `C:\dev\sunu-match-web`. Prompt à écrire par Claude | — |
+
+## Plan C11
+
+1. Valider l’environnement de départ, dont CUDA et les tests.
+2. J1 — Réutiliser le Studio existant pour l’installateur Windows, l’accueil, la gestion locale des analyses et la progression.
+3. J2 — Ajouter les formats, les profils de caméra, la détection à 1080p et les tuiles.
+4. J3 — Vérifier l’installation et les deux analyses réelles sur le GPU, puis documenter les mesures et les écarts.
+5. Clôturer sur `c10-studio` avec la passation, le journal, l’autocontrôle et la CI.
 
 ## Studio local (C10) — lancement
 
