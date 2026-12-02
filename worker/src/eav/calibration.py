@@ -1,0 +1,1106 @@
+"""C9 — Calibration : de l'image au sol, en mètres (ADR-006).
+
+Principe : le complexe est décrit UNE FOIS en mètres (grand terrain peint,
+terrains de location, postes de caméra), puis chaque vidéo est recalée sur
+cette carte. Les pieds des joueurs deviennent des positions au sol et
+l'appartenance au match devient de la géométrie : dedans ou dehors le
+rectangle loué, avec une marge.
+
+Deux modes :
+- poste de caméra CONNU (le cas visé, caméraman immobile qui pivote) :
+  modèle sténopé contraint — inconnues = lacet, inclinaison, roulis, focale ;
+- poste INCONNU : homographie libre image → sol (8 inconnues, D-31 : quatre
+  repères obligatoires, aucun trio aligné — la base le garantit déjà).
+
+Repère du terrain (migration 0020, D-30) : x sur la largeur (ouest → est),
+y sur la longueur (nord → sud), origine au coin nord-ouest, z vers le haut.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+
+# ── Seuils (D-26, D-31) ──────────────────────────────────────────────────────
+# Une image est « calibrée » si assez de lignes peintes projetées tombent sur
+# des pixels blancs, avec une erreur médiane faible.
+COVERAGE_MIN = 0.35          # part des points du gabarit sur du blanc
+ERROR_MAX_PX = 6.0           # erreur médiane de reprojection (px)
+ON_LINE_PX = 3.0             # distance à laquelle un point est « sur » une ligne
+SINGLE_LINE_CONF_CAP = 0.4   # D-31 : une seule orientation de ligne ne suffit pas
+CALIBRATED_CONF_MIN = 0.5    # en dessous : l'image n'est pas calibrée
+PREDICTED_MAX_SECONDS = 2.0  # prédiction seule (sans lignes) acceptée au plus 2 s
+PREDICTED_CONF = 0.5         # confiance d'une image tenue par la prédiction seule
+REINIT_COVERAGE_MIN = 0.5    # ré-init autour du dernier état : preuve exigée,
+REINIT_ERROR_MAX_PX = 3.5    # plus stricte qu'à l'init (champ dense = glissement)
+PITCH_MARGIN_M = 1.5         # marge autour du terrain loué (ADR-006 § 5)
+ENTER_EXIT_FRAMES = 5        # hystérésis : images consécutives pour entrer/sortir
+PERSPECTIVE_MIN_FACTOR = 0.6 # trop petit d'un facteur 0,6 → hors du match (repli)
+
+
+# ── La carte du complexe ─────────────────────────────────────────────────────
+
+@dataclass
+class VenueMap:
+    """Carte d'un complexe, en mètres (tables venue_fields/pitches/spots).
+
+    pitch_polygon_m : le terrain LOUÉ, dans le repère du grand terrain.
+    spot : (x, y, hauteur) du poste de caméra, None si inconnu (D-31 : la
+    calibration exigera alors une homographie libre, donc 4 repères).
+    """
+
+    length_m: float                      # axe y (nord → sud)
+    width_m: float                       # axe x (ouest → est)
+    marking_template: str = "full_11"    # full_11 | full_7 | none | custom
+    custom_lines: list[dict] = field(default_factory=list)
+    pitch_polygon_m: list[tuple[float, float]] = field(default_factory=list)
+    pitch_lines: list[dict] = field(default_factory=list)  # lignes propres du loué
+    spot: tuple[float, float, float] | None = None
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> VenueMap:
+        """Construit la carte depuis le JSON local (J3) ou la ligne de base."""
+        spot_raw = raw.get("spot")
+        spot = None
+        if spot_raw:
+            spot = (float(spot_raw["x_m"]), float(spot_raw["y_m"]),
+                    float(spot_raw.get("height_m") or 1.6))
+        return cls(
+            length_m=float(raw["length_m"]),
+            width_m=float(raw["width_m"]),
+            marking_template=str(raw.get("marking_template") or "full_11"),
+            custom_lines=list(raw.get("custom_lines") or []),
+            pitch_polygon_m=[(float(p[0]), float(p[1]))
+                             for p in (raw.get("pitch_polygon_m") or [])],
+            pitch_lines=list(raw.get("pitch_lines") or []),
+            spot=spot,
+        )
+
+
+def _sample_arc(cx: float, cy: float, r: float, a0: float, a1: float,
+                n: int = 24) -> list[tuple[float, float, float, float]]:
+    """Échantillonne un arc (degrés) en petits segments."""
+    segs = []
+    for i in range(n):
+        t0 = math.radians(a0 + (a1 - a0) * i / n)
+        t1 = math.radians(a0 + (a1 - a0) * (i + 1) / n)
+        segs.append((cx + r * math.cos(t0), cy + r * math.sin(t0),
+                     cx + r * math.cos(t1), cy + r * math.sin(t1)))
+    return segs
+
+
+def marking_segments(vm: VenueMap) -> list[tuple[float, float, float, float]]:
+    """Toutes les lignes peintes du complexe, en segments (mètres, z = 0).
+
+    Le gabarit est borné pour rester plausible sur un terrain réduit (un 7
+    contre 7 n'a pas une surface de 16,5 m — principe n° 2 : des paramètres,
+    jamais des constantes en dur non bornées).
+    """
+    segs: list[tuple[float, float, float, float]] = []
+    W, L = vm.width_m, vm.length_m
+    if vm.marking_template in ("full_11", "full_7"):
+        box_d = min(16.5, L / 6.0)
+        box_w = min(40.32, W * 0.65)
+        goal_d = min(5.5, L / 18.0)
+        goal_w = min(18.32, W * 0.35)
+        r = min(9.15, L / 10.0, W / 4.0)
+        # Périmètre et ligne médiane.
+        segs += [(0, 0, W, 0), (W, 0, W, L), (W, L, 0, L), (0, L, 0, 0),
+                 (0, L / 2, W, L / 2)]
+        # Rond central.
+        segs += _sample_arc(W / 2, L / 2, r, 0, 360)
+        # Surfaces et surfaces de but, aux deux extrémités.
+        for y0, d in ((0.0, 1.0), (L, -1.0)):
+            x1, x2 = (W - box_w) / 2, (W + box_w) / 2
+            g1, g2 = (W - goal_w) / 2, (W + goal_w) / 2
+            segs += [(x1, y0, x1, y0 + d * box_d), (x1, y0 + d * box_d, x2, y0 + d * box_d),
+                     (x2, y0 + d * box_d, x2, y0),
+                     (g1, y0, g1, y0 + d * goal_d), (g1, y0 + d * goal_d, g2, y0 + d * goal_d),
+                     (g2, y0 + d * goal_d, g2, y0)]
+    for entry in list(vm.custom_lines) + list(vm.pitch_lines):
+        if entry.get("type") == "segment":
+            a, b = entry["start"], entry["end"]
+            segs.append((float(a[0]), float(a[1]), float(b[0]), float(b[1])))
+        elif entry.get("type") == "arc":
+            c = entry["center"]
+            segs += _sample_arc(float(c[0]), float(c[1]), float(entry["radius"]),
+                                float(entry.get("a0", 0.0)), float(entry.get("a1", 360.0)))
+    return segs
+
+
+def landmark_points(vm: VenueMap) -> dict[str, tuple[float, float]]:
+    """Points remarquables NOMMÉS, en mètres — proposés par la tâche des
+    repères (J4) : coins, médiane, points de penalty, rond central, coins du
+    terrain loué et buts."""
+    W, L = vm.width_m, vm.length_m
+    r = min(9.15, L / 10.0, W / 4.0)
+    pen = min(11.0, L / 9.0)
+    pts: dict[str, tuple[float, float]] = {
+        "corner_nw": (0.0, 0.0), "corner_ne": (W, 0.0),
+        "corner_se": (W, L), "corner_sw": (0.0, L),
+        "center": (W / 2, L / 2),
+        "mid_west": (0.0, L / 2), "mid_east": (W, L / 2),
+        "penalty_north": (W / 2, pen), "penalty_south": (W / 2, L - pen),
+        "circle_north": (W / 2, L / 2 - r), "circle_south": (W / 2, L / 2 + r),
+        "circle_west": (W / 2 - r, L / 2), "circle_east": (W / 2 + r, L / 2),
+    }
+    for i, (x, y) in enumerate(vm.pitch_polygon_m, start=1):
+        pts[f"pitch_corner_{i}"] = (x, y)
+    return pts
+
+
+def _resample(segs: Sequence[tuple[float, float, float, float]],
+              step_m: float = 1.0) -> list[np.ndarray]:
+    """Points réguliers le long de chaque segment (pour le chanfrein)."""
+    out: list[np.ndarray] = []
+    for x1, y1, x2, y2 in segs:
+        n = max(2, int(math.hypot(x2 - x1, y2 - y1) / step_m) + 1)
+        xs = np.linspace(x1, x2, n)
+        ys = np.linspace(y1, y2, n)
+        out.append(np.column_stack([xs, ys]))
+    return out
+
+
+# ── Modèle de caméra ─────────────────────────────────────────────────────────
+
+@dataclass
+class Pose:
+    """Orientation de la caméra sur un poste connu (4 inconnues, ADR-006 § 4).
+
+    yaw : lacet en degrés ; 0 = regard vers le sud (+y), positif vers l'est.
+    tilt : inclinaison en degrés ; 0 = horizon, 90 = verticale vers le bas.
+    roll : roulis en degrés (petit).
+    focal : distance focale en pixels (cx, cy = centre de l'image).
+    """
+
+    yaw: float
+    tilt: float
+    roll: float
+    focal: float
+
+
+def pose_rotation(pose: Pose) -> np.ndarray:
+    """Matrice monde → caméra (x caméra à droite, y vers le bas, z devant)."""
+    psi, theta, rho = (math.radians(pose.yaw), math.radians(pose.tilt),
+                       math.radians(pose.roll))
+    c, s = math.cos(psi), math.sin(psi)
+    yaw_m = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+    # À yaw = 0, tilt = 0, roll = 0 : x_cam = +x monde, y_cam = −z monde,
+    # z_cam = +y monde (la caméra regarde vers le sud).
+    base = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
+    c, s = math.cos(theta), math.sin(theta)
+    tilt_m = np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
+    c, s = math.cos(rho), math.sin(rho)
+    roll_m = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+    return roll_m @ tilt_m @ base @ yaw_m
+
+
+class PoseProjection:
+    """Projection image ↔ sol pour un poste connu (sténopé contraint)."""
+
+    def __init__(self, pose: Pose, spot: tuple[float, float, float],
+                 width: int, height: int) -> None:
+        self.pose = pose
+        self.spot = np.array([spot[0], spot[1], spot[2]], dtype=np.float64)
+        self.width, self.height = width, height
+        self.rotation = pose_rotation(pose)
+
+    def _project(self, pts_w: np.ndarray) -> np.ndarray:
+        """Points monde (N,3) → pixels (N,2) ; NaN derrière la caméra."""
+        p_c = (self.rotation @ (pts_w - self.spot).T).T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            u = self.pose.focal * p_c[:, 0] / p_c[:, 2] + self.width / 2
+            v = self.pose.focal * p_c[:, 1] / p_c[:, 2] + self.height / 2
+        out = np.column_stack([u, v])
+        out[p_c[:, 2] <= 0.05] = np.nan
+        return out
+
+    def ground_to_image(self, pts_m: np.ndarray) -> np.ndarray:
+        """Points au sol (N,2 mètres) → pixels (N,2)."""
+        pts = np.asarray(pts_m, dtype=np.float64).reshape(-1, 2)
+        pts_w = np.column_stack([pts, np.zeros(len(pts))])
+        return self._project(pts_w)
+
+    def image_to_ground(self, px: np.ndarray) -> np.ndarray:
+        """Pixels (N,2) → points au sol (N,2 mètres) ; NaN au-dessus de
+        l'horizon (le rayon ne rencontre jamais le sol)."""
+        px = np.asarray(px, dtype=np.float64).reshape(-1, 2)
+        dirs_c = np.column_stack([
+            (px[:, 0] - self.width / 2) / self.pose.focal,
+            (px[:, 1] - self.height / 2) / self.pose.focal,
+            np.ones(len(px)),
+        ])
+        dirs_w = (self.rotation.T @ dirs_c.T).T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = -self.spot[2] / dirs_w[:, 2]
+        out = self.spot[:2] + t.reshape(-1, 1) * dirs_w[:, :2]
+        out[dirs_w[:, 2] >= -1e-6] = np.nan
+        return out
+
+
+class HomographyProjection:
+    """Projection image ↔ sol par homographie libre (poste inconnu, D-31)."""
+
+    def __init__(self, image_to_ground: np.ndarray) -> None:
+        self.h_ig = np.asarray(image_to_ground, dtype=np.float64)
+        self.h_gi = np.linalg.inv(self.h_ig)
+
+    def ground_to_image(self, pts_m: np.ndarray) -> np.ndarray:
+        pts = np.asarray(pts_m, dtype=np.float64).reshape(-1, 2)
+        hom = np.column_stack([pts, np.ones(len(pts))]) @ self.h_gi.T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out = hom[:, :2] / hom[:, 2:3]
+        out[np.abs(hom[:, 2]) < 1e-9] = np.nan
+        return out
+
+    def image_to_ground(self, px: np.ndarray) -> np.ndarray:
+        px = np.asarray(px, dtype=np.float64).reshape(-1, 2)
+        hom = np.column_stack([px, np.ones(len(px))]) @ self.h_ig.T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out = hom[:, :2] / hom[:, 2:3]
+        out[np.abs(hom[:, 2]) < 1e-9] = np.nan
+        return out
+
+
+Projection = PoseProjection | HomographyProjection
+
+
+# ── Masque blanc et distance de chanfrein ────────────────────────────────────
+
+def white_mask(frame_bgr: np.ndarray) -> np.ndarray:
+    """Pixels blancs peu saturés et clairs (lignes peintes), image 0/255."""
+    import cv2
+
+    hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (0, 0, 180), (180, 70, 255))
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+
+
+def _distance_to_white(mask: np.ndarray) -> np.ndarray:
+    """Distance de chaque pixel au pixel blanc le plus proche (chanfrein)."""
+    import cv2
+
+    return cv2.distanceTransform(255 - mask, cv2.DIST_L2, 3)
+
+
+@dataclass
+class ChamferScore:
+    """Qualité d'une projection face au masque blanc : à minimiser."""
+
+    score: float
+    coverage: float     # part des points visibles à moins de ON_LINE_PX
+    error_px: float     # distance médiane
+    orientations: int   # familles de directions de lignes effectivement vues
+    visible: int        # points du gabarit projetés dans l'image
+
+
+def _chamfer(dist: np.ndarray, segs_px: list[np.ndarray],
+             width: int, height: int) -> ChamferScore:
+    """Évalue la superposition gabarit projeté ↔ pixels blancs.
+
+    D-31 : si toutes les lignes effectivement vues sont parallèles, elles ne
+    corrigent que le décalage perpendiculaire — `orientations` le signale.
+    """
+    all_d: list[np.ndarray] = []
+    orientations: set[int] = set()
+    visible = 0
+    for pts, (x1, y1, x2, y2) in segs_px:
+        ok = np.isfinite(pts[:, 0]) & (pts[:, 0] >= 0) & (pts[:, 0] < width) \
+            & np.isfinite(pts[:, 1]) & (pts[:, 1] >= 0) & (pts[:, 1] < height)
+        if int(ok.sum()) < 2:
+            continue
+        xi = np.clip(np.round(pts[ok, 0]).astype(int), 0, width - 1)
+        yi = np.clip(np.round(pts[ok, 1]).astype(int), 0, height - 1)
+        d = dist[yi, xi]
+        all_d.append(d)
+        visible += len(d)
+        if float(np.mean(d <= ON_LINE_PX)) >= 0.5:
+            angle = math.degrees(math.atan2(y2 - y1, x2 - x1)) % 180.0
+            orientations.add(int(angle // 15))
+    if not all_d or visible < 40:
+        return ChamferScore(float("inf"), 0.0, float("inf"), 0, visible)
+    merged = np.concatenate(all_d)
+    coverage = float(np.mean(merged <= ON_LINE_PX))
+    error = float(np.median(merged))
+    # Pénalité de couverture : une projection qui tombe « à côté » des lignes
+    # a la même erreur médiane mais ne recouvre rien.
+    score = error + 3.0 * (1.0 - coverage)
+    return ChamferScore(score, coverage, error, len(orientations), visible)
+
+
+# ── Petit optimiseur déterministe (aucune dépendance nouvelle) ───────────────
+
+def _descend(fn: Any, x0: Sequence[float], steps: Sequence[float],
+             *, rounds: int = 8) -> tuple[list[float], float]:
+    """Descente de coordonnées : un paramètre à la fois, pas réduit de moitié
+    quand plus rien ne s'améliore. Quatre paramètres, quelques centaines de
+    points : largement assez rapide, et déterministe."""
+    x = [float(v) for v in x0]
+    step = [float(s) for s in steps]
+    best = float(fn(x))
+    for _ in range(rounds):
+        improved = False
+        for i in range(len(x)):
+            for sign in (1.0, -1.0):
+                cand = list(x)
+                cand[i] += sign * step[i]
+                val = float(fn(cand))
+                if val < best - 1e-9:
+                    x, best = cand, val
+                    improved = True
+        if not improved:
+            step = [s * 0.5 for s in step]
+    return x, best
+
+
+def _wrap180(deg: float) -> float:
+    return (deg + 180.0) % 360.0 - 180.0
+
+
+# ── Initialisation ───────────────────────────────────────────────────────────
+
+def _pose_objective(vm_pts: list[tuple[np.ndarray, tuple[float, float, float, float]]],
+                    dist: np.ndarray, spot: tuple[float, float, float],
+                    width: int, height: int) -> Any:
+    """Fonction objectif chanfrein pour une pose candidate."""
+    def fn(params: Sequence[float]) -> float:
+        pose = Pose(params[0], params[1], params[2], max(50.0, params[3]))
+        proj = PoseProjection(pose, spot, width, height)
+        segs_px = [(proj.ground_to_image(pts), meta) for pts, meta in vm_pts]
+        return _chamfer(dist, segs_px, width, height).score
+    return fn
+
+
+def auto_initial_pose(
+    vm: VenueMap,
+    frame_bgr: np.ndarray,
+    *,
+    spot: tuple[float, float, float],
+    around: Pose | None = None,
+) -> tuple[Pose, ChamferScore] | None:
+    """Cherche l'orientation qui superpose le mieux le gabarit aux lignes
+    blanches : grille grossière (lacet × inclinaison) puis descente fine sur
+    (lacet, inclinaison, roulis, focale). `around` restreint la recherche
+    (ré-initialisation après une coupure).
+
+    Renvoie None si le masque blanc est trop pauvre pour juger quoi que ce
+    soit (terrain sans lignes, image floue) — jamais une pose inventée.
+    """
+    height, width = frame_bgr.shape[:2]
+    dist = _distance_to_white(white_mask(frame_bgr))
+    if float(np.mean(dist < 30.0)) < 0.002:  # presque aucun blanc : inutile
+        return None
+    vm_pts = [(pts, seg) for pts, seg in
+              zip(_resample(marking_segments(vm)), marking_segments(vm))]
+    objective = _pose_objective(vm_pts, dist, spot, width, height)
+    f0 = float(width)  # ≈ 53° de champ horizontal : valeur de départ honnête
+
+    if around is not None:
+        yaw_grid = [around.yaw + d for d in range(-20, 21, 4)]
+        tilt_grid = [around.tilt + d for d in (-6, -3, 0, 3, 6)]
+        f0 = around.focal
+    else:
+        yaw_grid = list(range(0, 360, 15))
+        # 5° et non 25° : une caméra à main levée (poste à 1,6 m, SN Boys)
+        # vise presque à l'horizontale. Borner la grille à 25° revenait à
+        # supposer une tribune — le terrain n'est pas standard (principe 2).
+        tilt_grid = list(range(5, 80, 5))
+    best_params: list[float] | None = None
+    best_score = float("inf")
+    for yaw in yaw_grid:
+        for tilt in tilt_grid:
+            score = objective([yaw, tilt, 0.0, f0])
+            if score < best_score:
+                best_score = score
+                best_params = [float(yaw), float(tilt), 0.0, f0]
+    if best_params is None:
+        return None
+    params, _ = _descend(objective, best_params, [4.0, 2.0, 1.0, 0.08 * f0])
+    pose = Pose(params[0], params[1], params[2], params[3])
+    proj = PoseProjection(pose, spot, width, height)
+    segs_px = [(proj.ground_to_image(pts), meta) for pts, meta in vm_pts]
+    return pose, _chamfer(dist, segs_px, width, height)
+
+
+def pose_from_landmarks(
+    landmarks: Sequence[dict],
+    *,
+    spot: tuple[float, float, float],
+    width: int,
+    height: int,
+) -> Pose | None:
+    """Pose depuis des repères image ↔ terrain (poste connu, D-31 : 3 repères
+    au moins). Le poste reste EXACT : on n'ajuste que l'orientation et la
+    focale, par descente sur l'erreur de reprojection des repères."""
+    if len(landmarks) < 3:
+        return None
+    ground = np.array([[lm["ground"][0], lm["ground"][1]] for lm in landmarks],
+                      dtype=np.float64)
+    image = np.array([[lm["image"][0], lm["image"][1]] for lm in landmarks],
+                     dtype=np.float64)
+    spot_v = np.array(spot, dtype=np.float64)
+
+    def fn(params: Sequence[float]) -> float:
+        proj = PoseProjection(Pose(params[0], params[1], params[2],
+                                   max(50.0, params[3])), spot, width, height)
+        est = proj.ground_to_image(ground)
+        err = est - image
+        err[~np.isfinite(err)] = 500.0  # repère derrière la caméra : très mal
+        return float(np.mean(np.sum(err ** 2, axis=1)))
+
+    # Départ : la visée vers le barycentre des repères.
+    center = ground.mean(axis=0) - spot_v[:2]
+    yaw0 = math.degrees(math.atan2(center[0], center[1]))
+    tilt0 = math.degrees(math.atan2(spot_v[2], float(np.hypot(*center))))
+    x, _ = _descend(fn, [yaw0, tilt0, 0.0, float(width)],
+                    [6.0, 3.0, 1.0, 0.1 * width], rounds=10)
+    # Passe fine : les repères sont une preuve exacte, la pose doit les
+    # reprojeter au pixel près (la première passe peut rester à ~0,3°).
+    x, _ = _descend(fn, x, [0.3, 0.15, 0.08, 0.01 * width], rounds=12)
+    return Pose(x[0], x[1], x[2], x[3])
+
+
+def homography_from_landmarks(
+    landmarks: Sequence[dict],
+) -> HomographyProjection | None:
+    """Homographie libre image → sol (poste inconnu). D-31 : QUATRE repères
+    au moins — trois ne déterminent pas une homographie (E-048)."""
+    import cv2
+
+    if len(landmarks) < 4:
+        return None
+    image = np.array([[lm["image"][0], lm["image"][1]] for lm in landmarks],
+                     dtype=np.float64).reshape(-1, 1, 2)
+    ground = np.array([[lm["ground"][0], lm["ground"][1]] for lm in landmarks],
+                      dtype=np.float64).reshape(-1, 1, 2)
+    h_mat, _mask = cv2.findHomography(image, ground, 0)
+    if h_mat is None:
+        return None
+    return HomographyProjection(h_mat)
+
+
+# ── Capteurs : le gyroscope comme prédiction prioritaire (D-28) ──────────────
+
+def _interp_angle(samples: list[dict], key: str, t_ms: float) -> float | None:
+    """Interpole un angle (en degrés, avec bouclage pour alpha) à t_ms."""
+    if not samples:
+        return None
+    if t_ms <= samples[0]["t_ms"]:
+        return samples[0].get(key)
+    if t_ms >= samples[-1]["t_ms"]:
+        return samples[-1].get(key)
+    for a, b in itertools.pairwise(samples):
+        if a["t_ms"] <= t_ms <= b["t_ms"]:
+            va, vb = a.get(key), b.get(key)
+            if va is None or vb is None:
+                return None
+            ratio = (t_ms - a["t_ms"]) / max(1e-6, b["t_ms"] - a["t_ms"])
+            delta = vb - va
+            if key == "alpha":  # boussole : le plus court chemin
+                delta = _wrap180(delta)
+            return va + ratio * delta
+    return None
+
+
+def gyro_delta(sensors: dict, t0_ms: float, t1_ms: float) -> tuple[float, float] | None:
+    """Variation d'orientation entre deux instants, en degrés (lacet,
+    inclinaison), lue dans sensors.json (D-28).
+
+    Convention : l'alpha de DeviceOrientationEvent diminue quand la caméra
+    panne vers la gauche (notre lacet positif) → Δlacet = −Δalpha ; la caméra
+    regarde plus bas quand le haut du téléphone bascule vers l'avant
+    → Δinclinaison = −Δbeta. Ajusté sur le terrain en J3 si besoin.
+    """
+    samples = [s for s in (sensors.get("orientation") or [])
+               if s.get("alpha") is not None and s.get("beta") is not None]
+    if len(samples) < 2:
+        return None
+    a0, a1 = _interp_angle(samples, "alpha", t0_ms), _interp_angle(samples, "alpha", t1_ms)
+    b0, b1 = _interp_angle(samples, "beta", t0_ms), _interp_angle(samples, "beta", t1_ms)
+    if None in (a0, a1, b0, b1):
+        return None
+    return (-_wrap180(a1 - a0), -(b1 - b0))
+
+
+# ── Le calibrateur : une vidéo entière, image par image ──────────────────────
+
+@dataclass
+class FrameCalibration:
+    """Recalage d'une image analysée."""
+
+    index: int
+    projection: Projection | None   # None = image non calibrée
+    confidence: float
+    reproj_error_px: float          # NaN si tenue par la prédiction seule
+    calibrated: bool
+    source: str                     # lignes | prediction | aucun
+
+
+@dataclass
+class CalibrationResult:
+    """Sortie du calibrateur pour toute la vidéo."""
+
+    frames: dict[int, FrameCalibration] = field(default_factory=dict)
+    method: str = "auto"            # auto | landmarks | fallback
+    needs_landmarks: bool = False
+    calibrated_rate: float = 0.0
+
+    def projection_at(self, index: int) -> FrameCalibration | None:
+        return self.frames.get(index)
+
+
+class Calibrator:
+    """Recale chaque image analysée sur la carte du complexe (ADR-006 § 4).
+
+    a) initialisation automatique (chanfrein) ou par repères ;
+    b) propagation : homographie inter-image sur les points du décor
+       (personnes exclues), ajustée en lacet/inclinaison/roulis/focale, avec
+       le gyroscope en prédiction prioritaire quand il existe ;
+    c) correction permanente sur les lignes blanches, acceptée seulement si
+       l'erreur baisse ; D-31 : une seule orientation de ligne ne suffit pas ;
+    d) coupure ou perte : ré-initialisation autour du dernier état connu ;
+       la prédiction seule ne tient que 2 s (PREDICTED_MAX_SECONDS) ;
+    e) lissage médian des paramètres à la fin.
+    """
+
+    def __init__(
+        self,
+        vm: VenueMap,
+        *,
+        width: int,
+        height: int,
+        fps: float,
+        landmarks: Sequence[dict] | None = None,
+        sensors: dict | None = None,
+    ) -> None:
+        self.vm = vm
+        self.width, self.height = width, height
+        self.fps = max(1e-6, fps)
+        self.landmarks = list(landmarks or [])
+        self.sensors = sensors
+        self._tmpl_segs = marking_segments(vm)
+        self._tmpl_pts = list(zip(_resample(self._tmpl_segs), self._tmpl_segs))
+        self._pose: Pose | None = None
+        self._h_ig: np.ndarray | None = None      # poste inconnu
+        self._last_solid = -10**9                 # dernier index calibré par les lignes
+        self._last_conf = 0.0
+        self._frames: dict[int, FrameCalibration] = {}
+        self._prev_gray: np.ndarray | None = None
+        self._prev_index = -1
+        self._method = "auto"
+        self._needs_reinit = True
+
+    # ── outils internes ──────────────────────────────────────────────────
+
+    def _chamfer_of(self, projection: Projection, dist: np.ndarray) -> ChamferScore:
+        segs_px = [(projection.ground_to_image(pts), meta) for pts, meta in self._tmpl_pts]
+        return _chamfer(dist, segs_px, self.width, self.height)
+
+    def _projection(self) -> Projection | None:
+        if self.vm.spot is not None and self._pose is not None:
+            return PoseProjection(self._pose, self.vm.spot, self.width, self.height)
+        if self._h_ig is not None:
+            return HomographyProjection(self._h_ig)
+        return None
+
+    def _init_locked(self, frame_bgr: np.ndarray) -> bool:
+        """Première initialisation : repères s'ils existent, sinon automatique."""
+        if self.landmarks:
+            if self.vm.spot is not None:
+                pose = pose_from_landmarks(self.landmarks, spot=self.vm.spot,
+                                           width=self.width, height=self.height)
+                if pose is not None:
+                    self._pose, self._method = pose, "landmarks"
+                    return True
+            else:
+                proj = homography_from_landmarks(self.landmarks)
+                if proj is not None:
+                    self._h_ig, self._method = proj.h_ig, "landmarks"
+                    return True
+        if self.vm.spot is not None:
+            found = auto_initial_pose(self.vm, frame_bgr, spot=self.vm.spot)
+            if found is not None:
+                pose, score = found
+                if score.coverage >= COVERAGE_MIN and score.error_px <= ERROR_MAX_PX \
+                        and score.orientations >= 2:
+                    self._pose = pose
+                    return True
+        return False
+
+    def _motion_homography(self, gray: np.ndarray,
+                           person_boxes: Sequence[tuple[float, float, float, float]]
+                           ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+        """Homographie inter-image sur les points du décor (personnes
+        exclues : elles bougent, elles ne sont pas le décor)."""
+        import cv2
+
+        if self._prev_gray is None:
+            return None
+        mask = np.full(gray.shape, 255, np.uint8)
+        h_img, w_img = gray.shape[:2]
+        for x1, y1, x2, y2 in person_boxes:
+            pad_x, pad_y = 0.2 * (x2 - x1), 0.2 * (y2 - y1)
+            xa, ya = max(0, int(x1 - pad_x)), max(0, int(y1 - pad_y))
+            xb, yb = min(w_img, int(x2 + pad_x) + 1), min(h_img, int(y2 + pad_y) + 1)
+            mask[ya:yb, xa:xb] = 0
+        pts = cv2.goodFeaturesToTrack(self._prev_gray, maxCorners=400,
+                                      qualityLevel=0.01, minDistance=12, mask=mask)
+        if pts is None or len(pts) < 12:
+            return None
+        cur, status, _ = cv2.calcOpticalFlowPyrLK(self._prev_gray, gray, pts, None)
+        good = status.reshape(-1) == 1
+        p0, p1 = pts[good], cur[good]
+        if len(p0) < 8:
+            return None
+        h_delta, inliers = cv2.findHomography(p0, p1, cv2.RANSAC, 3.0)
+        if h_delta is None or inliers is None or int(inliers.sum()) < 8:
+            return None
+        keep = inliers.reshape(-1) == 1
+        # goodFeaturesToTrack rend des points (N, 1, 2) : on aplatit pour les
+        # produits matriciels de la prédiction de pose.
+        p0k, p1k = p0[keep].reshape(-1, 2), p1[keep].reshape(-1, 2)
+        # Coupure franche : un « mouvement » dont l'amplitude médiane dépasse
+        # un cinquième de l'image n'est pas une rotation de caméra, c'est un
+        # changement de plan que RANSAC a raccommodé. Pas de prédiction :
+        # l'image sera perdue puis ré-initialisée proprement.
+        disp = float(np.median(np.hypot(p1k[:, 0] - p0k[:, 0], p1k[:, 1] - p0k[:, 1])))
+        if disp > 0.2 * max(w_img, h_img):
+            return None
+        return h_delta, p0k, p1k
+
+    def _predict_pose(self, motion: tuple[np.ndarray, np.ndarray, np.ndarray] | None,
+                      gyro: tuple[float, float] | None) -> bool:
+        """Prédit la pose de l'image courante. Renvoie vrai si une prédiction
+        existe (mouvement mesuré ou gyroscope)."""
+        if self.vm.spot is None:
+            if motion is not None and self._h_ig is not None:
+                # Caméra qui pivote : l'homographie inter-image s'applique à
+                # n'importe quelle profondeur. p_sol = H_ig · p(t−1) et
+                # p(t) = H_delta · p(t−1) → H_ig_new = H_ig · H_delta⁻¹
+                # (l'ordre compte : ces matrices ne commutent pas).
+                self._h_ig = self._h_ig @ np.linalg.inv(motion[0])
+                return True
+            return False
+        if self._pose is None:
+            return False
+        prior = self._pose
+        if gyro is not None:
+            prior = Pose(_wrap180(self._pose.yaw + gyro[0]),
+                         self._pose.tilt + gyro[1], self._pose.roll, self._pose.focal)
+        if motion is None:
+            self._pose = prior
+            return gyro is not None
+        _h_delta, p0, p1 = motion
+        prev = self._pose
+
+        def fn(params: Sequence[float]) -> float:
+            cand = Pose(params[0], params[1], params[2], max(50.0, params[3]))
+            # Homographie image t−1 → t impliquée par le changement de pose
+            # (exacte pour une caméra qui pivote sur place, à toute profondeur).
+            r_rel = pose_rotation(cand) @ pose_rotation(prev).T
+            k_prev = np.array([[prev.focal, 0, self.width / 2],
+                               [0, prev.focal, self.height / 2], [0, 0, 1.0]])
+            k_new = np.array([[cand.focal, 0, self.width / 2],
+                              [0, cand.focal, self.height / 2], [0, 0, 1.0]])
+            h_imp = k_new @ r_rel @ np.linalg.inv(k_prev)
+            hom = np.column_stack([p0, np.ones(len(p0))]) @ h_imp.T
+            with np.errstate(divide="ignore", invalid="ignore"):
+                est = hom[:, :2] / hom[:, 2:3]
+            err = est - p1
+            err[~np.isfinite(err)] = 200.0
+            return float(np.mean(np.sum(err ** 2, axis=1)))
+
+        x, _ = _descend(fn, [prior.yaw, prior.tilt, prior.roll, prior.focal],
+                        [1.0, 0.5, 0.3, 0.03 * prior.focal], rounds=6)
+        self._pose = Pose(x[0], x[1], x[2], x[3])
+        return True
+
+    def _correct_on_lines(self, dist: np.ndarray) -> ChamferScore | None:
+        """Recalage du gabarit sur les pixels blancs autour de la prédiction ;
+        la correction n'est acceptée que si l'erreur baisse (ADR-006 § 4c)."""
+        if self.vm.spot is None or self._pose is None:
+            return None  # homographie libre : correction par ré-initialisation
+        width, height = self.width, self.height
+        spot = self.vm.spot
+
+        def fn(params: Sequence[float]) -> float:
+            proj = PoseProjection(Pose(params[0], params[1], params[2],
+                                       max(50.0, params[3])), spot, width, height)
+            return self._chamfer_of(proj, dist).score
+
+        before = fn([self._pose.yaw, self._pose.tilt, self._pose.roll, self._pose.focal])
+        x, after = _descend(fn, [self._pose.yaw, self._pose.tilt, self._pose.roll,
+                                 self._pose.focal],
+                            [0.8, 0.4, 0.2, 0.02 * self._pose.focal], rounds=5)
+        # Une correction ÉNORME n'est pas une correction : le chanfrein a
+        # accroché un autre bassin (champ de lignes dense, coupure). On garde
+        # la prédiction et on rend son score — mauvais, il déclenchera la
+        # ré-initialisation au lieu d'entériner une pose fausse.
+        jumped = (abs(_wrap180(x[0] - self._pose.yaw)) > 3.0
+                  or abs(x[1] - self._pose.tilt) > 2.0
+                  or abs(x[2] - self._pose.roll) > 1.5
+                  or abs(x[3] - self._pose.focal) > 0.25 * self._pose.focal)
+        if after < before - 1e-6 and not jumped:
+            self._pose = Pose(x[0], x[1], x[2], x[3])
+        proj = PoseProjection(self._pose, spot, width, height)
+        return self._chamfer_of(proj, dist)
+
+    # ── boucle principale ────────────────────────────────────────────────
+
+    def _reinit_around(self, frame_bgr: np.ndarray, index: int
+                       ) -> tuple[bool, float, float]:
+        """Ré-initialisation autour de la dernière pose connue (coupure,
+        reprise brutale). Exige une preuve PLUS nette que l'initialisation
+        pleine : une pose retrouvée « à peu près » dans un champ de lignes
+        dense peut être glissée le long des lignes — plutôt perdre des
+        images que calibrer faux (dégradation gracieuse)."""
+        if self.vm.spot is None or self._pose is None:
+            return False, 0.0, float("nan")
+        found = auto_initial_pose(self.vm, frame_bgr, spot=self.vm.spot,
+                                  around=self._pose)
+        if found is None:
+            return False, 0.0, float("nan")
+        pose, sc = found
+        if not (sc.coverage >= REINIT_COVERAGE_MIN
+                and sc.error_px <= REINIT_ERROR_MAX_PX
+                and sc.orientations >= 2):
+            return False, 0.0, float("nan")
+        self._pose = pose
+        conf = max(0.0, min(0.95, sc.coverage * (1.0 - sc.error_px / 12.0)))
+        self._last_solid, self._last_conf = index, conf
+        return True, conf, sc.error_px
+
+    def add_frame(
+        self,
+        index: int,
+        frame_bgr: np.ndarray,
+        person_boxes: Sequence[tuple[float, float, float, float]] = (),
+    ) -> None:
+        """Recale une image analysée (les boîtes des personnes sont exclues
+        du suivi du décor)."""
+        import cv2
+
+        gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+        t_ms = index / self.fps * 1000.0
+        prev_ms = self._prev_index / self.fps * 1000.0 if self._prev_index >= 0 else None
+
+        just_inited_with_landmarks = False
+        if self._needs_reinit and self._projection() is None and self._init_locked(frame_bgr):
+            self._needs_reinit = False
+            just_inited_with_landmarks = self._method == "landmarks"
+
+        has_prediction = False
+        if self._projection() is not None and self._prev_gray is not None:
+            motion = self._motion_homography(gray, person_boxes)
+            gyro = None
+            if self.sensors and prev_ms is not None:
+                gyro = gyro_delta(self.sensors, prev_ms, t_ms)
+            has_prediction = self._predict_pose(motion, gyro)
+        elif self._projection() is not None:
+            has_prediction = True  # première image : la pose vient d'être prouvée
+
+        score: ChamferScore | None = None
+        if self._projection() is not None:
+            mask = white_mask(frame_bgr)
+            if float(np.mean(mask > 0)) >= 0.002:
+                dist = _distance_to_white(mask)
+                if self.vm.spot is not None and not just_inited_with_landmarks:
+                    score = self._correct_on_lines(dist)
+                else:
+                    # Repères manuels à cette image : la pose qu'ils fixent
+                    # est la preuve la plus forte — le chanfrein (dont le
+                    # plateau de glissement) ne doit pas la déplacer.
+                    score = self._chamfer_of(self._projection(), dist)
+
+        calibrated = False
+        conf = 0.0
+        err = float("nan")
+        source = "aucun"
+        if score is not None and score.visible >= 40 and math.isfinite(score.error_px):
+            conf = max(0.0, min(0.95, score.coverage * (1.0 - score.error_px / 12.0)))
+            # D-31 : une seule orientation de ligne ne corrige que le décalage
+            # perpendiculaire — la confiance est plafonnée.
+            if score.orientations < 2:
+                conf = min(conf, SINGLE_LINE_CONF_CAP)
+            if score.coverage >= COVERAGE_MIN and score.error_px <= ERROR_MAX_PX \
+                    and conf >= CALIBRATED_CONF_MIN:
+                calibrated, err, source = True, score.error_px, "lignes"
+                self._last_solid, self._last_conf = index, conf
+        # Perte de confiance immédiate : la pose existe mais ne recouvre plus
+        # les lignes alors que l'image en contient (coupure, reprise brutale
+        # après une occultation) → ré-initialisation autour du dernier état,
+        # SANS laisser la prédiction tenir une pose prouvée fausse.
+        if (not calibrated and self.vm.spot is not None and self._pose is not None
+                and score is not None and math.isfinite(score.error_px)
+                and (score.coverage < COVERAGE_MIN
+                     or score.error_px > 2 * ERROR_MAX_PX)):
+            ok_re, conf_re, err_re = self._reinit_around(frame_bgr, index)
+            if ok_re:
+                calibrated, conf, err, source = True, conf_re, err_re, "lignes"
+        if not calibrated and has_prediction and self._projection() is not None:
+            gap_s = (index - self._last_solid) / self.fps
+            if gap_s <= PREDICTED_MAX_SECONDS and self._last_conf > 0:
+                calibrated, conf, source = True, min(PREDICTED_CONF, self._last_conf * 0.9), "prediction"
+        # Perte durable : on oublie l'état, la prochaine image tentera une
+        # ré-initialisation autour du dernier état connu ; si elle échoue,
+        # les images suivantes repartent sur la recherche complète.
+        if (not calibrated and self._projection() is not None
+                and self._prev_gray is not None
+                and (index - self._last_solid) / self.fps > PREDICTED_MAX_SECONDS):
+            last_pose = self._pose
+            self._pose, self._h_ig = None, None
+            if self.vm.spot is not None and last_pose is not None:
+                self._pose = last_pose
+                ok_re, conf_re, err_re = self._reinit_around(frame_bgr, index)
+                if ok_re:
+                    calibrated, conf, err, source = True, conf_re, err_re, "lignes"
+                else:
+                    self._pose = None
+                    self._needs_reinit = True
+        self._frames[index] = FrameCalibration(
+            index=index, projection=self._projection(), confidence=conf,
+            reproj_error_px=err, calibrated=calibrated, source=source,
+        )
+        self._prev_gray, self._prev_index = gray, index
+
+    def finish(self) -> CalibrationResult:
+        """Lissage médian des paramètres sur les images calibrées, puis bilan."""
+        idx = sorted(self._frames)
+        solid = [i for i in idx
+                 if self._frames[i].calibrated and self._frames[i].source == "lignes"]
+        if self.vm.spot is not None and len(solid) >= 5:
+            # Médiane glissante sur (lacet, inclinaison, roulis, focale) —
+            # uniquement sur les images prouvées par les lignes, puis les
+            # projections des images « prédiction » sont reconstruites depuis
+            # leurs voisines lissées si elles existent encore.
+            series = {k: [] for k in ("yaw", "tilt", "roll", "focal")}
+            for i in solid:
+                fc = self._frames[i]
+                if isinstance(fc.projection, PoseProjection):
+                    series["yaw"].append(fc.projection.pose.yaw)
+                    series["tilt"].append(fc.projection.pose.tilt)
+                    series["roll"].append(fc.projection.pose.roll)
+                    series["focal"].append(fc.projection.pose.focal)
+            half = 1  # fenêtre 3 : assez contre les à-coups, sans déphaser
+                      # un panoramique (une fenêtre de 5 retardait la pose
+                      # d'environ 0,2 s — plusieurs degrés en pleine rotation)
+            smoothed: dict[int, Pose] = {}
+            for pos, i in enumerate(solid):
+                lo, hi = max(0, pos - half), min(len(solid), pos + half + 1)
+                if not series["yaw"][lo:hi]:
+                    continue
+                smoothed[i] = Pose(
+                    float(np.median(series["yaw"][lo:hi])),
+                    float(np.median(series["tilt"][lo:hi])),
+                    float(np.median(series["roll"][lo:hi])),
+                    float(np.median(series["focal"][lo:hi])),
+                )
+            for i, pose in smoothed.items():
+                fc = self._frames[i]
+                self._frames[i] = FrameCalibration(
+                    index=i, projection=PoseProjection(pose, self.vm.spot, self.width,
+                                                       self.height),
+                    confidence=fc.confidence, reproj_error_px=fc.reproj_error_px,
+                    calibrated=fc.calibrated, source=fc.source,
+                )
+        calibrated = [i for i in idx if self._frames[i].calibrated]
+        rate = len(calibrated) / len(idx) if idx else 0.0
+        errors = [self._frames[i].reproj_error_px for i in calibrated
+                  if math.isfinite(self._frames[i].reproj_error_px)]
+        method = self._method
+        needs = rate < 0.3 and not self.landmarks
+        result = CalibrationResult(frames=self._frames, method=method,
+                                   needs_landmarks=needs, calibrated_rate=rate)
+        result.__dict__["_errors"] = errors  # consommé par le résumé
+        return result
+
+
+# ── Appartenance au match (ADR-006 § 5 et § 6) ───────────────────────────────
+
+@dataclass
+class MembershipResult:
+    """Appartenance par piste et par image, avec la source de chaque décision."""
+
+    in_match: dict[int, list[bool]] = field(default_factory=dict)
+    sources: dict[int, list[str]] = field(default_factory=dict)
+    confs: dict[int, list[float]] = field(default_factory=dict)
+    positions_m: dict[int, np.ndarray] = field(default_factory=dict)
+    per_frame_count: dict[int, int] = field(default_factory=dict)
+    by_source: dict[str, int] = field(default_factory=dict)
+
+
+def _point_in_polygon_m(x: float, y: float, polygon: Sequence[tuple[float, float]],
+                        margin_m: float) -> bool:
+    """Dedans/dehors en mètres avec marge (cv2.pointPolygonTest)."""
+    import cv2
+
+    poly = np.asarray(polygon, dtype=np.float32)
+    return float(cv2.pointPolygonTest(poly, (float(x), float(y)), True)) >= -margin_m
+
+
+class PerspectiveModel:
+    """Repli ADR-006 § 6.2 : taille attendue d'un joueur selon la position de
+    ses pieds dans l'image, APRISE sur les images calibrées de la vidéo.
+
+    Sur un plan de sol filmé depuis un poste fixe, la hauteur apparente est
+    proportionnelle à (y_pieds − y_horizon) : on ajuste (k, y_horizon) par
+    grille robuste sur les médianes. Une personne plus petite que
+    PERSPECTIVE_MIN_FACTOR × l'attendu n'est pas dans le match.
+    """
+
+    def __init__(self) -> None:
+        self.k: float | None = None
+        self.y_horizon: float | None = None
+
+    @property
+    def ready(self) -> bool:
+        return self.k is not None
+
+    def fit(self, samples: Sequence[tuple[float, float]], height: int) -> None:
+        """samples : (y_pieds_px, hauteur_boîte_px) de joueurs du match."""
+        if len(samples) < 12:
+            return
+        ys = np.array([s[0] for s in samples], dtype=np.float64)
+        hs = np.array([s[1] for s in samples], dtype=np.float64)
+        best: tuple[float, float, float] | None = None  # (résidu, k, yh)
+        for yh in np.linspace(-2.0 * height, 0.9 * float(np.median(ys)), 60):
+            denom = ys - yh
+            ok = denom > 5.0
+            if int(ok.sum()) < 8:
+                continue
+            k = float(np.median(hs[ok] / denom[ok]))
+            resid = float(np.median(np.abs(hs[ok] - k * denom[ok]) / np.maximum(hs[ok], 1.0)))
+            if best is None or resid < best[0]:
+                best = (resid, k, float(yh))
+        if best is not None and best[1] > 0:
+            self.k, self.y_horizon = best[1], best[2]
+
+    def too_small(self, feet_y_px: float, box_height_px: float) -> bool | None:
+        """True si la personne est trop petite pour sa position ; None si le
+        modèle n'est pas prêt (jamais d'exclusion inventée)."""
+        if self.k is None or self.y_horizon is None:
+            return None
+        expected = self.k * (feet_y_px - self.y_horizon)
+        if expected <= 4.0:
+            return None
+        return bool(box_height_px < PERSPECTIVE_MIN_FACTOR * expected)
+
+
+def expected_from_format(match_format: str | None) -> tuple[int, int] | None:
+    """Format « 8x8 » → (16, 18) : les deux équipes, arbitre compris (§ 5)."""
+    if not match_format:
+        return None
+    txt = match_format.lower().replace("v", "x").strip()
+    parts = txt.split("x")
+    if len(parts) != 2:
+        return None
+    try:
+        n = int(parts[0]) + int(parts[1])
+    except ValueError:
+        return None
+    return (n, n + 2)
+
+
+def assign_membership(
+    tracks: list[Any],
+    calib: CalibrationResult,
+    vm: VenueMap,
+    *,
+    height: int,
+    pitch_filter: Any = None,
+) -> MembershipResult:
+    """Décide, pour chaque détection de chaque piste, si elle est dans le
+    match — avec la source de la décision, image par image.
+
+    Ordre des sources (ADR-006 § 6) : calibration → continuité de piste →
+    modèle de perspective → stratégie C8 (`pitch_filter`) → pas de filtre.
+    Hystérésis : il faut ENTER_EXIT_FRAMES images consécutives de même avis
+    pour entrer ou sortir — une piste ne clignote pas sur une limite.
+    """
+    result = MembershipResult()
+    polygon = vm.pitch_polygon_m
+
+    # Passe 1 : les preuves de calibration nourrissent le modèle de
+    # perspective (appris sur les images calibrées de CETTE vidéo).
+    perspective = PerspectiveModel()
+    learn: list[tuple[float, float]] = []
+    for t in tracks:
+        for frame, box in zip(t.frames, t.boxes):
+            fc = calib.frames.get(frame)
+            if fc is None or not fc.calibrated or fc.projection is None:
+                continue
+            feet = np.array([[(box[0] + box[2]) / 2.0, box[3]]])
+            ground = fc.projection.image_to_ground(feet)[0]
+            if np.all(np.isfinite(ground)) and polygon and \
+                    _point_in_polygon_m(ground[0], ground[1], polygon, PITCH_MARGIN_M):
+                learn.append((float(box[3]), float(box[3] - box[1])))
+    perspective.fit(learn, height)
+
+    # Passe 2 : état par piste avec hystérésis.
+    for t in tracks:
+        n = len(t.frames)
+        in_match = [True] * n
+        sources = ["none"] * n
+        confs = [0.0] * n
+        positions = np.full((n, 2), np.nan)
+        state = True                # une piste naît « dans le match » : jamais
+        proven: bool | None = None  # état PROUVÉ (calibration ou repli mesuré)
+        opposing = 0                # d'exclusion sans preuve (dégradation gracieuse)
+        proved_once = False
+        for i, (frame, box) in enumerate(zip(t.frames, t.boxes)):
+            feet = np.array([[(box[0] + box[2]) / 2.0, box[3]]])
+            fc = calib.frames.get(frame)
+            evidence: bool | None = None
+            source = "none"
+            conf = 0.0
+            if fc is not None and fc.calibrated and fc.projection is not None and polygon:
+                ground = fc.projection.image_to_ground(feet)[0]
+                if np.all(np.isfinite(ground)):
+                    positions[i] = ground
+                    evidence = _point_in_polygon_m(ground[0], ground[1], polygon,
+                                                   PITCH_MARGIN_M)
+                    source = "calibration"
+                    conf = fc.confidence
+            if evidence is None and proven is not None:
+                # Continuité : une piste reconnue dans le match y reste tant
+                # qu'elle est suivie — et une piste prouvée dehors y reste.
+                evidence, source, conf = proven, "track_continuity", 0.4
+            if evidence is None and perspective.ready:
+                small = perspective.too_small(float(box[3]), float(box[3] - box[1]))
+                if small is not None:
+                    evidence, source, conf = not small, "perspective_model", 0.35
+            if evidence is None and pitch_filter is not None:
+                verdict = pitch_filter(frame, box)
+                if verdict is not None:
+                    evidence, source, conf = bool(verdict), "pitch_strategy", 0.3
+            if evidence is None:
+                evidence = True  # pas de filtre : on garde, confiance basse
+            else:
+                proven = evidence
+                if not proved_once:
+                    # La PREMIÈRE preuve fixe l'état de naissance sans
+                    # hystérésis : une piste prouvée dehors dès sa première
+                    # image calibrée ne traverse jamais le match. L'hystérésis
+                    # ne protège que les bascules ultérieures.
+                    proved_once = True
+                    state, opposing = bool(evidence), 0
+            if evidence == state:
+                opposing = 0
+            else:
+                opposing += 1
+                if opposing >= ENTER_EXIT_FRAMES:
+                    state, opposing = bool(evidence), 0
+            in_match[i], sources[i], confs[i] = state, source, conf
+            result.by_source[source] = result.by_source.get(source, 0) + 1
+        result.in_match[t.track_id] = in_match
+        result.sources[t.track_id] = sources
+        result.confs[t.track_id] = confs
+        result.positions_m[t.track_id] = positions
+        for i, frame in enumerate(t.frames):
+            if in_match[i]:
+                result.per_frame_count[frame] = result.per_frame_count.get(frame, 0) + 1
+    return result

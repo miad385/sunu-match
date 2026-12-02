@@ -52,6 +52,17 @@ def main(argv: list[str] | None = None) -> int:
                           '"far_line": [[x, y], …], "match_side": "below", '
                           '"side_lines": [{"points": [[x, y], …], "side": "left"}], '
                           '"snap": true, "reference_ms": 25000, "capture_profile": "handheld"}')
+    det.add_argument("--venue-map", default=None,
+                     help='carte du complexe (C9), JSON : {"length_m": 105.5, "width_m": 67.5, '
+                          '"marking_template": "full_11", "pitch_polygon_m": [[x, y], …], '
+                          '"spot": {"x_m": …, "y_m": …, "height_m": 1.6}}')
+    det.add_argument("--landmarks", default=None,
+                     help='repères manuels (C9, D-31), JSON : '
+                          '[{"image": [u, v], "ground": [x, y]}, …] (≥ 3 avec poste connu, ≥ 4 sinon)')
+    det.add_argument("--sensors", default=None,
+                     help="chemin du sensors.json de l'enregistrement (gyroscope, GPS)")
+    det.add_argument("--match-format", default=None,
+                     help='format du match, ex. "8x8" — fourchette d\'effectif attendue')
 
     args = parser.parse_args(argv)
 
@@ -117,11 +128,32 @@ def main(argv: list[str] | None = None) -> int:
                 declared_profile = raw.get("capture_profile")
             except (KeyError, TypeError, ValueError) as exc:
                 parser.error(f"--pitch-spec : {exc}")
+        venue_map = None
+        if args.venue_map is not None:
+            from .calibration import VenueMap
+            try:
+                venue_map = VenueMap.from_json(json.loads(args.venue_map))
+            except (KeyError, TypeError, ValueError) as exc:
+                parser.error(f"--venue-map : {exc}")
+        landmarks = None
+        if args.landmarks is not None:
+            try:
+                landmarks = list(json.loads(args.landmarks))
+            except (TypeError, ValueError) as exc:
+                parser.error(f"--landmarks : {exc}")
+        sensors = None
+        if args.sensors is not None:
+            try:
+                sensors = json.loads(Path(args.sensors).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                parser.error(f"--sensors : {exc}")
         try:
             result = run_detect(
                 source, Path(args.out), step_fps=args.step_fps,
                 pitch_polygon=pitch_polygon, reference_ms=args.reference_ms,
                 pitch=pitch, declared_profile=declared_profile,
+                venue_map=venue_map, landmarks=landmarks, sensors=sensors,
+                match_format=args.match_format,
             )
             if args.annotate_seconds > 0:
                 control = Path(args.out) / "controle.mp4"
