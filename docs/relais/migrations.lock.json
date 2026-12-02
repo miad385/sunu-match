@@ -23,7 +23,7 @@
   },
   "tests": {
     "tests/rls-roles.spec.ts": 26,
-    "tests/rls.spec.ts": 39,
+    "tests/rls.spec.ts": 42,
     "worker/tests/test_events.py": 11,
     "worker/tests/test_geometry.py": 11,
     "worker/tests/test_ingest.py": 7,
@@ -41,7 +41,8 @@
     "tests/rls-capture-c8.spec.ts": 8,
     "worker/tests/test_pitch.py": 8,
     "tests/capture-profile.spec.ts": 9,
-    "worker/tests/test_capture.py": 21
+    "worker/tests/test_capture.py": 21,
+    "tests/venue-map.spec.ts": 5
   },
-  "updated_at": "2026-12-02T09:52:23.403Z"
+  "updated_at": "2026-12-02T10:19:57.118Z"
 }

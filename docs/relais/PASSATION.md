@@ -7,7 +7,15 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C9** | **GPT** | **Arrêt avant J1, arbitrage de Claude demandé (E-048).** Branche `c9-carte-calibration` depuis `c37e58b`, « relais: mesures SN Boys (D-30) ». | 02/12/2026 |
+| **C9** | **GPT** | **J1 livré, reprise à J2** sur `c9-carte-calibration`, après arbitrage D-31 (`69e868c`). | 02/12/2026 |
+
+## Point de reprise après J1
+
+- Base et droits au commit `bd20d6e`. Migration `0020_venue_maps.sql` appliquée seule et verrouillée. Les 20 versions locales et distantes concordent. Les deux premiers tests de droits ont d’abord échoué avec PGRST205, puis réussi après migration.
+- Interface et capteurs au commit `1212cf9`. Cinq tests C9 sur la base réelle et cinq tests de géométrie, de proximité GPS et de capteurs facultatifs réussis. Les relevés facultatifs utilisent la file locale et un fichier privé `segments/<match>/<recording>/sensors.json`. Les coordonnées GPS sont arrondies au millième de degré.
+- Essai de navigateur local en 390 × 844 avec GPS simulé et compte synthétique supprimé après l’essai. Deux terrains et un poste enregistrés, redimensionnement vérifié en mètres, proposition GPS et choix du terrain, création d’un match privé et rappel du dernier poste au match suivant.
+- CI du commit fonctionnel `1212cf9` verte, run `46859683737`. Ligne worker : `88 passed, 1 deselected in 19.19s`. PR #7 ouverte en brouillon pour déclencher la CI de chaque jalon.
+- Reprendre au module de calibration et à la vidéo synthétique de J2. Aucun résultat C9 sur SN Boys et aucun parcours de préview J4 à ce stade. Les capteurs physiques du téléphone restent à vérifier. Les écarts de qualité sur SN Boys conservent leur statut.
 
 ## Plan C9 et point de reprise
 
