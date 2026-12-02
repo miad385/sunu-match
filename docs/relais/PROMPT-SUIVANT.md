@@ -64,7 +64,7 @@ propre et ARRÊTE-TOI : un jalon fini vaut mieux que quatre à moitié faits.
 1. git fetch origin. Dernier commit de origin/main attendu :
    « relais: ADR-006 + prompt C9 », écrit par Claude. Sinon : ARRÊTE-TOI.
 2. git checkout main, git pull --ff-only, puis git checkout -b c9-carte-calibration.
-3. Lis RELAIS.md, PASSATION.md, ADR-006, DECISIONS.md (D-01 à D-29,
+3. Lis RELAIS.md, PASSATION.md, ADR-006, DECISIONS.md (D-01 à D-30,
    acquises) et ECARTS.md (ouverts, dont E-035, E-044, E-046, E-047).
 4. Plan (30 lignes au plus) dans « relais: reprise du cycle C9 », avec les
    jalons. Dis AVANT de coder si un point d'ADR-006 te semble faux ou
@@ -200,15 +200,26 @@ h) Validation sur VÉRITÉ CONNUE. Écris un générateur de vidéo synthétique
 
 ══ J3 — SN BOYS, EN LOCAL (D-11 : rien sur la plateforme) ══
 1. Carte du complexe SN Boys en fichier local
-   (data/venues/snboys.json, HORS Git), d'après le schéma de Miad :
-   - grand terrain de 11 contre 11 (dimensions : celles que Miad donnera,
-     sinon 100 × 64 m marquées « estimées ») ;
-   - terrain loué = le quart sud-est : demi-largeur côté droit, de la ligne
-     médiane à la ligne de but sud, avec les buts au milieu de ces deux
-     lignes ;
-   - poste de caméra sur la ligne de touche droite, au milieu de ce quart, à
-     1,6 m de hauteur ;
+   (data/venues/snboys.json, HORS Git), d'après les MESURES de Miad (D-30) :
+   - grand terrain de 11 contre 11 : 105,5 m × 67,5 m (mesuré sur une vue
+     satellite, incertitude ±1,5 m) ; repère en mètres, origine au coin
+     nord-ouest, x vers l'est (largeur), y vers le sud (longueur) ;
+   - terrain loué = le quart sud-est : x de 33,75 à 67,5 m (de l'axe
+     longitudinal à la ligne de touche est), y de 52,75 à 105,5 m (de la ligne
+     médiane à la ligne de but sud). Mesures de Miad : 52,71 × 34,12 m ;
+     l'écart avec la moitié du grand terrain est d'environ 40 cm, dans
+     l'incertitude ;
+   - petits buts au milieu des deux petits côtés (sur la ligne médiane et sur
+     la ligne de but sud) ;
+   - poste de caméra : x ≈ 68,5 m (environ 1 m hors de la ligne de touche
+     est), y ≈ 78 m (environ 25 m après la ligne médiane, près d'un but posé
+     sur la ligne de touche) ; hauteur 1,6 m ; incertitude ±3 m ;
    - format 8 contre 8.
+   INCERTITUDE : la calibration peut ajuster la longueur et la largeur dans
+   ±3 %, et la position du poste dans ±3 m, SI cela fait nettement baisser
+   l'erreur de reprojection. Elle écrit les valeurs retenues dans
+   summary.json (venue_adjustment) et ne les reporte jamais en silence dans
+   la carte.
 2. Lance la calibration automatique. Si elle doute, place TOI-MÊME 3 ou 4
    repères sur des IMAGES FIXES extraites (tu as le droit de regarder des
    images fixes) : c'est la tâche de niveau 2, simulée. Dis-le.
