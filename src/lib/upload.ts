@@ -33,6 +33,7 @@ export interface QueueItem {
   attempts: number
   error?: string
   blob?: Blob
+  kind?: 'sensors'
   final?: boolean
   stored?: boolean
 }
@@ -147,9 +148,9 @@ export async function processQueue(opts?: {
           if (existing?.data?.size !== item.bytes) await uploadOne(item, token, opts?.onProgress)
           await patchItem(item.id, { stored: true })
         }
-        await markSegmentUploaded(item)
+        if (item.kind !== 'sensors') await markSegmentUploaded(item)
         if (item.final) {
-          const outstanding = (await listQueue(item.recordingId)).some((segment) => segment.id !== item.id)
+          const outstanding = (await listQueue(item.recordingId)).some((segment) => segment.id !== item.id && segment.kind !== 'sensors')
           if (outstanding) {
             await patchItem(item.id, { status: 'pending' })
             continue

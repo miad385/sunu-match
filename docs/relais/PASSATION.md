@@ -7,7 +7,28 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C9** | **GPT (effort élevé) ou Kimi** | **À DÉMARRER** : carte du complexe et calibration de la caméra (ADR-006, D-26 à D-28). Exécuter `docs/relais/PROMPT-SUIVANT.md` sur une nouvelle branche `c9-carte-calibration`, à partir de `main`. C8 est fusionné (PR #6) | 02/12/2026, 09 h 30 |
+| **C10** | **Constructeur au choix de Miad** (OpenCode ou Claude) | C9 arrêté à J2 validé et à une partie de J3 (E-049). **C10 = studio d'analyse local + configuration guidée** (D-32, D-33), sur la branche `c10-studio` créée depuis `c9-carte-calibration`. La PR #7 (C9) reste en brouillon : elle sera fusionnée avec C10 | 02/12/2026, 15 h 45 |
+
+## Point de reprise après J1
+
+- Base et droits au commit `bd20d6e`. Migration `0020_venue_maps.sql` appliquée seule et verrouillée. Les 20 versions locales et distantes concordent. Les deux premiers tests de droits ont d’abord échoué avec PGRST205, puis réussi après migration.
+- Interface et capteurs au commit `1212cf9`. Cinq tests C9 sur la base réelle et cinq tests de géométrie, de proximité GPS et de capteurs facultatifs réussis. Les relevés facultatifs utilisent la file locale et un fichier privé `segments/<match>/<recording>/sensors.json`. Les coordonnées GPS sont arrondies au millième de degré.
+- Essai de navigateur local en 390 × 844 avec GPS simulé et compte synthétique supprimé après l’essai. Deux terrains et un poste enregistrés, redimensionnement vérifié en mètres, proposition GPS et choix du terrain, création d’un match privé et rappel du dernier poste au match suivant.
+- CI du commit fonctionnel `1212cf9` verte, run `46859683737`. Ligne worker : `88 passed, 1 deselected in 19.19s`. PR #7 ouverte en brouillon pour déclencher la CI de chaque jalon.
+- Reprendre au module de calibration et à la vidéo synthétique de J2. Aucun résultat C9 sur SN Boys et aucun parcours de préview J4 à ce stade. Les capteurs physiques du téléphone restent à vérifier. Les écarts de qualité sur SN Boys conservent leur statut.
+
+## Plan C9 et point de reprise
+
+1. J1 — Écrire les tests RLS sur comptes synthétiques, puis la migration 0020, la cartographie, le choix du terrain et la captation avec capteurs facultatifs.
+2. J2 — Calibrer et mesurer la précision, le rappel et la reprojection sur une vidéo synthétique à vérité connue.
+3. J3 — Mesurer SN Boys en local dans les bornes de D-30 et produire les extraits aux instants C8.
+4. J4 — Exécuter les cinq parcours sur la préview avec des comptes de test, documenter, puis remettre la PR à Claude.
+
+**Arbitrage avant de coder.** ADR-006 § 4a et § 8 annoncent trois repères lorsque l’initialisation automatique doute. J2 prescrit une homographie libre quand le poste est inconnu. Pour ce cas, un quatrième repère doit être obligatoire, bien réparti avec les trois autres (aucun triplet colinéaire). J4 prévoit déjà un quatrième repère possible. Avec un poste connu, garder la tâche courte si le modèle contraint permet une pose fiable.
+
+**Contre-exemple vérifié avec OpenCV 5.1.0.** Sur des coordonnées image normalisées, les transformations (x, y) et (2x/(1+x), y/(1+x)) coïncident en (0,0), (1,0) et (0,1). Sur un terrain synthétique de largeur 60 m et de longueur 100 m, elles placent le pied (0,4 ; 0,4) en (24,00 m ; 40,00 m) et (34,29 m ; 28,57 m). Avec une séparation à x = 30 m, elles donnent deux appartenances opposées, même avec la marge de 1,5 m. `cv2.findHomography` refuse trois couples.
+
+**Confiance (§ 4c).** Une droite peinte isolée sans extrémité identifiable peut corriger une dérive perpendiculaire à la droite. Un glissement le long de la droite conserve une erreur ligne-à-ligne nulle. Pour valider la pose complète, proposer à Claude de demander une contrainte indépendante ou une prédiction déjà fiable, puis d’utiliser les replis prévus si l’ambiguïté demeure.
 
 ## État prouvé de C8
 
@@ -230,7 +251,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-30. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-33. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.

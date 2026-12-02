@@ -222,6 +222,88 @@ afterAll(async () => {
 // ---------------------------------------------------------------------------
 const T = 30_000 // délai par test : réseau sénégalais tolérant
 
+describeDb('C9 · carte et calibration', () => {
+  test('le créateur écrit la carte, le tiers la lit sans la modifier et le polygone invalide est refusé', async () => {
+    const venue = randomUUID()
+    try {
+      const created = await ownerC.from('venues').insert({ id: venue, name: RUN, created_by: ids.owner })
+      expect(created.error).toBeNull()
+      const field = await ownerC.from('venue_fields').insert({
+        venue_id: venue, length_m: 90, width_m: 60, marking_template: 'full_11',
+      }).select('id').single()
+      expect(field.error).toBeNull()
+      const id = field.data!.id
+      const visible = await outsiderC.from('venue_fields').select('length_m').eq('id', id).single()
+      expect(visible.data?.length_m).toBe(90)
+      const edit = await outsiderC.from('venue_fields').update({ length_m: 91 }).eq('id', id).select('id')
+      expect(edit.error).toBeNull()
+      expect(edit.data).toEqual([])
+      const pitch = { field_id: id, name: RUN, polygon_m: [[0,0],[30,0],[30,45],[0,45]], goals: [[15,0],[15,45]] }
+      expect((await ownerC.from('venue_pitches').insert(pitch)).error).toBeNull()
+      expect((await outsiderC.from('venue_pitches').insert(pitch)).error?.code).toBe('42501')
+      expect((await ownerC.from('venue_pitches').insert({ ...pitch, polygon_m: [[0,0],[1,0],[0,1]] })).error?.code).toBe('23514')
+    } finally {
+      await admin.from('venues').delete().eq('id', venue)
+    }
+  }, T)
+
+  test('publie deux terrains et un poste ensemble, puis les rattache au match', async () => {
+    const id = randomUUID()
+    const pitch = { name: 'Sud', polygon_m: [[0,0],[30,0],[30,50],[0,50]], goals: [[15,0],[15,50]] }
+    const form = { v_id:id, v_name:RUN, v_lat:null, v_lon:null,
+      field:{length_m:100,width_m:60,is_estimated:true,marking_template:'full_11'},
+      pitches:[pitch,{ ...pitch, name:'Est', polygon_m:[[30,0],[60,0],[60,50],[30,50]], goals:[[45,0],[45,50]] }],
+      spots:[{name:'Latéral',x_m:61,y_m:25,height_m:1.6}] }
+    try {
+      const invalid = await ownerC.rpc('save_venue_map', { ...form, pitches:[pitch,{...pitch,polygon_m:[]}] })
+      expect(invalid.error?.code).toBe('23514')
+      expect((await ownerC.from('venues').select('id').eq('id',id)).data).toEqual([])
+      expect((await ownerC.rpc('save_venue_map',form)).error).toBeNull()
+      const field = await ownerC.from('venue_fields').select('venue_pitches(id),venue_camera_spots(id)').eq('venue_id',id).single()
+      expect(field.data?.venue_pitches).toHaveLength(2)
+      expect(field.data?.venue_camera_spots).toHaveLength(1)
+      const selected = {venue_pitch_id:field.data!.venue_pitches[0].id,camera_spot_id:field.data!.venue_camera_spots[0].id}
+      const match = await ownerC.from('matches').update(selected).eq('id',ids.matchLink).select('venue_id,camera_spot_id').single()
+      expect(match.data).toEqual({venue_id:id,camera_spot_id:selected.camera_spot_id})
+    } finally {
+      await admin.from('venues').delete().eq('id',id)
+    }
+  }, T)
+
+  test('D-31 exige quatre couples sans trois alignés si le poste est inconnu', async () => {
+    const landmarks = [[0,0],[1,0],[0,1],[1,1]].map(([x,y])=>({image:[x,y],ground:[60*x,90*y]}))
+    const recording = await admin.from('recordings').insert({match_id:ids.matchPrivate,status:'ready'}).select('id').single()
+    const put = (points:typeof landmarks) => ownerC.from('recording_calibrations').insert({
+      recording_id:recording.data!.id,method:'landmarks',landmarks:points,
+    })
+    expect((await put(landmarks.slice(0,3))).error?.code).toBe('23514')
+    expect((await put([...landmarks.slice(0,3),{image:[0.5,0],ground:[30,0]}])).error?.code).toBe('23514')
+    expect((await put(landmarks)).error).toBeNull()
+  }, T)
+
+  test('D-13 réserve sensors.json au responsable du match', async () => {
+    const path = ids.matchPrivate+'/'+ids.recording+'/sensors.json'
+    try {
+      const upload = await ownerC.storage.from('segments').upload(path,'{"orientation":[]}',{contentType:'application/json'})
+      expect(upload.error).toBeNull()
+      expect((await ownerC.storage.from('segments').download(path)).error).toBeNull()
+      expect((await playerC.storage.from('segments').download(path)).error).not.toBeNull()
+      expect((await outsiderC.storage.from('segments').download(path)).error).not.toBeNull()
+    } finally {
+      await admin.storage.from('segments').remove([path])
+    }
+  }, T)
+
+  test('le joueur aligné lit la calibration du responsable, seul le responsable peut écrire', async () => {
+    const calibration = { recording_id: ids.recording, method: 'fallback', quality: {} }
+    expect((await playerC.from('recording_calibrations').insert(calibration)).error?.code).toBe('42501')
+    expect((await ownerC.from('recording_calibrations').insert(calibration)).error).toBeNull()
+    const read = (client: SupabaseClient) => client.from('recording_calibrations').select('method').eq('recording_id', ids.recording)
+    expect((await read(playerC)).data).toEqual([{ method: 'fallback' }])
+    expect((await read(outsiderC)).data).toEqual([])
+  }, T)
+})
+
 describeDb('C5 · mise en file', () => {
   test('refuse un doublon de job ingest actif, même avec deux demandes concurrentes', async () => {
     const { data: recording, error: recordingError } = await ownerC.from('recordings').insert({

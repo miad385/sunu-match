@@ -110,12 +110,31 @@ def reject_offpitch_tracks(
     return keep
 
 
-def tracks_to_table(tracks: list[Track], positions_m: dict[int, np.ndarray] | None = None) -> object:
+def tracks_to_table(
+    tracks: list[Track],
+    positions_m: dict[int, np.ndarray] | None = None,
+    *,
+    in_match: dict[int, list[bool]] | None = None,
+    sources: dict[int, list[str]] | None = None,
+    confs: dict[int, list[float]] | None = None,
+) -> object:
+    """Table Parquet des pistes. C9 : quand la calibration a tourné, chaque
+    détection porte aussi son appartenance au match, sa source et la
+    confiance du recalage (colonnes ajoutées seulement si fournies)."""
     import polars as pl
 
     rows: dict[str, list] = {"track_id": [], "frame": [], "x_px": [], "y_px": [], "x_m": [], "y_m": []}
+    if in_match is not None:
+        rows["in_match"] = []
+    if sources is not None:
+        rows["membership_source"] = []
+    if confs is not None:
+        rows["calib_conf"] = []
     for t in tracks:
         pts = positions_m.get(t.track_id) if positions_m else None
+        flags = in_match.get(t.track_id) if in_match else None
+        srcs = sources.get(t.track_id) if sources else None
+        cfs = confs.get(t.track_id) if confs else None
         for i, frame in enumerate(t.frames):
             x1, _y1, x2, y2 = t.boxes[i]
             rows["track_id"].append(t.track_id)
@@ -128,6 +147,12 @@ def tracks_to_table(tracks: list[Track], positions_m: dict[int, np.ndarray] | No
             else:
                 rows["x_m"].append(None)
                 rows["y_m"].append(None)
+            if in_match is not None:
+                rows["in_match"].append(bool(flags[i]) if flags is not None and i < len(flags) else None)
+            if sources is not None:
+                rows["membership_source"].append(srcs[i] if srcs is not None and i < len(srcs) else None)
+            if confs is not None:
+                rows["calib_conf"].append(float(cfs[i]) if cfs is not None and i < len(cfs) else None)
     return pl.DataFrame(rows)
 
 

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { VenueSelect, emptyMap } from '../components/VenueSelect'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
 import { FORMAT_PRESETS, MARKINGS, SURFACES, expectedConfidence, presetFor } from '../lib/formats'
@@ -9,6 +10,8 @@ import type { MatchFormat, PitchMarking, Surface, Visibility } from '../lib/type
 export default function NewMatch() {
   const { session } = useApp()
   const nav = useNavigate()
+  const [params] = useSearchParams()
+  const [map, setMap] = useState(emptyMap)
   const [format, setFormat] = useState<MatchFormat>('11v11')
   const preset = useMemo(() => presetFor(format), [format])
   const [lengthM, setLengthM] = useState(preset.length_m)
@@ -65,6 +68,7 @@ export default function NewMatch() {
           id: matchId,
           format,
           pitch_profile_id: pitch!.id,
+          ...map,
           kickoff_at: new Date().toISOString(),
           half_minutes: halfMinutes,
           visibility,
@@ -121,6 +125,7 @@ export default function NewMatch() {
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Nouveau match</h1>
+      <VenueSelect value={map} change={setMap} userId={session?.user.id} initialVenue={params.get("complexe")}/>
 
       <section className="space-y-2">
         <span className="label">Format</span>

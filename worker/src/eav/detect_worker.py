@@ -21,6 +21,7 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Self
@@ -28,6 +29,14 @@ from typing import Any, Self
 import httpx
 import numpy as np
 
+from .calibration import (
+    CalibrationResult,
+    Calibrator,
+    MembershipResult,
+    VenueMap,
+    assign_membership,
+    expected_from_format,
+)
 from .capture import CaptureMeasurer, CaptureMetrics, propose_profile, resolve_profile
 from .detect import Detection, Detector, detections_to_table, iter_frames
 from .ingest import probe
@@ -120,6 +129,8 @@ class DetectResult:
     far_line_track: FarLineTrack | None = None
     capture_metrics: CaptureMetrics | None = None
     control_paths: list[Path] = field(default_factory=list)
+    calibration: CalibrationResult | None = None
+    membership: MembershipResult | None = None
 
 
 def _percentile(values: list[float], q: float) -> float:
@@ -152,6 +163,12 @@ def build_summary(
     snap_capped: bool = False,
     cuts_ignored_motion: int | None = None,
     cuts_without_anchor: int | None = None,
+    calibrated_frame_rate: float | None = None,
+    reproj_error: dict[str, float] | None = None,
+    membership_by_source: dict[str, int] | None = None,
+    persons_in_match: dict[str, float] | None = None,
+    expected_players: tuple[int, int] | None = None,
+    needs_landmarks: bool | None = None,
 ) -> dict[str, Any]:
     """Résumé lisible par l'équipe : volumes, confiance, modèle, coût.
 
@@ -209,6 +226,19 @@ def build_summary(
         "cuts_ignored_motion": cuts_ignored_motion,
         "cuts_without_anchor": cuts_without_anchor,
         "shot_cuts": list(capture_metrics.shot_cuts) if capture_metrics else [],
+        # C9 (ADR-006) : mesures de la voie « carte du complexe », quand elle
+        # a tourné — None sinon. calibrated_frame_rate = part des images
+        # recalées ; reproj_error_px = erreur médiane/p90 de reprojection ;
+        # membership_by_source = qui a décidé (calibration, continuité,
+        # perspective, stratégie C8, aucun filtre) ; persons_in_match =
+        # effectif compté dans le match par image ; expected_from_format =
+        # fourchette attendue pour le format déclaré (« 8x8 » → 16 à 18).
+        "calibrated_frame_rate": round(calibrated_frame_rate, 4) if calibrated_frame_rate is not None else None,
+        "reproj_error_px": reproj_error,
+        "membership_by_source": membership_by_source,
+        "persons_in_match": persons_in_match,
+        "expected_from_format": list(expected_players) if expected_players else None,
+        "needs_landmarks": needs_landmarks,
         "confidence": round(conf_mean, 4),
         "source": "auto",
         "model": MODEL_NAME,
@@ -279,6 +309,78 @@ def _ball_zone_checker(
     return in_zone_far_line
 
 
+def _feed_calibrator(
+    calibrator: Calibrator,
+    found: list[Detection],
+    frames: list[np.ndarray],
+    indices: list[int],
+) -> None:
+    """Remet au calibrateur chaque image du lot avec les boîtes des personnes
+    (exclues des points de décor de l'homographie inter-image : elles
+    bougent, elles ne sont pas le décor)."""
+    boxes_by_frame: dict[int, list[tuple[float, float, float, float]]] = {}
+    for d in found:
+        if d.cls != "ball":
+            boxes_by_frame.setdefault(d.frame, []).append((d.x1, d.y1, d.x2, d.y2))
+    for frame_img, index in zip(frames, indices):
+        calibrator.add_frame(index, frame_img, boxes_by_frame.get(index, ()))
+
+
+def _venue_ball_zone_checker(
+    calib: CalibrationResult,
+    vm: VenueMap,
+    *,
+    width: int,
+    height: int,
+) -> Any:
+    """Zone du ballon en voie carte : le polygone du terrain loué est projeté
+    dans chaque image calibrée, avec la marge habituelle. Image non calibrée
+    = zone acceptée (dégradation gracieuse : jamais d'exclusion à tort)."""
+    import cv2
+
+    margin_px = BALL_MARGIN_RATIO * max(width, height)
+    polygon = np.asarray(vm.pitch_polygon_m, dtype=np.float64)
+
+    def in_zone(frame: int, point: tuple[float, float]) -> bool:
+        fc = calib.frames.get(frame)
+        if fc is None or not fc.calibrated or fc.projection is None or not vm.pitch_polygon_m:
+            return True
+        poly_px = fc.projection.ground_to_image(polygon)
+        finite = np.all(np.isfinite(poly_px), axis=1)
+        if int(finite.sum()) < 3:
+            return True
+        dist = cv2.pointPolygonTest(
+            poly_px[finite].astype(np.float32), (float(point[0]), float(point[1])), True
+        )
+        return dist >= -margin_px
+
+    return in_zone
+
+
+def _split_by_membership(
+    persons: list[Detection],
+    tracks: list[Track],
+    membership: Any,
+) -> tuple[list[Detection], list[Detection]]:
+    """Répartit les détections selon l'appartenance décidée PAR PISTE
+    (correspondance exacte image + boîte, comme pour le ballon E-039).
+    Une détection non rattachée à une piste est gardée : jamais d'exclusion
+    sans preuve."""
+    by_frame: dict[int, list[Detection]] = {}
+    for d in persons:
+        by_frame.setdefault(d.frame, []).append(d)
+    flag_by_id: dict[int, bool] = {}
+    for t in tracks:
+        flags = membership.in_match.get(t.track_id) or []
+        for i, (f, box) in enumerate(zip(t.frames, t.boxes)):
+            for d in by_frame.get(f, []):
+                if (d.x1, d.y1, d.x2, d.y2) == box:
+                    flag_by_id[id(d)] = bool(flags[i]) if i < len(flags) else True
+    kept = [d for d in persons if flag_by_id.get(id(d), True)]
+    excluded = [d for d in persons if not flag_by_id.get(id(d), True)]
+    return kept, excluded
+
+
 def run_detect(
     proxy: Path,
     out_dir: Path,
@@ -289,6 +391,10 @@ def run_detect(
     reference_ms: int | None = None,
     pitch: PitchSpec | None = None,
     declared_profile: str | None = None,
+    venue_map: VenueMap | None = None,
+    landmarks: Sequence[dict] | None = None,
+    sensors: dict | None = None,
+    match_format: str | None = None,
 ) -> DetectResult:
     """Détecte joueurs et ballon sur un proxy local, puis suit les joueurs.
 
@@ -301,6 +407,12 @@ def run_detect(
     captation (mouvement, lignes, coupures) sont toujours calculées et
     proposent un profil ; `declared_profile` est la réponse de l'utilisateur.
     Le ballon est jugé sur sa trajectoire, jamais image par image (E-039).
+
+    C9 (ADR-006) : `venue_map` active la règle principale — chaque image est
+    recalée sur la carte du complexe (poste connu ou repères), les pieds
+    deviennent des mètres et l'appartenance est décidée au sol, avec
+    hystérésis par piste et replis mesurés (continuité, perspective). Les
+    stratégies C8 restent le repli quand aucune carte n'existe.
     """
     if not proxy.is_file():
         raise DetectionJobError(f"Proxy introuvable : {proxy}")
@@ -336,6 +448,14 @@ def run_detect(
             )
 
     det = detector or Detector()
+    # C9 : la carte du complexe active le calibrateur — chaque image analysée
+    # est recalée (poste connu ou repères, gyro en prédiction prioritaire).
+    calibrator = None
+    if venue_map is not None:
+        calibrator = Calibrator(
+            venue_map, width=width, height=height, fps=fps,
+            landmarks=landmarks, sensors=sensors,
+        )
     vram_probe = None
     try:
         import torch
@@ -356,8 +476,14 @@ def run_detect(
     batch: list[np.ndarray] = []
     batch_indices: list[int] = []
     sampled = 0
+    first_frame: np.ndarray | None = None
     for index, frame in iter_frames(proxy, stride=stride):
         measurer.add_frame(index, frame)
+        if venue_map is not None and first_frame is None:
+            # C9 / D-31 : la première image analysée sert de surface à la
+            # tâche des repères — le calibrateur y initialise la pose, les
+            # coordonnées touchées par l'utilisateur sont donc exactes.
+            first_frame = frame.copy()
         if pitch_estimator is not None:
             pitch_estimator.add_frame(index, frame)
         if far_estimator is not None:
@@ -373,14 +499,29 @@ def run_detect(
         batch.append(frame)
         batch_indices.append(index)
         if len(batch) == 4:
-            detections.extend(det.infer_batch(batch, batch_indices))
+            found = det.infer_batch(batch, batch_indices)
+            detections.extend(found)
+            if calibrator is not None:
+                _feed_calibrator(calibrator, found, batch, batch_indices)
             batch, batch_indices = [], []
         sampled += 1
     if batch:
-        detections.extend(det.infer_batch(batch, batch_indices))
+        found = det.infer_batch(batch, batch_indices)
+        detections.extend(found)
+        if calibrator is not None:
+            _feed_calibrator(calibrator, found, batch, batch_indices)
     gpu_seconds = time.monotonic() - start
 
     metrics = measurer.finish()
+    # La calibration court sur toute la vidéo : les poses lissées (médiane)
+    # ne sont connues qu'une fois toutes les images vues.
+    calib_result = calibrator.finish() if calibrator is not None else None
+    if calib_result is not None:
+        LOGGER.info(
+            "Calibration : %.0f %% des images recalées (méthode %s%s).",
+            100.0 * calib_result.calibrated_rate, calib_result.method,
+            " · repères à saisir" if calib_result.needs_landmarks else "",
+        )
     proposed, _proposed_snap, propose_reason = propose_profile(metrics, width=width)
     profile, overridden, override_reason = resolve_profile(declared_profile, proposed, metrics)
     LOGGER.info("Captation : proposé=%s (%s) · retenu=%s%s", proposed, propose_reason,
@@ -414,7 +555,13 @@ def run_detect(
     kept_persons: list[Detection] = []
     excluded: list[Detection] = []
     foreground_excluded = 0
-    if pitch is None or pitch.strategy == "none":
+    venue_mode = venue_map is not None and calib_result is not None
+    if venue_mode:
+        # C9 : PAS de pré-filtre image par image — on suit TOUTES les
+        # personnes, puis l'appartenance est décidée par piste (hystérésis)
+        # après le suivi, plus bas.
+        kept_persons = persons
+    elif pitch is None or pitch.strategy == "none":
         kept_persons = persons
     else:
         by_frame: dict[int, list[Detection]] = {}
@@ -460,8 +607,12 @@ def run_detect(
     # moins une fois dans la zone du match est gardée entière ; les
     # détections isolées hors du match (oiseau, ballon du terrain voisin)
     # sont écartées.
-    in_zone = _ball_zone_checker(pitch, pitch_track, far_track, unreliable,
-                                 width=width, height=height)
+    in_zone = (
+        _venue_ball_zone_checker(calib_result, venue_map, width=width, height=height)
+        if venue_mode
+        else _ball_zone_checker(pitch, pitch_track, far_track, unreliable,
+                                width=width, height=height)
+    )
     ball_tracks = track_ball(all_ball)
     ball_by_frame: dict[int, list[Detection]] = {}
     for d in all_ball:
@@ -496,6 +647,26 @@ def run_detect(
     # encore câblé) : sans positions en mètres il écarterait TOUTES les
     # pistes. Il sera appelé quand la calibration existera.
 
+    # C9 : l'appartenance est décidée ici, par piste, une fois le suivi fait.
+    # Les pistes parquet gardent TOUTES les personnes suivies, avec les
+    # colonnes in_match / membership_source / calib_conf — rien n'est perdu.
+    membership = None
+    if venue_mode:
+        membership = assign_membership(tracks, calib_result, venue_map, height=height)
+        kept_persons, out_persons = _split_by_membership(persons, tracks, membership)
+        excluded.extend(out_persons)
+        # Premier plan (D-23.4) : la règle à part s'applique aussi en voie
+        # carte — la personne qui filme n'est pas sur le terrain loué.
+        kept_persons, fg = exclude_foreground(kept_persons, width=width, height=height)
+        foreground_excluded = len(fg)
+        excluded.extend(fg)
+        kept = kept_persons + ball
+        LOGGER.info(
+            "Appartenance (carte) : %s détections gardées, %s écartées — %s.",
+            len(kept_persons), len(out_persons) + foreground_excluded,
+            membership.by_source,
+        )
+
     vram_max_mb = None
     if vram_probe is not None:
         vram_max_mb = float(vram_probe.max_memory_allocated()) / 1_000_000
@@ -507,18 +678,54 @@ def run_detect(
     detections_to_table(ball).write_parquet(detections_path)  # ballon : kind 'ball_parquet'
     from .track import tracks_to_table
 
-    tracks_to_table(tracks).write_parquet(tracks_path)
+    if membership is not None:
+        tracks_to_table(
+            tracks, membership.positions_m,
+            in_match=membership.in_match, sources=membership.sources,
+            confs=membership.confs,
+        ).write_parquet(tracks_path)
+    else:
+        tracks_to_table(tracks).write_parquet(tracks_path)
     strategy = pitch.strategy if pitch is not None else "none"
+
+    # Mesures propres à la voie carte (None hors C9).
+    calibrated_rate = None
+    reproj_error = None
+    persons_in_match = None
+    expected = None
+    needs_landmarks = None
+    if calib_result is not None:
+        calibrated_rate = calib_result.calibrated_rate
+        errors = [fc.reproj_error_px for fc in calib_result.frames.values()
+                  if np.isfinite(fc.reproj_error_px)]
+        if errors:
+            reproj_error = {"median": _percentile(errors, 50), "p90": _percentile(errors, 90)}
+        needs_landmarks = calib_result.needs_landmarks
+    if membership is not None:
+        counts = list(membership.per_frame_count.values())
+        persons_in_match = {
+            "median": _percentile(counts, 50),
+            "p10": _percentile(counts, 10),
+            "p90": _percentile(counts, 90),
+        }
+        expected = expected_from_format(match_format)
     summary = build_summary(
         kept,
         tracks,
         sampled,
         gpu_seconds,
         vram_max_mb,
-        pitch_calibrated=strategy != "none",
+        pitch_calibrated=strategy != "none" or (calibrated_rate or 0.0) > 0.0,
         persons_excluded=len(excluded),
-        pitch_failure_ratio=pitch_track.failure_ratio if pitch_track else 0.0,
-        pitch_frames_unfiltered=len(pitch_track.unreliable) if pitch_track else 0,
+        pitch_failure_ratio=(
+            (1.0 - calibrated_rate) if calibrated_rate is not None
+            else pitch_track.failure_ratio if pitch_track else 0.0
+        ),
+        pitch_frames_unfiltered=(
+            sum(1 for fc in calib_result.frames.values() if not fc.calibrated)
+            if calib_result is not None
+            else len(pitch_track.unreliable) if pitch_track else 0
+        ),
         tracker_name=tracker_name,
         strategy=strategy,
         capture_profile=profile,
@@ -532,6 +739,12 @@ def run_detect(
         snap_capped=pitch is not None and pitch.strategy == "far_line" and not pitch.snap,
         cuts_ignored_motion=far_track.cuts_ignored_motion if far_track else None,
         cuts_without_anchor=far_track.cuts_without_anchor if far_track else None,
+        calibrated_frame_rate=calibrated_rate,
+        reproj_error=reproj_error,
+        membership_by_source=membership.by_source if membership else None,
+        persons_in_match=persons_in_match,
+        expected_players=expected,
+        needs_landmarks=needs_landmarks,
     )
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -539,10 +752,21 @@ def run_detect(
     control_paths = write_control_images(
         control_frames, out_dir, pitch, pitch_track, far_track,
         tracks, excluded, metrics.shot_cuts, stride=stride,
+        calib=calib_result, venue_map=venue_map,
     )
+    if first_frame is not None:
+        # Surface de la tâche des repères (J4) : déposée à côté des images
+        # de contrôle, jamais affichée parmi elles (l'interface lit 1 à 3).
+        import cv2
+
+        ok, buf = cv2.imencode(".jpg", first_frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if ok:
+            zero = out_dir / "control-0.jpg"
+            zero.write_bytes(buf.tobytes())
+            control_paths.insert(0, zero)
     return DetectResult(
         detections_path, tracks_path, summary_path, summary, tracks, ball, excluded,
-        pitch_track, far_track, metrics, control_paths,
+        pitch_track, far_track, metrics, control_paths, calib_result, membership,
     )
 
 
@@ -557,14 +781,20 @@ def write_control_images(
     shot_cuts: list[int],
     *,
     stride: int,
+    calib: CalibrationResult | None = None,
+    venue_map: VenueMap | None = None,
 ) -> list[Path]:
     """Écrit les 3 images de contrôle (D-25.3) : ligne ou contour dessiné,
     joueurs comptés en vert, exclus en gris, coupure signalée. JPEG < 200 Ko.
 
-    L'équipe juge la délimitation DANS l'application (« C'est bon » /
-    « Corriger »), jamais dans un fichier local.
+    C9 : quand la carte du complexe a tourné, le gabarit des lignes (blanc)
+    et le polygone du terrain loué (bleu) sont PROJETÉS depuis l'image
+    calibrée la plus proche — l'équipe voit le recalage, pas seulement un
+    contour.
     """
     import cv2
+
+    from .calibration import marking_segments
 
     paths: list[Path] = []
     if not control_frames:
@@ -578,10 +808,35 @@ def write_control_images(
         excluded_by_frame.setdefault(d.frame, []).append((d.x1, d.y1, d.x2, d.y2))
     known_poly = sorted(pitch_track.polygons_px) if pitch_track else []
     known_line = sorted(far_track.lines_px) if far_track else []
+    calibrated_frames = (
+        sorted(f for f, fc in calib.frames.items() if fc.calibrated and fc.projection is not None)
+        if calib is not None else []
+    )
+    template_segs = marking_segments(venue_map) if venue_map is not None else []
 
     for n, (sampled, frame) in enumerate(sorted(control_frames.items()), start=1):
         image = frame.copy()
-        if pitch is not None and pitch.strategy == "polygon":
+        if venue_map is not None and calib is not None:
+            if calibrated_frames:
+                nearest = min(calibrated_frames, key=lambda f: abs(f - sampled))
+                projection = calib.frames[nearest].projection
+                for x1, y1, x2, y2 in template_segs:
+                    pts = projection.ground_to_image(
+                        np.array([[x1, y1], [x2, y2]], dtype=np.float64))
+                    if np.all(np.isfinite(pts)):
+                        cv2.polylines(image, [pts.astype(np.int32)], False,
+                                      (200, 200, 200), 1)
+                if venue_map.pitch_polygon_m:
+                    pts = projection.ground_to_image(
+                        np.asarray(venue_map.pitch_polygon_m, dtype=np.float64))
+                    finite = np.all(np.isfinite(pts), axis=1)
+                    if int(finite.sum()) >= 3:
+                        cv2.polylines(image, [pts[finite].astype(np.int32)], True,
+                                      (255, 160, 40), 2)
+                if abs(nearest - sampled) > 4 * stride:
+                    cv2.putText(image, "image non recalee", (10, 30),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2)
+        elif pitch is not None and pitch.strategy == "polygon":
             if pitch.fixed_camera and pitch.polygon is not None:
                 contour = to_pixels(pitch.polygon, image.shape[1], image.shape[0]).astype(np.int32)
                 cv2.polylines(image, [contour], True, (255, 160, 40), 2)
@@ -624,6 +879,7 @@ def write_annotated_excerpt(
     out: Path,
     *,
     seconds: float = 30.0,
+    venue_map: VenueMap | None = None,
 ) -> Path:
     """Produit un extrait MP4 annoté, local uniquement : jamais envoyé,
     jamais dans Git (D-11).
@@ -631,23 +887,53 @@ def write_annotated_excerpt(
     C7 : le polygone suivi est dessiné en bleu, les personnes exclues hors
     terrain sont en gris, les joueurs gardent leur numéro de piste (vert),
     le ballon est jaune.
+
+    C9 : avec la carte du complexe, le gabarit des lignes (gris clair) et le
+    terrain loué (bleu) sont PROJETÉS image par image depuis la pose calibrée
+    la plus proche ; chaque personne est verte si elle est dans le match,
+    grise sinon (appartenance par piste) — le juge visuel est immédiat.
     """
+    import bisect
+
     import cv2
+
+    from .calibration import marking_segments
 
     info = probe(proxy)
     fps = float(info.fps or 25.0)
     width, height = int(info.width), int(info.height)
     max_frame = int(seconds * fps)
 
-    boxes_by_frame: dict[int, list[tuple[str, float, float, float, float]]] = {}
+    venue_mode = (
+        venue_map is not None
+        and result.calibration is not None
+        and result.membership is not None
+    )
+    membership = result.membership
+    calibrated_frames: list[int] = []
+    template_segs: list[tuple[float, float, float, float]] = []
+    if venue_mode:
+        calibrated_frames = sorted(
+            f for f, fc in result.calibration.frames.items()
+            if fc.calibrated and fc.projection is not None
+        )
+        template_segs = marking_segments(venue_map)
+
+    # label, boîte, in_match (None = inconnu : couleur par défaut)
+    boxes_by_frame: dict[int, list[tuple[str, float, float, float, float, bool | None]]] = {}
     for t in result.tracks:
-        for f, box in zip(t.frames, t.boxes):
-            boxes_by_frame.setdefault(f, []).append((f"#{t.track_id}", *box))
+        flags = membership.in_match.get(t.track_id) if membership is not None else None
+        for i, (f, box) in enumerate(zip(t.frames, t.boxes)):
+            in_match = bool(flags[i]) if flags is not None and i < len(flags) else None
+            boxes_by_frame.setdefault(f, []).append((f"#{t.track_id}", *box, in_match))
     for d in result.ball_detections:
-        boxes_by_frame.setdefault(d.frame, []).append(("ballon", d.x1, d.y1, d.x2, d.y2))
+        boxes_by_frame.setdefault(d.frame, []).append(("ballon", d.x1, d.y1, d.x2, d.y2, None))
     excluded_by_frame: dict[int, list[tuple[float, float, float, float]]] = {}
-    for d in result.excluded:
-        excluded_by_frame.setdefault(d.frame, []).append((d.x1, d.y1, d.x2, d.y2))
+    if not venue_mode:
+        # En voie carte, les personnes hors match sont déjà dessinées en gris
+        # par l'appartenance — pas de double cadre.
+        for d in result.excluded:
+            excluded_by_frame.setdefault(d.frame, []).append((d.x1, d.y1, d.x2, d.y2))
     sampled_sorted = sorted(result.pitch.polygons_px) if result.pitch else []
 
     writer = cv2.VideoWriter(
@@ -655,7 +941,37 @@ def write_annotated_excerpt(
     )
     try:
         for index, frame in iter_frames(proxy, stride=1, max_frames=max_frame):
-            if sampled_sorted:
+            if venue_mode:
+                projection = None
+                if calibrated_frames:
+                    pos = bisect.bisect_left(calibrated_frames, index)
+                    nearest = min(
+                        (calibrated_frames[p] for p in (pos - 1, pos)
+                         if 0 <= p < len(calibrated_frames)),
+                        key=lambda f: abs(f - index),
+                    )
+                    if abs(nearest - index) > 100:  # plus de ~4 s sans recalage
+                        cv2.putText(
+                            frame, "image non recalee", (10, 30),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2,
+                        )
+                    else:
+                        projection = result.calibration.frames[nearest].projection
+                if projection is not None:
+                    for x1, y1, x2, y2 in template_segs:
+                        pts = projection.ground_to_image(
+                            np.array([[x1, y1], [x2, y2]], dtype=np.float64))
+                        if np.all(np.isfinite(pts)):
+                            cv2.polylines(frame, [pts.astype(np.int32)], False,
+                                          (200, 200, 200), 1)
+                    if venue_map.pitch_polygon_m:
+                        pts = projection.ground_to_image(
+                            np.asarray(venue_map.pitch_polygon_m, dtype=np.float64))
+                        finite = np.all(np.isfinite(pts), axis=1)
+                        if int(finite.sum()) >= 3:
+                            cv2.polylines(frame, [pts[finite].astype(np.int32)], True,
+                                          (255, 160, 40), 2)
+            elif sampled_sorted:
                 # Le polygone de la dernière image analysée connue (le pas
                 # d'échantillonnage est plus large que l'image affichée).
                 known = max((f for f in sampled_sorted if f <= index), default=sampled_sorted[0])
@@ -668,9 +984,14 @@ def write_annotated_excerpt(
                     frame, "hors terrain", (int(x1), max(16, int(y1) - 6)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, gray, 1,
                 )
-            for label, x1, y1, x2, y2 in boxes_by_frame.get(index, []):
-                color = (0, 215, 255) if label == "ballon" else (80, 220, 80)
-                cv2.rectangle(frame, (int(x1), int(y1)), (int(x2), int(y2)), color, 2)
+            for label, x1, y1, x2, y2, in_match in boxes_by_frame.get(index, []):
+                if label == "ballon":
+                    color, thickness = (0, 215, 255), 2
+                elif in_match is False:
+                    color, thickness = (150, 150, 150), 1
+                else:
+                    color, thickness = (80, 220, 80), 2
+                cv2.rectangle(frame, (int(x1), int(y1)), (int(x2), int(y2)), color, thickness)
                 cv2.putText(
                     frame, label, (int(x1), max(16, int(y1) - 6)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2,
@@ -713,6 +1034,52 @@ class _LeaseRenewer:
                 self._jobs.renew_lease(self._job_id, LEASE_SECONDS)
             except (httpx.HTTPError, ValueError):
                 LOGGER.warning("Bail du job %s non renouvelé (réseau) ; nouvel essai dans 60 s.", self._job_id)
+
+
+def _venue_map_for_job(
+    jobs: JobClient,
+    pitch_id: str,
+    spot_id: Any,
+) -> VenueMap | None:
+    """Reconstruit la carte du complexe pour un job « detect » (ADR-006).
+
+    Terrain loué (venue_pitches) + grand terrain (venue_fields) + poste de
+    caméra (venue_camera_spots, si le match en déclare un). Renvoie None si
+    la carte est incomplète — la détection retombe alors sur les stratégies
+    C8, jamais sur une erreur (dégradation gracieuse).
+    """
+    pitches = jobs.select("venue_pitches", {"id": pitch_id},
+                          "field_id,polygon_m,custom_lines")
+    if not pitches:
+        return None
+    pitch_row = pitches[0]
+    fields = jobs.select("venue_fields", {"id": pitch_row["field_id"]},
+                         "length_m,width_m,marking_template,custom_lines")
+    if not fields:
+        return None
+    field_row = fields[0]
+    raw: dict[str, Any] = {
+        "length_m": field_row["length_m"],
+        "width_m": field_row["width_m"],
+        "marking_template": field_row.get("marking_template") or "full_11",
+        "custom_lines": field_row.get("custom_lines") or [],
+        "pitch_polygon_m": pitch_row.get("polygon_m") or [],
+        "pitch_lines": pitch_row.get("custom_lines") or [],
+    }
+    if spot_id:
+        spots = jobs.select("venue_camera_spots", {"id": str(spot_id)},
+                            "x_m,y_m,height_m")
+        if spots:
+            raw["spot"] = {
+                "x_m": spots[0]["x_m"],
+                "y_m": spots[0]["y_m"],
+                "height_m": spots[0].get("height_m") or 1.6,
+            }
+    try:
+        return VenueMap.from_json(raw)
+    except (KeyError, TypeError, ValueError):
+        LOGGER.warning("Carte du complexe illisible (pitch %s) : repli C8.", pitch_id)
+        return None
 
 
 def work_once_gpu(
@@ -771,16 +1138,51 @@ def work_once_gpu(
                     fixed_camera=declared_profile == "fixed_wide",
                 )
 
+        # C9 (ADR-006) : la carte du complexe prime sur les stratégies C8.
+        # matches.venue_pitch_id mène au terrain loué, au grand terrain et
+        # (via camera_spot_id) au poste ; recording_calibrations porte les
+        # repères manuels (D-31) ; sensors.json (captation dans
+        # l'application) donne le gyroscope.
+        venue_map = None
+        landmarks = None
+        match_format = None
+        match_rows = jobs.select("matches", {"id": job.match_id},
+                                 "venue_pitch_id,camera_spot_id,format")
+        if match_rows:
+            match_format = match_rows[0].get("format") or None
+            pitch_id = match_rows[0].get("venue_pitch_id")
+            if pitch_id:
+                venue_map = _venue_map_for_job(
+                    jobs, str(pitch_id), match_rows[0].get("camera_spot_id"))
+        rec_cal = jobs.select("recording_calibrations",
+                              {"recording_id": job.recording_id},
+                              "method,landmarks")
+        if rec_cal and rec_cal[0].get("landmarks"):
+            landmarks = list(rec_cal[0]["landmarks"])
+
         import tempfile
 
         with tempfile.TemporaryDirectory(prefix="sunu-detect-") as temporary:
             directory = Path(temporary)
             proxy = directory / "proxy.mp4"
             storage.download_object("proxies", proxy_uri.removeprefix("proxies/"), proxy)
+            sensors = None
+            sensors_path = directory / "sensors.json"
+            try:
+                storage.download_object(
+                    "segments", f"{job.match_id}/{job.recording_id}/sensors.json",
+                    sensors_path)
+                sensors = json.loads(sensors_path.read_text(encoding="utf-8"))
+            except (FileNotFoundError, OSError, ValueError):
+                # Import hors application : pas de capteurs. Un fichier
+                # corrompu ne fait jamais échouer le job (repli sans gyro).
+                sensors = None
             with _LeaseRenewer(jobs, job.id):
                 result = run_detect(
                     proxy, directory / "out", detector=detector,
                     pitch=pitch_spec, declared_profile=declared_profile,
+                    venue_map=venue_map, landmarks=landmarks, sensors=sensors,
+                    match_format=match_format,
                 )
             for path, content_type in (
                 (result.detections_path, "application/octet-stream"),

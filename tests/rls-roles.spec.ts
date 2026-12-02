@@ -2,7 +2,7 @@
  * tests/rls-roles.spec.ts — Rôles, escalade, mode admin (sprint 2, phase B)
  *
  * Couvre le mandat et les décisions validées A–G de
- * docs/09-roles-et-permissions.md :
+ * docs/12-roles-et-permissions.md :
  *   - super admin hors mode = tiers ; mode admin actif ; mode expiré ;
  *     activation journalisée dans audit_log ;
  *   - invitation expirée / révoquée / épuisée refusées ; acceptation

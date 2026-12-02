@@ -7,6 +7,7 @@ import Home from './routes/Home'
 import Login from './routes/Login'
 // Chargement à la demande : un visiteur qui arrive sur l'accueil en 3G ne doit
 // pas télécharger l'écran de captation ni la page d'analyse.
+const VenueMap = lazy(() => import('./routes/VenueMap'))
 const NewMatch = lazy(() => import('./routes/NewMatch'))
 const Record = lazy(() => import('./routes/Record'))
 const MatchPage = lazy(() => import('./routes/Match'))
@@ -72,6 +73,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/complexes/nouveau" element={<Protected><VenueMap /></Protected>} />
         <Route path="/match/nouveau" element={<Protected><NewMatch /></Protected>} />
         <Route path="/match/:id" element={<MatchPage />} />
         <Route path="/match/:id/filmer" element={<Protected><Record /></Protected>} />

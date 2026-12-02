@@ -8,6 +8,8 @@ import { fileSizeError } from '../lib/upload-limit'
 import { CaptureProfileQuestion } from '../components/CaptureProfileQuestion'
 import { profileUpdateOrNull, type CaptureProfile } from '../lib/pitchPolygon'
 
+import { captureSensors } from '../lib/captureSensors'
+
 const CHECKLIST = [
   'Téléphone branché ou batterie au-dessus de 80 %',
   'Posé en hauteur, au milieu de la touche si possible',
@@ -29,6 +31,9 @@ export default function Record() {
   const [error, setError] = useState<string | null>(null)
   const [score, setScore] = useState<{ a: number; b: number }>({ a: 0, b: 0 })
   const [importing, setImporting] = useState(false)
+  const [useSensors, setUseSensors] = useState(false)
+  const sensors = useRef<ReturnType<typeof captureSensors> | null>(null)
+  useEffect(() => () => { sensors.current?.stop() }, [])
 
   const refreshQueue = useCallback(async () => {
     const items = await listQueue()
@@ -65,10 +70,14 @@ export default function Record() {
   async function start() {
     setError(null)
     try {
+      if (useSensors) sensors.current = captureSensors(window, (window as Window & {DeviceOrientationEvent?: {requestPermission?:()=>Promise<string>}}).DeviceOrientationEvent)
       const rid = await createRecording('phone_app')
       setRecordingId(rid)
       const rec = new SegmentedRecorder({
-        onStateChange: setState,
+        onStateChange: (next) => {
+          if (next === 'recording') sensors.current?.start()
+          setState(next)
+        },
         onError: (e) => setError(e.message),
         onSegment: async (seg) => {
           // La file protège le segment localement avant toute écriture réseau.
@@ -88,7 +97,16 @@ export default function Record() {
             blob: seg.blob,
             final: seg.final,
           })
-          if (!seg.final) void processQueue({ wifiOnly })
+          if (seg.final) {
+            const samples = sensors.current?.stop()
+            sensors.current = null
+            if (samples) {
+              const blob = new Blob([JSON.stringify(samples)], { type: 'application/json' })
+              await enqueueSegment({ id: rid+'-sensors', recordingId: rid, matchId: matchId!, kind: 'sensors', idx: -1,
+                bucket: 'segments', path: matchId+'/'+rid+'/sensors.json', mimeType: blob.type, bytes: blob.size,
+                startedAt: seg.startedAt, durationMs: 0, blob })
+            }
+          } else void processQueue({ wifiOnly })
           void refreshQueue()
         },
       })
@@ -99,6 +117,8 @@ export default function Record() {
         await videoRef.current.play().catch(() => undefined)
       }
     } catch (e) {
+      sensors.current?.stop()
+      sensors.current = null
       setError((e as Error).message)
     }
   }
@@ -196,6 +216,10 @@ export default function Record() {
             <input type="checkbox" checked={wifiOnly} onChange={(e) => setWifiOnly(e.target.checked)} />
             Envoyer la vidéo seulement en Wi-Fi
           </label>
+          {platform.recommendedMode === 'segmented' && <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={useSensors} onChange={e=>setUseSensors(e.target.checked)}/>
+            Aider la calibration avec l’orientation et une position GPS approximative au départ
+          </label>}
         </div>
       )}
 

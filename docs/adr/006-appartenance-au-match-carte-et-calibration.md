@@ -211,3 +211,30 @@ de suite sur les images de contrôle.
   jalons (C9 : carte et calibration ; C10 : équipes et identité).
 - Un caméraman qui se déplace beaucoup est moins bien traité que s'il reste
   fixe. La page d'aide « Bien filmer son match » (docs, C8) le dira.
+
+## Amendement 1 — 2026-12-02 (E-048, D-31) : combien de repères ?
+
+Le § 4a et le niveau 2 du § 8 disaient « 3 repères » sans condition. C'est
+**faux quand le poste de caméra est inconnu**. GPT l'a montré sur un
+contre-exemple : avec les mêmes 3 repères, deux projections valides placent le
+même pied à x = 24 m et à x = 34,3 m, de part et d'autre d'une limite à
+x = 30 m.
+
+Une transformation libre de l'image vers le sol a 8 inconnues ; chaque repère
+en fixe 2. Il en faut donc 4, dont aucun trio aligné. Quand le poste est
+connu, il ne reste que 4 inconnues (pivotement, inclinaison, roulis faible,
+focale) : 3 repères donnent 6 équations, ce qui suffit, à condition que la pose
+obtenue soit vérifiée.
+
+**Règle retenue :**
+1. **Poste inconnu** : **4 repères obligatoires**, bien répartis, sans trois
+   alignés. L'interface refuse de valider sinon, et dit pourquoi en une
+   phrase.
+2. **Poste connu** : **3 repères**, puis vérification. Si l'erreur de
+   reprojection sur les lignes peintes visibles dépasse le seuil, ou si la
+   pose est mal conditionnée, l'interface demande un 4ᵉ repère.
+3. **Une seule ligne peinte visible** : elle ne corrige que le décalage
+   **perpendiculaire** à elle. La position **le long** de la ligne exige un
+   second indice indépendant : autre ligne non parallèle, arc, but, point
+   remarquable, ou une prédiction récente jugée fiable. Sinon, l'image passe
+   au repli d'ADR-006 § 6 et la confiance baisse.

@@ -18,11 +18,12 @@
     "0016_local_ingestion.sql": "20bdd80de47e1aab8a9f12d7774f3f460a6e846e10827ed7a8e70b764050da1f",
     "0017_detect_jobs.sql": "05cfc9597ebcdb168a0f8eb94f32c97b6731b5c368827def65277617384954ca",
     "0018_pitch_calibrations.sql": "0795716bf74b49eccbebaa84feaa8fe2ab44274aed73dce7e49b877ccc1c3d45",
-    "0019_capture_profiles.sql": "5c6b2d492c85968854cd33c4b3ccd085fba7b1f3c83e9ac11e37f522b9e161c8"
+    "0019_capture_profiles.sql": "5c6b2d492c85968854cd33c4b3ccd085fba7b1f3c83e9ac11e37f522b9e161c8",
+    "0020_venue_maps.sql": "a2d006fe918ccc13deedef02aa445659fdda64de92c697a704da130741592fbd"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 26,
-    "tests/rls.spec.ts": 37,
+    "tests/rls.spec.ts": 42,
     "worker/tests/test_events.py": 11,
     "worker/tests/test_geometry.py": 11,
     "worker/tests/test_ingest.py": 7,
@@ -35,10 +36,13 @@
     "worker/tests/test_licences.py": 4,
     "tests/rls-pitch-c7.spec.ts": 11,
     "tests/score-display.spec.ts": 8,
-    "worker/tests/test_detect_worker.py": 9,
-    "tests/pitch-polygon.spec.ts": 8,
+    "worker/tests/test_detect_worker.py": 10,
+    "tests/pitch-polygon.spec.ts": 15,
     "tests/rls-capture-c8.spec.ts": 8,
-    "worker/tests/test_pitch.py": 8
+    "worker/tests/test_pitch.py": 8,
+    "tests/capture-profile.spec.ts": 9,
+    "worker/tests/test_capture.py": 21,
+    "tests/venue-map.spec.ts": 5
   },
-  "updated_at": "2026-12-01T23:17:33.468Z"
+  "updated_at": "2026-12-02T10:19:57.118Z"
 }
