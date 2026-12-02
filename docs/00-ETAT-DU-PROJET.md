@@ -30,7 +30,7 @@ création puis suppression d'un profil « Moussa Diop Test » + avatar).
   `npm run build` et `npm run lint` **verts**.
 
 **Sprint 2 phase B — livré en base :**
-- `docs/09-roles-et-permissions.md` **validée** (décisions A–G intégrées) :
+- `docs/12-roles-et-permissions.md` **validée** (décisions A–G intégrées) :
   matrice rôles × portées faisant foi.
 - Rôles par portée : `platform_roles`, `competition_staff`, `match_staff`,
   `org_members.role` élargi (+ manager, media), `team_members.roles text[]`
@@ -77,7 +77,7 @@ Bundle vérifié : aucune clé service_role côté client.
 **Sprint 2 phases C/D/E — livré côté front :**
 - **Phase C (auth)** : connexion Google et lien magique par e-mail. Miad a
   configuré OAuth et confirmé sa première connexion le 01/12. La connexion
-  SMS est reportée après la V1 (D-02). Voir `docs/10-authentification.md`.
+  SMS est reportée après la V1 (D-02). Voir `docs/13-authentification.md`.
 - **Phase D** : `scripts/bootstrap-admin.ts` exécuté sur le compte existant.
   Rôles vérifiés en lecture seule : `super_admin`, propriétaire de SN Boys et
   du club de test, organisateur, cadreur et marqueur pour la Coupe SN Boys
@@ -148,7 +148,7 @@ ce cadrage ; le filtre ne tranche qu'ancré). 5/5 tests E2E, captures dans
 | ADR-003 | **Terrains : conception seulement, rien en base au sprint 2** | Modèle venues/pitches/slots/bookings arrêté ; vigilances double réservation (contrainte d'exclusion) et prix HT. |
 | ADR-004 | **Rôles d'équipe en `text[]`, droits = UNION** | Pas de « rôle le plus haut » ; `roles = '{}'` = joueur simple ; capitaines uniques par index partiels. |
 | ADR-005 | **Clips des matchs non publics par URL signée ≤ 15 min** | Le bucket `clips` est public aujourd'hui : faille latente. Tant que la Edge Function de signature n'existe pas, aucun clip de match privé n'est envoyé (le match SN Boys reste local). |
-| Décisions A–G | Voir `docs/09-roles-et-permissions.md` §5 | Validées au point d'arrêt A du sprint 2. |
+| Décisions A–G | Voir `docs/12-roles-et-permissions.md` §5 | Validées au point d'arrêt A du sprint 2. |
 
 ---
 
