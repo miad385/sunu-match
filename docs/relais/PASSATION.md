@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C8** | **Miad (jugement)** | **CLÔTURÉ par Kimi, VALIDÉ techniquement par Claude** (02/12, 08 h 05), objectif SN Boys non atteint (E-044). Miad : (1) regarde `data\out\snboys\detect-c8c\controle-c8.mp4` et les 3 extraits ; (2) dit si la vidéo SN Boys est une seule prise ou un montage (E-045) ; (3) fusionne la PR #6 s'il le veut. Ensuite : prompt C9 (E-044, D-22, E-035). **Aucun constructeur ne démarre de cycle avant ce prompt** | 02/12/2026, 08 h 05 |
+| **C9** | **GPT (effort élevé) ou Kimi** | **À DÉMARRER** : carte du complexe et calibration de la caméra (ADR-006, D-26 à D-28). Exécuter `docs/relais/PROMPT-SUIVANT.md` sur une nouvelle branche `c9-carte-calibration`, à partir de `main`. C8 est fusionné (PR #6) | 02/12/2026, 09 h 30 |
 
 ## État prouvé de C8
 
@@ -230,7 +230,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-25. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-29. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.
