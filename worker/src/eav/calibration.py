@@ -39,6 +39,7 @@ REINIT_COVERAGE_MIN = 0.5    # ré-init autour du dernier état : preuve exigée
 REINIT_ERROR_MAX_PX = 3.5    # plus stricte qu'à l'init (champ dense = glissement)
 PITCH_MARGIN_M = 1.5         # marge autour du terrain loué (ADR-006 § 5)
 ENTER_EXIT_FRAMES = 5        # hystérésis : images consécutives pour entrer/sortir
+ANCHOR_CONF = 0.9            # image calée par des repères touchés (C10)
 PERSPECTIVE_MIN_FACTOR = 0.6 # trop petit d'un facteur 0,6 → hors du match (repli)
 # Validation d'une pose par la TAILLE des personnes (J3 : le chanfrein seul a
 # verrouillé une pose « gabarit dans le ciel » sur SN Boys, erreur 0,0 px).
@@ -639,7 +640,16 @@ class Calibrator:
         self.vm = vm
         self.width, self.height = width, height
         self.fps = max(1e-6, fps)
+        # C10 (D-32) : des repères à PLUSIEURS instants. Chaque repère peut
+        # porter « frame » (index d'image du proxy) ; sans « frame », il vaut
+        # pour la première image analysée (comportement de C9). Chaque groupe
+        # re-cale la caméra quand l'analyse atteint son instant : avec une
+        # caméra à la main, la dérive est remise à zéro à chaque ancre.
         self.landmarks = list(landmarks or [])
+        groups: dict[int, list[dict]] = {}
+        for lm in self.landmarks:
+            groups.setdefault(int(lm.get("frame", 0) or 0), []).append(lm)
+        self._anchors: list[tuple[int, list[dict]]] = sorted(groups.items())
         self.sensors = sensors
         self._tmpl_segs = marking_segments(vm)
         self._tmpl_pts = list(zip(_resample(self._tmpl_segs), self._tmpl_segs))
@@ -668,19 +678,8 @@ class Calibrator:
 
     def _init_locked(self, frame_bgr: np.ndarray,
                      person_boxes: Sequence[tuple[float, float, float, float]] = ()) -> bool:
-        """Première initialisation : repères s'ils existent, sinon automatique."""
-        if self.landmarks:
-            if self.vm.spot is not None:
-                pose = pose_from_landmarks(self.landmarks, spot=self.vm.spot,
-                                           width=self.width, height=self.height)
-                if pose is not None:
-                    self._pose, self._method = pose, "landmarks"
-                    return True
-            else:
-                proj = homography_from_landmarks(self.landmarks)
-                if proj is not None:
-                    self._h_ig, self._method = proj.h_ig, "landmarks"
-                    return True
+        """Première initialisation : automatique (les repères sont appliqués
+        par les ancres, voir _take_anchor)."""
         if self.vm.spot is not None:
             found = auto_initial_pose(self.vm, frame_bgr, spot=self.vm.spot)
             if found is not None:
@@ -695,6 +694,31 @@ class Calibrator:
                     self._pose = pose
                     return True
         return False
+
+    def _apply_landmarks(self, lms: Sequence[dict]) -> bool:
+        """Cale la caméra sur un groupe de repères (D-31 : 3 avec poste
+        connu, 4 sinon). Vrai si la pose ou l'homographie a pu être calculée."""
+        if self.vm.spot is not None:
+            pose = pose_from_landmarks(lms, spot=self.vm.spot,
+                                       width=self.width, height=self.height)
+            if pose is not None:
+                self._pose, self._h_ig, self._method = pose, None, "landmarks"
+                return True
+            return False
+        proj = homography_from_landmarks(lms)
+        if proj is not None:
+            self._h_ig, self._pose, self._method = proj.h_ig, None, "landmarks"
+            return True
+        return False
+
+    def _take_anchor(self, index: int) -> list[dict] | None:
+        """Groupe de repères à appliquer à cette image : le dernier dont
+        l'instant est atteint (les images analysées sont échantillonnées, une
+        ancre s'applique à la première image analysée à son instant ou après)."""
+        due = None
+        while self._anchors and self._anchors[0][0] <= index:
+            due = self._anchors.pop(0)[1]
+        return due
 
     def _motion_homography(self, gray: np.ndarray,
                            person_boxes: Sequence[tuple[float, float, float, float]]
@@ -858,12 +882,17 @@ class Calibrator:
         prev_ms = self._prev_index / self.fps * 1000.0 if self._prev_index >= 0 else None
 
         just_inited_with_landmarks = False
-        if self._needs_reinit and self._projection() is None and self._init_locked(frame_bgr, person_boxes):
+        anchor = self._take_anchor(index)
+        if anchor is not None and self._apply_landmarks(anchor):
+            self._needs_reinit = False
+            just_inited_with_landmarks = True
+        elif self._needs_reinit and self._projection() is None and self._init_locked(frame_bgr, person_boxes):
             self._needs_reinit = False
             just_inited_with_landmarks = self._method == "landmarks"
 
         has_prediction = False
-        if self._projection() is not None and self._prev_gray is not None:
+        if (self._projection() is not None and self._prev_gray is not None
+                and not just_inited_with_landmarks):
             motion = self._motion_homography(gray, person_boxes)
             gyro = None
             if self.sensors and prev_ms is not None:
@@ -899,6 +928,12 @@ class Calibrator:
                     and conf >= CALIBRATED_CONF_MIN:
                 calibrated, err, source = True, score.error_px, "lignes"
                 self._last_solid, self._last_conf = index, conf
+        # Ancre de repères (C10) : les points touchés par l'utilisateur sont
+        # la preuve la plus forte. Même si peu de lignes sont visibles à cet
+        # instant, l'image est calibrée ; la prédiction repart de là.
+        if just_inited_with_landmarks and not calibrated:
+            calibrated, conf, source = True, ANCHOR_CONF, "reperes"
+            self._last_solid, self._last_conf = index, ANCHOR_CONF
         # Perte de confiance immédiate : la pose existe mais ne recouvre plus
         # les lignes alors que l'image en contient (coupure, reprise brutale
         # après une occultation) → ré-initialisation autour du dernier état,
