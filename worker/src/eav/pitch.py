@@ -624,6 +624,7 @@ class FarLineTrack:
     snapped: int = 0
     frames: int = 0
     cuts_without_anchor: int = 0
+    cuts_ignored_motion: int = 0
 
     @property
     def snap_rate(self) -> float:
@@ -758,12 +759,22 @@ class FarLineEstimator:
                     position = (step @ np.hstack([position, ones]).T).T[:, :2]
                 crossed_cut = (prev in self.shot_cuts) if backward else (cur in self.shot_cuts)
                 if crossed_cut:
-                    if proof_needed:
-                        unproven_cuts += 1  # la coupure précédente n'a jamais été re-prouvée
-                    proof_needed = True
-                    if not self.snap:
-                        # Sans raccrochage possible, la preuve est impossible.
-                        unsnapped_run = self.max_unsnapped_frames + 1
+                    if delta is not None:
+                        # Mouvement continu MESURÉ à travers l'alerte : pas un
+                        # changement de plan mais un panoramique brutal ou un
+                        # saut d'exposition (mesure SN Boys du 02/12 : 14 des
+                        # 44 alertes d'histogramme gardaient une transformation
+                        # valide, toutes sur une prise continue ; la vraie
+                        # coupure synthétique, elle, ne donne aucune
+                        # transformation). La chaîne continue sans re-preuve.
+                        result.cuts_ignored_motion += 1
+                    else:
+                        if proof_needed:
+                            unproven_cuts += 1  # la coupure précédente n'a jamais été re-prouvée
+                        proof_needed = True
+                        if not self.snap:
+                            # Sans raccrochage possible, la preuve est impossible.
+                            unsnapped_run = self.max_unsnapped_frames + 1
             snapped_line = None
             if self.snap:
                 snapped_line = snap_line_to_white(

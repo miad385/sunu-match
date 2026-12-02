@@ -62,6 +62,16 @@ def _shift(frame: np.ndarray, dx: float, dy: float) -> np.ndarray:
     return cv2.warpAffine(frame, m, (W, H), borderMode=cv2.BORDER_REPLICATE)
 
 
+def _autre_decor() -> np.ndarray:
+    """Un plan VRAIMENT différent (vraie coupure) : la texture fine est
+    floutée, le flux optique n'y trouve plus rien à suivre — la
+    transformation entre les deux plans est impossible, comme sur la
+    coupure réelle du clip E (mesure du 02/12 : transformation None)."""
+    import cv2
+
+    return cv2.GaussianBlur(_scene(seed=123, with_line=False), (31, 31), 0)
+
+
 def _rotate(frame: np.ndarray, angle_deg: float) -> np.ndarray:
     import cv2
 
@@ -251,7 +261,7 @@ def test_remise_a_zero_a_une_coupure() -> None:
     for i in range(6):
         estimator.add_frame(i, _scene(seed=7))
     for i in range(6, 12):
-        estimator.add_frame(i, _scene(seed=123, with_line=False))  # autre décor
+        estimator.add_frame(i, _autre_decor())  # décor entièrement nouveau
     estimator.shot_cuts = {6}  # comme run_detect : après les mesures
     track = estimator.finish()
     assert track.cuts_without_anchor == 1
@@ -388,10 +398,10 @@ def test_les_coupures_ne_contredisent_plus_la_reponse() -> None:
     assert (profile, overridden) == ("handheld", False)
 
 
-def test_fausse_coupure_recuperee_au_raccrochage() -> None:
+def test_fausse_coupure_dementie_par_le_mouvement() -> None:
     """Une « coupure » signalée au milieu d'une prise continue (panoramique
-    brutal) ne coûte qu'une image non fiable : la ligne se re-prouve au
-    raccrochage suivant, au lieu de laisser tout le plan sans filtre."""
+    brutal) est DÉMENTIE par la transformation mesurée entre les deux
+    images : la chaîne continue sans re-preuve, rien n'est non fiable."""
     estimator = FarLineEstimator(FAR_LINE, 0, width=W, height=H, snap=True,
                                  shot_cuts={6})
     base = _scene()
@@ -399,9 +409,8 @@ def test_fausse_coupure_recuperee_au_raccrochage() -> None:
         estimator.add_frame(i, _shift(base, dx=2 * i, dy=0.5 * i))
     track = estimator.finish()
     assert track.snap_rate >= 0.9
-    # Seules les images entre la coupure et le premier raccrochage sont
-    # marquées : jamais tout le plan.
-    assert len(track.unreliable) <= 2
+    assert track.cuts_ignored_motion == 1      # l'alerte est classée fausse
+    assert not track.unreliable                # plus aucune image pénalisée
     assert track.cuts_without_anchor == 0
 
 
@@ -414,7 +423,7 @@ def test_vraie_coupure_sans_ligne_plan_non_fiable() -> None:
     for i in range(6):
         estimator.add_frame(i, _shift(_scene(seed=7), dx=2 * i, dy=0))
     for i in range(6, 12):
-        estimator.add_frame(i, _scene(seed=123, with_line=False))
+        estimator.add_frame(i, _autre_decor())
     track = estimator.finish()
     assert track.cuts_without_anchor == 1
     assert {6, 7, 8, 9, 10, 11} <= track.unreliable

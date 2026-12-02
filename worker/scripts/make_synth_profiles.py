@@ -102,8 +102,12 @@ def clip_a(t: float) -> np.ndarray:
 
 
 def clip_c(t: float) -> np.ndarray:
-    """C : caméra qui panoramique, sol SANS lignes — handheld sans snap."""
-    shift = int(90 * math.sin(t * 0.7))
+    """C : caméra qui panoramique, sol SANS lignes — handheld sans snap.
+
+    Amplitude et fréquence réglées pour une translation médiane ≈ 5 px/image
+    (mesure SN Boys : 5,2 px) — en dessous de ~3 px la mesure classe le plan
+    en « caméra quasi fixe »."""
+    shift = int(110 * math.sin(t * 1.8))
     img = grass_field(with_lines=False)
     img = np.roll(img, shift, axis=1)  # décor qui glisse = caméra qui bouge
     for x, y, color in players_at(t, offset_x=shift):
