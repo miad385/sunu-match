@@ -1,0 +1,124 @@
+/* Studio SUNU MATCH (C10, D-33) — fonctions partagées par le lecteur et le
+ * rapport. Aucune dépendance externe : tout fonctionne hors ligne.
+ * Exporté aussi pour Node (tests vitest). */
+(function (root) {
+  "use strict";
+
+  var COLORS = { A: "#22c55e", B: "#3b82f6", autres: "#facc15", hors: "#9ca3af", inconnu: "#f8fafc" };
+
+  function teamColor(label) {
+    return COLORS[label] || COLORS.inconnu;
+  }
+
+  function fmtTime(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000));
+    var m = Math.floor(s / 60);
+    s = s % 60;
+    return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  /** Indice de l'image analysée la plus proche avant ou à t_ms. */
+  function frameAt(timeline, tMs) {
+    var lo = 0, hi = timeline.length - 1, best = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (timeline[mid].t_ms <= tMs) { best = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return best;
+  }
+
+  /** Statistiques CUMULÉES jusqu'à t_ms (lecture en temps réel). La
+   * possession n'est donnée que si au moins 40 % du temps écoulé est
+   * attribué — sinon « non mesurable », comme events.possession_share. */
+  function statsAt(data, tMs) {
+    var out = {
+      A: { goals: 0, shots: 0, passes: 0, passes_failed: 0, xg: 0 },
+      B: { goals: 0, shots: 0, passes: 0, passes_failed: 0, xg: 0 },
+      possession: { A: null, B: null },
+    };
+    (data.events || []).forEach(function (e) {
+      if (e.t_ms > tMs || !out[e.side]) return;
+      var s = out[e.side];
+      if (e.type === "goal") s.goals += 1;
+      else if (e.type === "shot") { s.shots += 1; s.xg += e.xg || 0; }
+      else if (e.type === "pass") s.passes += 1;
+      else if (e.type === "pass_failed") s.passes_failed += 1;
+    });
+    var a = 0, b = 0, total = 0;
+    (data.possession || []).forEach(function (p) {
+      var end = Math.min(p.end_ms, tMs);
+      if (end <= p.start_ms) return;
+      var d = end - p.start_ms;
+      total += d;
+      if (p.side === "A") a += d; else if (p.side === "B") b += d;
+    });
+    var first = data.timeline && data.timeline.length ? data.timeline[0].t_ms : 0;
+    var elapsed = Math.max(1, tMs - first);
+    if (a + b > 0 && (a + b) / elapsed >= 0.4) {
+      out.possession.A = Math.round((1000 * a) / (a + b)) / 10;
+      out.possession.B = Math.round(1000 - (1000 * a) / (a + b)) / 10;
+    }
+    out.A.xg = Math.round(out.A.xg * 100) / 100;
+    out.B.xg = Math.round(out.B.xg * 100) / 100;
+    return out;
+  }
+
+  /** Terrain loué vu de dessus : lignes projetées (repère du match). */
+  function drawPitch2D(ctx, data, w, h) {
+    var L = data.meta.length_m, W = data.meta.width_m;
+    ctx.fillStyle = "#14532d";
+    ctx.fillRect(0, 0, w, h);
+    if (!L || !W) {
+      ctx.fillStyle = "#e5e7eb";
+      ctx.font = "13px system-ui";
+      ctx.fillText("Terrain loué non délimité : vue 2D non mesurable", 10, 20);
+      return null;
+    }
+    var pad = 8, sx = (w - 2 * pad) / L, sy = (h - 2 * pad) / W;
+    var tx = function (x) { return pad + x * sx; }, ty = function (y) { return pad + y * sy; };
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 1;
+    (data.template_local || []).forEach(function (s) {
+      if (s[0] < -1 || s[0] > L + 1 || s[1] < -1 || s[1] > W + 1) return;
+      ctx.beginPath(); ctx.moveTo(tx(s[0]), ty(s[1])); ctx.lineTo(tx(s[2]), ty(s[3])); ctx.stroke();
+    });
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(tx(0), ty(0), L * sx, W * sy);
+    return { tx: tx, ty: ty, sx: sx, sy: sy };
+  }
+
+  /** Carte de chaleur (grille normalisée 0-1) par-dessus la vue 2D. */
+  function drawHeat(ctx, grid, w, h, color) {
+    if (!grid) return;
+    var rows = grid.length, cols = grid[0].length, pad = 8;
+    var cw = (w - 2 * pad) / cols, ch = (h - 2 * pad) / rows;
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var v = grid[r][c];
+        if (v <= 0) continue;
+        ctx.globalAlpha = Math.min(0.85, 0.15 + 0.7 * v);
+        ctx.fillStyle = color;
+        ctx.fillRect(pad + c * cw, pad + r * ch, cw, ch);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Affichage honnête d'un chiffre : « non mesurable » si absent. */
+  function fmtValue(v, unit) {
+    if (v === null || v === undefined) return "non mesurable";
+    return v + (unit ? " " + unit : "");
+  }
+
+  /** Méthode de recalage en mots simples. */
+  function calibLabel(m) {
+    return { landmarks: "repères touchés", reperes: "repères touchés", lines: "lignes du terrain",
+             lignes: "lignes du terrain", spot: "poste connu", none: "aucun" }[m] || m || "—";
+  }
+
+  var api = { calibLabel: calibLabel, teamColor: teamColor, fmtTime: fmtTime, frameAt: frameAt, statsAt: statsAt,
+              drawPitch2D: drawPitch2D, drawHeat: drawHeat, fmtValue: fmtValue, COLORS: COLORS };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.StudioCommon = api;
+})(typeof window !== "undefined" ? window : globalThis);

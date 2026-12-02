@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUNU MATCH — Lecteur d'analyse</title>
+<link rel="stylesheet" href="studio.css">
+<script src="studio-common.js"></script>
+<script src="studio-data.js"></script>
+</head>
+<body>
+<header><div class="logo"></div><h1>SUNU MATCH — Lecteur</h1><span class="muted" id="vname"></span>
+  <span class="grow"></span><a href="rapport.html" target="_blank">Ouvrir le rapport</a></header>
+<main>
+  <div id="banner" class="banner"></div>
+  <div class="grid2">
+    <div>
+      <div class="stage"><video id="video" controls playsinline preload="auto"></video><canvas id="over"></canvas></div>
+      <div class="row noprint" style="margin-top:8px">
+        <label><input type="checkbox" id="showOut" checked> Personnes hors du match (gris)</label>
+        <label><input type="checkbox" id="showIds" checked> Numéros de piste</label>
+        <span class="muted" id="calib"></span>
+      </div>
+      <div class="card" style="margin-top:12px"><h2>Vue 2D du terrain loué</h2>
+        <div class="row noprint" style="margin-bottom:8px">Carte de chaleur :
+          <select id="heat"><option value="">aucune</option><option value="A">équipe A</option><option value="B">équipe B</option></select></div>
+        <canvas id="pitch2d" width="900" height="560" style="width:100%;border-radius:8px"></canvas></div>
+    </div>
+    <div>
+      <div class="card"><h2>En direct <span class="pill" id="clock">00:00</span></h2>
+        <div class="score"><span><span class="dot" style="background:#22c55e"></span><span id="gA">0</span></span>
+          <span class="muted">–</span><span><span id="gB">0</span><span class="dot" style="background:#3b82f6;margin:0 0 0 6px"></span></span></div>
+        <table id="live"></table>
+        <p class="muted" style="margin:8px 0 0">Chiffres cumulés jusqu'à l'instant lu, avec leur confiance.</p></div>
+      <div class="card"><h2>Frise des événements</h2><div class="events" id="events"></div></div>
+      <div class="card noprint"><h2>Équipes (à valider)</h2>
+        <p class="muted">Équipes devinées à la couleur des maillots. Corrige une piste si besoin :
+          les statistiques sont recalculées.</p>
+        <div style="max-height:260px;overflow:auto"><table id="teams"></table></div>
+        <p><button class="primary" id="saveTeams" onclick="saveTeams()">Enregistrer les corrections</button>
+          <span class="muted" id="teamMsg"></span></p></div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+var D = window.STUDIO, C = window.StudioCommon, video = document.getElementById("video");
+var over = document.getElementById("over"), p2d = document.getElementById("pitch2d"), changes = {};
+function $(id) { return document.getElementById(id); }
+
+$("vname").textContent = D.meta.video_name || "";
+video.src = D.meta.video;
+var q = D.quality;
+$("banner").className = "banner" + (q.indicative ? "" : " ok");
+$("banner").innerHTML = (q.indicative ? "<b>Chiffres indicatifs.</b> " : "<b>Données fiables.</b> ") +
+  "Calibration sur " + Math.round(q.calibrated_rate * 100) + " % des images (" + C.calibLabel(q.calibration_method) +
+  "), pistes de " + q.track_median_frames + " images en médiane. " + q.notes.join(" ");
+
+function draw() {
+  var t = video.currentTime * 1000, k = C.frameAt(D.timeline, t);
+  over.width = video.videoWidth || D.meta.width; over.height = video.videoHeight || D.meta.height;
+  var sx = over.width / D.meta.width, sy = over.height / D.meta.height, ctx = over.getContext("2d");
+  ctx.clearRect(0, 0, over.width, over.height);
+  var fr = k >= 0 ? D.timeline[k] : null;
+  if (fr && t - fr.t_ms < 400) {
+    fr.boxes.forEach(function (b) {
+      var lab = b[5]; if (lab === "hors" && !$("showOut").checked) return;
+      ctx.strokeStyle = C.teamColor(lab); ctx.lineWidth = lab === "hors" ? 1 : 2.5;
+      ctx.strokeRect(b[1] * sx, b[2] * sy, (b[3] - b[1]) * sx, (b[4] - b[2]) * sy);
+      if ($("showIds").checked && lab !== "hors") { ctx.fillStyle = C.teamColor(lab); ctx.font = "bold 14px system-ui";
+        ctx.fillText("#" + b[0], b[1] * sx, b[2] * sy - 4); }
+    });
+    if (fr.ball) { var b = fr.ball; ctx.strokeStyle = "#f97316"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc((b[0] + b[2]) / 2 * sx, (b[1] + b[3]) / 2 * sy, 9, 0, 7); ctx.stroke(); }
+    $("calib").textContent = fr.calibrated ? "image recalée sur le terrain" : "image non recalée : positions inconnues";
+  }
+  drawPitch(fr);
+  live(t);
+  requestAnimationFrame(draw);
+}
+
+function drawPitch(fr) {
+  var ctx = p2d.getContext("2d"), xf = C.drawPitch2D(ctx, D, p2d.width, p2d.height);
+  var h = $("heat").value;
+  if (h && D.team_stats[h]) C.drawHeat(ctx, D.team_stats[h].heatmap, p2d.width, p2d.height, C.teamColor(h));
+  if (!xf || !fr) return;
+  Object.keys(fr.xy).forEach(function (tid) {
+    var p = fr.xy[tid], team = (D.teams[tid] || {}).team;
+    ctx.fillStyle = C.teamColor(team); ctx.beginPath(); ctx.arc(xf.tx(p[0]), xf.ty(p[1]), 7, 0, 7); ctx.fill();
+    if (fr.carrier === +tid) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
+  });
+  if (fr.ball_m) { ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.arc(xf.tx(fr.ball_m[0]), xf.ty(fr.ball_m[1]), 5, 0, 7); ctx.fill(); }
+}
+
+var lastSec = -1;
+function live(t) {
+  var sec = Math.floor(t / 1000); if (sec === lastSec) return; lastSec = sec;
+  var s = C.statsAt(D, t); $("clock").textContent = C.fmtTime(t);
+  $("gA").textContent = s.A.goals; $("gB").textContent = s.B.goals;
+  function row(lbl, a, b) { return "<tr><td>" + lbl + "</td><td class='num'>" + a + "</td><td class='num'>" + b + "</td></tr>"; }
+  $("live").innerHTML = "<tr><th></th><th class='num'>A</th><th class='num'>B</th></tr>" +
+    row("Possession", C.fmtValue(s.possession.A, "%"), C.fmtValue(s.possession.B, "%")) +
+    row("Passes réussies", s.A.passes, s.B.passes) + row("Passes perdues", s.A.passes_failed, s.B.passes_failed) +
+    row("Tirs", s.A.shots, s.B.shots) + row("xG (estimation)", s.A.xg, s.B.xg);
+}
+
+$("events").innerHTML = D.events.map(function (e) {
+  var name = { pass: "passe", pass_failed: "passe perdue", shot: "tir", goal: "BUT", pic_sonore: "pic sonore" }[e.type] || e.type;
+  var col = e.side ? C.teamColor(e.side) : "#9ca3af";
+  return "<div data-t='" + e.t_ms + "'><span class='dot' style='background:" + col + "'></span>" + C.fmtTime(e.t_ms) +
+    " — " + name + (e.track_id != null ? " (#" + e.track_id + ")" : "") + " <span class='pill'>" + Math.round(e.confidence * 100) + " %</span></div>";
+}).join("") || "<span class='muted'>Aucun événement détecté.</span>";
+$("events").addEventListener("click", function (ev) {
+  var d = ev.target.closest("div[data-t]"); if (d) { video.currentTime = Math.max(0, +d.dataset.t / 1000 - 2); video.play(); }
+});
+
+$("teams").innerHTML = "<tr><th>Piste</th><th>Équipe</th><th class='num'>Temps</th><th class='num'>Confiance</th></tr>" +
+  D.players.map(function (p) {
+    var opts = ["A", "B", "autres"].map(function (o) { return "<option" + (o === p.team ? " selected" : "") + ">" + o + "</option>"; }).join("");
+    return "<tr><td>#" + p.track_id + "</td><td><select data-tid='" + p.track_id + "'>" + opts + "</select>" +
+      (p.team_source === "validated" ? " ✓" : "") + "</td><td class='num'>" + C.fmtTime(p.seconds * 1000) +
+      "</td><td class='num'>" + Math.round(p.team_confidence * 100) + " %</td></tr>";
+  }).join("");
+$("teams").addEventListener("change", function (ev) { if (ev.target.dataset.tid) changes[ev.target.dataset.tid] = ev.target.value; });
+
+function saveTeams() {
+  if (!Object.keys(changes).length) { $("teamMsg").textContent = "Aucune correction."; return; }
+  if (location.protocol === "file:") { $("teamMsg").textContent = "Ouvre le lecteur depuis le studio (adresse 127.0.0.1) pour enregistrer."; return; }
+  $("saveTeams").disabled = true; $("teamMsg").textContent = "Recalcul…";
+  fetch("/api/teams", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(changes) })
+    .then(function (r) { return r.json(); }).then(function (p) {
+      if (!p.ok) { $("teamMsg").textContent = p.message; $("saveTeams").disabled = false; return; }
+      location.reload();
+    });
+}
+
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

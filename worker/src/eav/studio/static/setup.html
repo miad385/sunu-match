@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUNU MATCH — Configuration du match</title>
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<header><div class="logo"></div><h1>SUNU MATCH — Studio</h1><span class="grow"></span>
+  <span class="muted" id="vname"></span></header>
+<main class="steps">
+
+<section class="step on" id="s1"><div class="card">
+  <h2>1. Comment as-tu filmé ?</h2>
+  <label class="choice reco"><input type="radio" name="cap" value="fixed_wide" checked>
+    <b>Plan fixe et en hauteur</b> (trépied, tribune, toit) — <span class="pill">recommandé</span><br>
+    <span class="muted">La caméra ne bouge pas : 3 repères suffisent pour toute la vidéo, et les
+    statistiques sont les plus fiables.</span></label>
+  <label class="choice"><input type="radio" name="cap" value="handheld">
+    <b>À la main, en suivant le jeu</b><br>
+    <span class="muted">Possible, mais il faudra poser des repères à plusieurs instants (toutes les
+    20 à 30 secondes environ). Les chiffres seront marqués « indicatifs ».</span></label>
+  <label class="choice"><input type="radio" name="cap" value="closed">
+    <b>Terrain fermé</b> (city, futsal)</label>
+  <div class="row" style="margin-top:10px">Format du match :
+    <input id="format" placeholder="8x8" size="6"></div>
+  <p><button class="primary" onclick="go(2)">Continuer</button></p>
+</div></section>
+
+<section class="step" id="s2"><div class="card">
+  <h2>2. Le terrain et ta position</h2>
+  <p class="muted" id="venueInfo"></p>
+  <div class="row noprint" id="venueForm">
+    Grand terrain : longueur <input id="L" size="5" value="105"> m × largeur
+    <input id="W" size="5" value="68"> m
+    <button onclick="mode='zone'">Tracer le terrain loué (2 coins)</button>
+    <button onclick="mode='spot'">Placer la caméra</button>
+    <label><input type="checkbox" id="nospot"> Je ne sais pas d'où c'était filmé</label>
+  </div>
+  <canvas id="schema" width="420" height="640" style="max-width:100%;background:#14532d;border-radius:8px;margin-top:10px"></canvas>
+  <p class="muted">Repère : x de l'ouest (0) à l'est, y du nord (0) au sud. Terrain loué en bleu,
+    caméra en rouge.</p>
+  <p><button onclick="go(1)">Retour</button> <button class="primary" onclick="go(3)">Continuer</button></p>
+</div></section>
+
+<section class="step" id="s3"><div class="card">
+  <h2>3. Touche les repères sur l'image</h2>
+  <p class="muted" id="need"></p>
+  <div class="row">Instant : <input type="range" id="t" min="0" max="1000" value="0" style="flex:1">
+    <span id="tlabel">00:00</span> <button onclick="loadFrame()">Charger l'image</button></div>
+  <div class="row" style="margin:8px 0">Repère à toucher :
+    <select id="lmName"></select>
+    <button onclick="undo()">Annuler le dernier point</button>
+    <button onclick="preview()">Vérifier les lignes</button>
+    <span id="err" class="pill"></span></div>
+  <div class="grid2">
+    <div class="stage" id="stage"><img id="frame" alt=""><canvas id="over"></canvas></div>
+    <div><canvas id="mini" width="300" height="460" style="width:100%;background:#14532d;border-radius:8px"></canvas>
+      <p class="muted">Le repère choisi clignote sur le schéma. Instants déjà posés :</p>
+      <div id="groups" class="muted"></div></div>
+  </div>
+  <p><button onclick="go(2)">Retour</button>
+     <button class="primary" id="launch" onclick="launch()">Lancer l'analyse</button></p>
+</div></section>
+
+<section class="step" id="s4"><div class="card">
+  <h2>4. Analyse</h2>
+  <p id="status">Analyse en cours… La détection tourne sur la carte graphique : compte environ
+    1 minute de calcul par minute de vidéo.</p>
+</div></section>
+</main>
+<script>
+"use strict";
+var info = null, venue = null, mode = "zone", zoneClicks = [], landmarks = [], frameMs = 0;
+var NAMES = { corner_nw: "coin nord-ouest", corner_ne: "coin nord-est", corner_se: "coin sud-est",
+  corner_sw: "coin sud-ouest", center: "point central", mid_west: "milieu ligne ouest",
+  mid_east: "milieu ligne est", penalty_north: "point de penalty nord", penalty_south: "point de penalty sud",
+  circle_north: "rond central (nord)", circle_south: "rond central (sud)",
+  circle_west: "rond central (ouest)", circle_east: "rond central (est)" };
+function label(k) { return NAMES[k] || k.replace("pitch_corner_", "coin du terrain loué n° "); }
+function $(id) { return document.getElementById(id); }
+
+function go(n) {
+  if (n === 3 && !venueReady()) { alert("Trace le terrain loué (2 coins) avant de continuer."); return; }
+  document.querySelectorAll(".step").forEach(function (s) { s.classList.remove("on"); });
+  $("s" + n).classList.add("on");
+  if (n === 2) drawSchema();
+  if (n === 3) enterLandmarks();
+}
+
+function venueReady() { return venue && venue.pitch_polygon_m && venue.pitch_polygon_m.length >= 4; }
+
+function buildVenue() {
+  var L = parseFloat($("L").value), W = parseFloat($("W").value);
+  venue = venue || {};
+  venue.length_m = L; venue.width_m = W; venue.marking_template = venue.marking_template || "full_11";
+  if (zoneClicks.length === 2) {
+    var a = zoneClicks[0], b = zoneClicks[1];
+    var x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+    venue.pitch_polygon_m = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  }
+  if ($("nospot").checked) delete venue.spot;
+}
+
+function schemaXf(cv) {
+  var L = venue ? venue.length_m : parseFloat($("L").value), W = venue ? venue.width_m : parseFloat($("W").value);
+  var s = Math.min((cv.width - 20) / W, (cv.height - 20) / L);
+  return { s: s, ox: 10, oy: 10, L: L, W: W };
+}
+
+function drawPitchSchema(cv, highlight) {
+  var ctx = cv.getContext("2d"), f = schemaXf(cv);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+  ctx.strokeRect(f.ox, f.oy, f.W * f.s, f.L * f.s);
+  ctx.beginPath(); ctx.moveTo(f.ox, f.oy + f.L / 2 * f.s); ctx.lineTo(f.ox + f.W * f.s, f.oy + f.L / 2 * f.s); ctx.stroke();
+  ctx.beginPath(); ctx.arc(f.ox + f.W / 2 * f.s, f.oy + f.L / 2 * f.s, 9.15 * f.s, 0, 7); ctx.stroke();
+  var bw = 40.32 * f.s, bd = 16.5 * f.s;
+  ctx.strokeRect(f.ox + (f.W * f.s - bw) / 2, f.oy, bw, bd);
+  ctx.strokeRect(f.ox + (f.W * f.s - bw) / 2, f.oy + f.L * f.s - bd, bw, bd);
+  if (venue && venue.pitch_polygon_m) {
+    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 3; ctx.beginPath();
+    venue.pitch_polygon_m.forEach(function (p, i) {
+      var x = f.ox + p[0] * f.s, y = f.oy + p[1] * f.s; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    });
+    ctx.closePath(); ctx.stroke();
+  }
+  if (venue && venue.spot) {
+    ctx.fillStyle = "#ef4444"; ctx.beginPath();
+    ctx.arc(f.ox + venue.spot.x_m * f.s, f.oy + venue.spot.y_m * f.s, 6, 0, 7); ctx.fill();
+  }
+  if (highlight && info.landmark_names[highlight]) {
+    var p = info.landmark_names[highlight];
+    ctx.strokeStyle = "#facc15"; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.arc(f.ox + p[0] * f.s, f.oy + p[1] * f.s, 9, 0, 7); ctx.stroke();
+  }
+  return f;
+}
+
+function drawSchema() { if (!info.venue) buildVenue(); drawPitchSchema($("schema")); }
+
+$("schema").addEventListener("click", function (ev) {
+  if (info.venue) return;  // carte fournie : non modifiable ici
+  var cv = this, r = cv.getBoundingClientRect(), f = schemaXf(cv);
+  var x = ((ev.clientX - r.left) * cv.width / r.width - f.ox) / f.s;
+  var y = ((ev.clientY - r.top) * cv.height / r.height - f.oy) / f.s;
+  x = Math.max(0, Math.min(f.W, x)); y = Math.max(0, Math.min(f.L, y));
+  buildVenue();
+  if (mode === "spot") { venue.spot = { x_m: Math.round(x * 10) / 10, y_m: Math.round(y * 10) / 10, height_m: 1.6 }; }
+  else { zoneClicks.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10]); if (zoneClicks.length > 2) zoneClicks = zoneClicks.slice(-2); buildVenue(); }
+  refreshNames(); drawSchema();
+});
+
+function refreshNames() {
+  // Noms des repères : ceux du serveur pour une carte fournie, sinon recalculés ici.
+  if (info.venue) return;
+  var W = venue.width_m, L = venue.length_m, r = Math.min(9.15, L / 10, W / 4), pen = Math.min(11, L / 9);
+  var n = { corner_nw: [0, 0], corner_ne: [W, 0], corner_se: [W, L], corner_sw: [0, L], center: [W / 2, L / 2],
+    mid_west: [0, L / 2], mid_east: [W, L / 2], penalty_north: [W / 2, pen], penalty_south: [W / 2, L - pen],
+    circle_north: [W / 2, L / 2 - r], circle_south: [W / 2, L / 2 + r], circle_west: [W / 2 - r, L / 2],
+    circle_east: [W / 2 + r, L / 2] };
+  (venue.pitch_polygon_m || []).forEach(function (p, i) { n["pitch_corner_" + (i + 1)] = p; });
+  info.landmark_names = n;
+}
+
+function needCount() { return venue && venue.spot ? 3 : 4; }
+
+function enterLandmarks() {
+  refreshNames();
+  var sel = $("lmName"); sel.innerHTML = "";
+  Object.keys(info.landmark_names).forEach(function (k) {
+    var o = document.createElement("option"); o.value = k; o.textContent = label(k); sel.appendChild(o);
+  });
+  $("need").textContent = "Il faut au moins " + needCount() + " repères par instant (" +
+    (venue.spot ? "poste de caméra connu" : "poste inconnu") + "), jamais 3 alignés. " +
+    ($("s1").querySelector("input[name=cap]:checked").value === "handheld"
+      ? "Caméra à la main : pose des repères à plusieurs instants, toutes les 20 à 30 s." : "");
+  $("t").max = info.duration_ms;
+  if (!$("frame").src) loadFrame();
+  drawMini();
+}
+
+function drawMini() { drawPitchSchema($("mini"), $("lmName").value); }
+$("lmName").addEventListener("change", drawMini);
+$("t").addEventListener("input", function () { $("tlabel").textContent = StudioFmt(+this.value); });
+function StudioFmt(ms) { var s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
+
+function loadFrame() {
+  frameMs = +$("t").value;
+  $("frame").onload = function () { sizeOverlay(); drawOverlay(); };
+  $("frame").src = "/api/frame.jpg?t_ms=" + frameMs + "&_=" + Date.now();
+}
+
+function sizeOverlay() { var img = $("frame"), cv = $("over"); cv.width = img.naturalWidth; cv.height = img.naturalHeight; }
+function scale() { return info.width / $("frame").naturalWidth; }
+function frameIndex(ms) { return Math.round(ms / 1000 * info.fps); }
+function current() { var f = frameIndex(frameMs); return landmarks.filter(function (l) { return l.frame === f; }); }
+
+$("over").addEventListener("click", function (ev) {
+  var cv = this, r = cv.getBoundingClientRect(), k = scale();
+  var u = (ev.clientX - r.left) * cv.width / r.width * k, v = (ev.clientY - r.top) * cv.height / r.height * k;
+  var name = $("lmName").value, f = frameIndex(frameMs);
+  landmarks = landmarks.filter(function (l) { return !(l.frame === f && l.name === name); });
+  landmarks.push({ frame: f, t_ms: frameMs, name: name, image: [Math.round(u * 10) / 10, Math.round(v * 10) / 10],
+                   ground: info.landmark_names[name] });
+  var sel = $("lmName"); if (sel.selectedIndex < sel.options.length - 1) sel.selectedIndex += 1;
+  drawMini(); drawOverlay(); listGroups();
+});
+
+function undo() { var f = frameIndex(frameMs), cur = current(); if (!cur.length) return;
+  var last = cur[cur.length - 1]; landmarks = landmarks.filter(function (l) { return l !== last; });
+  drawOverlay(null); listGroups(); }
+
+function drawOverlay(prev) {
+  var cv = $("over"), ctx = cv.getContext("2d"), k = scale();
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (prev && prev.ok) {
+    ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 2;
+    prev.segments.forEach(function (s) { ctx.beginPath(); ctx.moveTo(s[0] / k, s[1] / k); ctx.lineTo(s[2] / k, s[3] / k); ctx.stroke(); });
+    if (prev.zone.length) { ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 3; ctx.beginPath();
+      prev.zone.forEach(function (p, i) { if (i) ctx.lineTo(p[0] / k, p[1] / k); else ctx.moveTo(p[0] / k, p[1] / k); });
+      ctx.closePath(); ctx.stroke(); }
+  }
+  var z = cv.width / Math.max(1, cv.getBoundingClientRect().width);  // taille constante à l'écran
+  current().forEach(function (l) {
+    ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(l.image[0] / k, l.image[1] / k, 6 * z, 0, 7); ctx.fill();
+    ctx.font = "bold " + Math.round(14 * z) + "px system-ui"; ctx.lineWidth = 3 * z; ctx.strokeStyle = "#000";
+    ctx.strokeText(label(l.name), l.image[0] / k + 9 * z, l.image[1] / k - 9 * z);
+    ctx.fillText(label(l.name), l.image[0] / k + 9 * z, l.image[1] / k - 9 * z);
+  });
+}
+
+function listGroups() {
+  var g = {}; landmarks.forEach(function (l) { g[l.t_ms] = (g[l.t_ms] || 0) + 1; });
+  $("groups").innerHTML = Object.keys(g).sort(function (a, b) { return a - b; }).map(function (t) {
+    var ok = g[t] >= needCount();
+    return "<div>" + StudioFmt(+t) + " : " + g[t] + " repère(s) " + (ok ? "✓" : "— il en manque") + "</div>";
+  }).join("") || "Aucun pour l'instant.";
+}
+
+function preview() {
+  var cur = current();
+  if (cur.length < needCount()) { $("err").textContent = "Il faut " + needCount() + " repères à cet instant."; return; }
+  fetch("/api/preview", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ venue: venue, landmarks: cur }) })
+    .then(function (r) { return r.json(); }).then(function (p) {
+      $("err").textContent = !p.ok ? p.message : p.error_px > 15
+        ? "Écart de " + p.error_px + " px : un repère est sans doute mal placé ou mal nommé. Annule-le et recommence."
+        : "Écart des repères : " + p.error_px + " px — vérifie que les lignes blanches tombent juste.";
+      drawOverlay(p);
+    });
+}
+
+function launch() {
+  var g = {}; landmarks.forEach(function (l) { g[l.frame] = (g[l.frame] || 0) + 1; });
+  var groups = Object.keys(g).filter(function (f) { return g[f] >= needCount(); });
+  if (!groups.length && !confirm("Aucun instant n'a assez de repères : l'analyse tentera le recalage automatique, peu fiable avec une caméra à la main. Continuer ?")) return;
+  var usable = landmarks.filter(function (l) { return g[l.frame] >= needCount(); });
+  var body = { capture_profile: document.querySelector("input[name=cap]:checked").value,
+    format: $("format").value || info.format || null, venue: venue,
+    landmarks: usable.map(function (l) { return { frame: l.frame, name: l.name, image: l.image, ground: l.ground }; }) };
+  $("launch").disabled = true;
+  fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); }).then(function (p) { if (!p.ok) { alert(p.message); return; } go(4); poll(); });
+}
+
+function poll() {
+  fetch("/api/status").then(function (r) { return r.json(); }).then(function (s) {
+    $("status").textContent = s.message;
+    if (s.phase === "ready") { location.href = "/player.html"; return; }
+    if (s.phase !== "error") setTimeout(poll, 3000);
+  });
+}
+
+fetch("/api/setup").then(function (r) { return r.json(); }).then(function (d) {
+  info = d; $("vname").textContent = d.video_name || "";
+  if (d.format) $("format").value = d.format;
+  if (d.venue) {
+    venue = d.venue; $("venueForm").style.display = "none";
+    $("venueInfo").textContent = "Carte du complexe chargée : " + venue.length_m + " × " + venue.width_m +
+      " m, terrain loué et poste de caméra déjà définis.";
+  } else { $("venueInfo").textContent = "Indique les dimensions, trace le terrain loué en touchant 2 coins opposés, puis place la caméra."; buildVenue(); }
+});
+</script>
+</body>
+</html>
