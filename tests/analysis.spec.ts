@@ -1,0 +1,82 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import {
+  calibLabel, fmtTime, fmtValue, frameAt, parseMeta, parseSlice, sliceFile, sliceIndexFor, statsAt, teamColor,
+  type AnalysisEvent, type PossessionSegment,
+} from '../src/lib/analysis'
+
+// PARITÉ (D-38) : la plateforme et le Studio local doivent calculer exactement
+// la même chose. On charge le JS du Studio tel qu'il est servi, et on compare.
+const src = readFileSync(new URL('../worker/src/eav/studio/static/studio-common.js', import.meta.url), 'utf8')
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- module JS non typé du Studio
+const mod: { exports: Record<string, any> } = { exports: {} }
+new Function('module', src)(mod)
+const studio = mod.exports
+
+const events: AnalysisEvent[] = [
+  { t_ms: 1000, type: 'pass', side: 'A', track_id: 1, confidence: 0.6 },
+  { t_ms: 2000, type: 'pass_failed', side: 'B', track_id: 4, confidence: 0.5 },
+  { t_ms: 3000, type: 'shot', side: 'A', track_id: 2, confidence: 0.4, xg: 0.12 },
+  { t_ms: 3100, type: 'goal', side: 'A', track_id: 2, confidence: 0.4 },
+  { t_ms: 5000, type: 'pic_sonore', side: null, track_id: null, confidence: 0.3 },
+  { t_ms: 9000, type: 'shot', side: 'B', track_id: 5, confidence: 0.4, xg: 0.3 },
+  { t_ms: 9500, type: 'shot', side: 'B', track_id: 5, confidence: 0.4, xg: 0.017 },
+]
+const possession: PossessionSegment[] = [
+  { start_ms: 100, end_ms: 3000, side: 'A' },
+  { start_ms: 3000, end_ms: 4200, side: 'B' },
+  { start_ms: 6000, end_ms: 9000, side: 'B' },
+]
+const timeline = [0, 100, 200, 300, 10_000, 15_000].map((t_ms) => ({ t_ms }))
+const studioData = { meta: {}, events, possession, timeline }
+
+describe('parité plateforme / Studio local', () => {
+  it('statistiques cumulées identiques à chaque instant', () => {
+    for (let t = 0; t <= 20_000; t += 250) {
+      expect(statsAt(events, possession, timeline[0].t_ms, t)).toEqual(studio.statsAt(studioData, t))
+    }
+  })
+
+  it('même recherche d’image, même format de temps et de valeur', () => {
+    const compact = timeline.map((r) => ({ t: r.t_ms }))
+    for (const t of [-1, 0, 50, 150, 299, 300, 9999, 99_999]) {
+      expect(frameAt(compact, t)).toBe(studio.frameAt(timeline, t))
+    }
+    for (const ms of [0, 999, 65_400, 3_600_000]) expect(fmtTime(ms)).toBe(studio.fmtTime(ms))
+    for (const [v, u] of [[null, '%'], [undefined, ''], [12, 'km'], [0, '']] as const) {
+      expect(fmtValue(v, u)).toBe(studio.fmtValue(v, u))
+    }
+    for (const label of ['A', 'B', 'autres', 'hors', 'zzz', undefined]) {
+      expect(teamColor(label)).toBe(studio.teamColor(label))
+    }
+    for (const m of ['landmarks', 'lines', 'spot', null, 'autre']) expect(calibLabel(m)).toBe(studio.calibLabel(m))
+  })
+})
+
+describe('fichiers web (worker → fiche du match)', () => {
+  it('tranches de 60 s', () => {
+    expect(sliceIndexFor(59_999, 60_000)).toBe(0)
+    expect(sliceIndexFor(60_000, 60_000)).toBe(1)
+    expect(sliceIndexFor(-5, 60_000)).toBe(0)
+    expect(sliceFile(7)).toBe('timeline-007.json')
+  })
+
+  it('meta.json abîmé ou d’un autre schéma : null, jamais une erreur', () => {
+    expect(parseMeta(null)).toBeNull()
+    expect(parseMeta({ schema: 2 })).toBeNull()
+    expect(parseMeta({ schema: 1, meta: { width: 'x' }, quality: {}, timeline: {} })).toBeNull()
+    const ok = parseMeta({
+      schema: 1, meta: { width: 1280, height: 720, fps: 25, length_m: 52.75, width_m: 33.75 },
+      quality: { notes: 'pas une liste' }, timeline: { slice_ms: 60_000, hz: 5, files: [], first_ms: 0, last_ms: 0 },
+      events: [{ t_ms: 'x' }, { t_ms: 5, type: 'pass', side: 'A', track_id: 1, confidence: 1 }],
+    })
+    expect(ok?.quality.notes).toEqual([])
+    expect(ok?.events).toHaveLength(1)
+    expect(ok?.players).toEqual([])
+  })
+
+  it('tranche abîmée : liste vide', () => {
+    expect(parseSlice('x')).toEqual([])
+    expect(parseSlice({ frames: [{ t: 1, c: 1 }, { nope: true }] })).toEqual([{ t: 1, c: 1 }])
+  })
+})

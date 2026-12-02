@@ -29,6 +29,7 @@ from typing import Any, Self
 import httpx
 import numpy as np
 
+from . import simulated_detector, web_results
 from .calibration import (
     CalibrationResult,
     Calibrator,
@@ -1091,16 +1092,140 @@ def _venue_map_for_job(
         return None
 
 
+STEP_FPS = 10.0
+
+
+def landmarks_to_frames(landmarks: Sequence[dict[str, Any]], *, fps: float,
+                        reference_ms: int = 0) -> list[dict[str, Any]]:
+    """Repères en ligne (instant `t_ms`, sinon reference_ms) → index d'image de
+    l'aperçu, comme le Studio local (« frame »). Un repère qui porte déjà
+    « frame » le garde."""
+    out = []
+    for lm in landmarks:
+        item = dict(lm)
+        if "frame" not in item:
+            t_ms = item.get("t_ms", reference_ms)
+            item["frame"] = max(0, round(float(t_ms or 0) / 1000.0 * fps))
+        out.append(item)
+    return out
+
+
+def _audio_peaks(storage: IngestStorage, prefix: str, directory: Path) -> list[float]:
+    """Pics sonores de l'ingestion (highlights_candidates.json), s'ils existent."""
+    path = directory / "highlights_candidates.json"
+    try:
+        storage.download_object("proxies", f"{prefix}/highlights_candidates.json", path)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return [float(c["t_s"]) for c in raw.get("candidates", [])]
+    except (FileNotFoundError, OSError, ValueError, KeyError, TypeError, httpx.HTTPError):
+        return []
+
+
+def _team_overrides(jobs: JobClient, recording_id: str) -> dict[int, str]:
+    """Corrections d'équipe (0021). Table absente ou vide : aucune correction."""
+    try:
+        rows = jobs.select("analysis_team_overrides", {"recording_id": recording_id},
+                           "track_id,team")
+    except (httpx.HTTPError, ValueError):
+        return {}
+    return {int(r["track_id"]): str(r["team"]) for r in rows or []
+            if str(r.get("team")) in ("A", "B", "autres")}
+
+
+def _build_and_upload(storage: IngestStorage, prefix: str, *, result: Any, proxy: Path,
+                      venue_map: Any, fps: float, width: int, height: int,
+                      overrides: dict[int, str], peaks: list[float]) -> list[str]:
+    from .studio.analysis import build_studio
+
+    data = build_studio(result, proxy=proxy, venue_map=venue_map, fps=fps, step_fps=STEP_FPS,
+                        width=width, height=height, team_overrides=overrides,
+                        audio_peaks_s=peaks)
+    files = web_results.web_payloads(data)
+    return web_results.publish(
+        lambda path, key, ctype: storage.upload_object("proxies", path, key, ctype),
+        prefix, files)
+
+
+def _publish_analysis(jobs: JobClient, storage: IngestStorage, *, match_id: str,
+                      recording_id: str, result: Any, proxy: Path, venue_map: Any,
+                      fps: float, width: int, height: int) -> list[str]:
+    """Calcule les statistiques (même moteur que le Studio), publie les
+    fichiers web et garde le cache local pour le job 'stats'."""
+    prefix = f"{match_id}/{recording_id}"
+    peaks = _audio_peaks(storage, prefix, proxy.parent)
+    names = _build_and_upload(storage, prefix, result=result, proxy=proxy, venue_map=venue_map,
+                              fps=fps, width=width, height=height,
+                              overrides=_team_overrides(jobs, recording_id), peaks=peaks)
+    try:
+        web_results.save_cache(recording_id, {
+            "result": result, "venue_map": venue_map, "fps": fps,
+            "width": width, "height": height, "peaks": peaks,
+        })
+    except (OSError, TypeError, AttributeError, ValueError) as exc:
+        LOGGER.warning("Cache d'analyse non écrit (%s) : une correction relancera la détection.", exc)
+    return names
+
+
+def _work_stats(jobs: JobClient, storage: IngestStorage, job: Any) -> WorkStatus:
+    """Job 'stats' : recalcule les statistiques après une correction d'équipe.
+    Sans cache local, il remet en file une détection (plus lente, mais juste)."""
+    import tempfile
+
+    try:
+        if not job.match_id or not job.recording_id:
+            raise DetectionJobError("Job de statistiques incomplet.")
+        match_id, recording_id = str(job.match_id), str(job.recording_id)
+        cache = web_results.load_cache(recording_id)
+        if cache is None:
+            jobs.insert("jobs", [{"match_id": match_id, "recording_id": recording_id,
+                                  "type": "detect", "max_attempts": 1}])
+            jobs.complete(job.id, cost_cents=0, gpu_seconds=0)
+            LOGGER.info("Job %s : pas de cache, détection remise en file.", job.id)
+            return "done"
+        rows = jobs.select("recordings", {"id": recording_id}, "proxy_uri")
+        if not rows or not rows[0].get("proxy_uri"):
+            raise DetectionJobError("Aucun aperçu disponible pour cet enregistrement.")
+        with tempfile.TemporaryDirectory(prefix="sunu-stats-") as temporary:
+            proxy = Path(temporary) / "proxy.mp4"
+            storage.download_object("proxies", str(rows[0]["proxy_uri"]).removeprefix("proxies/"),
+                                    proxy)
+            with _LeaseRenewer(jobs, job.id):
+                _build_and_upload(
+                    storage, f"{match_id}/{recording_id}", result=cache["result"], proxy=proxy,
+                    venue_map=cache.get("venue_map"), fps=float(cache["fps"]),
+                    width=int(cache["width"]), height=int(cache["height"]),
+                    overrides=_team_overrides(jobs, recording_id),
+                    peaks=list(cache.get("peaks") or []))
+        jobs.complete(job.id, cost_cents=0, gpu_seconds=0)
+        LOGGER.info("Job %s · statistiques recalculées", job.id)
+        return "done"
+    except (Exception, KeyboardInterrupt) as exc:
+        message = str(exc) if isinstance(exc, DetectionJobError) else \
+            "Le worker n'a pas pu recalculer les statistiques."
+        try:
+            jobs.fail(job.id, message, cost_cents=0, gpu_seconds=0)
+        except (httpx.HTTPError, ValueError):
+            LOGGER.error("Impossible de clôturer le job %s.", job.id)
+        LOGGER.warning("Job %s : %s", job.id, message)
+        if isinstance(exc, KeyboardInterrupt):
+            raise
+        return "failed"
+
+
 def work_once_gpu(
     jobs: JobClient,
     storage: IngestStorage,
     *,
     detector: Detector | None = None,
 ) -> WorkStatus:
-    """Réserve, traite puis clôture au plus un job « detect » (provider local-gpu)."""
-    job = jobs.claim(provider="local-gpu", lease_seconds=LEASE_SECONDS, types=["detect"])
+    """Réserve, traite puis clôture au plus un job « detect » ou « stats »
+    (provider local-gpu). Le type 'stats' n'est servi qu'une fois la
+    migration 0021 appliquée ; avant, la base ne le donne jamais."""
+    job = jobs.claim(provider="local-gpu", lease_seconds=LEASE_SECONDS, types=["detect", "stats"])
     if job is None:
         return "idle"
+    if job.type == "stats":
+        return _work_stats(jobs, storage, job)
     try:
         if job.type != "detect" or not job.match_id or not job.recording_id:
             raise DetectionJobError("Job de détection incomplet.")
@@ -1165,9 +1290,11 @@ def work_once_gpu(
                     jobs, str(pitch_id), match_rows[0].get("camera_spot_id"))
         rec_cal = jobs.select("recording_calibrations",
                               {"recording_id": job.recording_id},
-                              "method,landmarks")
+                              "method,landmarks,reference_ms")
+        reference_ms = 0
         if rec_cal and rec_cal[0].get("landmarks"):
             landmarks = list(rec_cal[0]["landmarks"])
+            reference_ms = int(rec_cal[0].get("reference_ms") or 0)
 
         import tempfile
 
@@ -1175,6 +1302,10 @@ def work_once_gpu(
             directory = Path(temporary)
             proxy = directory / "proxy.mp4"
             storage.download_object("proxies", proxy_uri.removeprefix("proxies/"), proxy)
+            info = probe(proxy)
+            fps = float(info.fps or 25.0)
+            if landmarks:
+                landmarks = landmarks_to_frames(landmarks, fps=fps, reference_ms=reference_ms)
             sensors = None
             sensors_path = directory / "sensors.json"
             try:
@@ -1205,6 +1336,16 @@ def work_once_gpu(
             )
             for control in result.control_paths:
                 storage.upload_object("proxies", control, f"{prefix}/{control.name}", "image/jpeg")
+            # C12 (D-38) : résultats pour la fiche du match en ligne. Un échec
+            # ici ne fait jamais échouer la détection (dégradation gracieuse).
+            try:
+                _publish_analysis(
+                    jobs, storage, match_id=str(job.match_id), recording_id=str(job.recording_id),
+                    result=result, proxy=proxy, venue_map=venue_map, fps=fps,
+                    width=int(info.width), height=int(info.height),
+                )
+            except Exception:  # journalisé : la détection reste valable
+                LOGGER.exception("Job %s : résultats web non publiés.", job.id)
 
         artifacts = [
             {"match_id": job.match_id, "recording_id": job.recording_id,
@@ -1241,12 +1382,16 @@ def run_gpu_worker(*, once: bool, poll_seconds: float) -> int:
     """Boucle du worker GPU local : expire les baux morts, puis détecte."""
     settings = load_work_settings()
     jobs = JobClient(settings)
+    fake = None
+    if simulated_detector.enabled():
+        LOGGER.warning("EAV_FAKE_DETECTOR=1 : détecteur SIMULÉ (essais seulement).")
+        fake = simulated_detector.SimulatedDetector()
     try:
         with IngestStorage(settings) as storage:
             while True:
                 try:
                     jobs.expire_stale()
-                    status = work_once_gpu(jobs, storage)
+                    status = work_once_gpu(jobs, storage, detector=fake)
                 except (httpx.HTTPError, ValueError, TypeError, KeyError):
                     LOGGER.error("Impossible d’interroger la file Supabase.")
                     if once:

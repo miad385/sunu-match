@@ -11,6 +11,7 @@ const VenueMap = lazy(() => import('./routes/VenueMap'))
 const NewMatch = lazy(() => import('./routes/NewMatch'))
 const Record = lazy(() => import('./routes/Record'))
 const MatchPage = lazy(() => import('./routes/Match'))
+const MatchReport = lazy(() => import('./routes/MatchReport'))
 const Join = lazy(() => import('./routes/Join'))
 const Spaces = lazy(() => import('./routes/Spaces'))
 const Invite = lazy(() => import('./routes/Invite'))
@@ -76,6 +77,7 @@ export default function App() {
         <Route path="/complexes/nouveau" element={<Protected><VenueMap /></Protected>} />
         <Route path="/match/nouveau" element={<Protected><NewMatch /></Protected>} />
         <Route path="/match/:id" element={<MatchPage />} />
+        <Route path="/match/:id/rapport" element={<MatchReport />} />
         <Route path="/match/:id/filmer" element={<Protected><Record /></Protected>} />
         <Route path="/rejoindre" element={<Join />} />
         <Route path="/espaces" element={<Protected><Spaces /></Protected>} />

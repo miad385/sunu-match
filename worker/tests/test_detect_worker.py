@@ -193,7 +193,7 @@ def test_work_once_gpu_enchaine_depot_et_cloture(video: Path) -> None:
     status = work_once_gpu(jobs, storage, detector=FakeDetector())
     assert status == "done"
 
-    jobs.claim.assert_called_once_with(provider="local-gpu", lease_seconds=180, types=["detect"])
+    jobs.claim.assert_called_once_with(provider="local-gpu", lease_seconds=180, types=["detect", "stats"])
     prefix = f"{job.match_id}/{job.recording_id}"
     uploads = {(c.args[0], c.args[2]): c.args[3] for c in storage.upload_object.call_args_list}
     assert uploads[("datasets", f"{prefix}/detections.parquet")] == "application/octet-stream"
@@ -313,6 +313,8 @@ def test_work_once_gpu_carte_du_complexe(video: Path, monkeypatch: pytest.Monkey
         if table == "recording_calibrations":
             return [{"method": "landmarks",
                      "landmarks": [{"image": [10, 20], "ground": [50.0, 60.0]}]}]
+        if table == "analysis_team_overrides":
+            return []
         raise AssertionError(f"table inattendue : {table}")
 
     jobs.select.side_effect = _select
@@ -341,7 +343,8 @@ def test_work_once_gpu_carte_du_complexe(video: Path, monkeypatch: pytest.Monkey
     assert vm.length_m == 105.5 and vm.width_m == 67.5
     assert vm.pitch_polygon_m[0] == (33.75, 52.75)
     assert vm.spot == (68.5, 78.0, 1.6)
-    assert captured["landmarks"] == [{"image": [10, 20], "ground": [50.0, 60.0]}]
+    # C12 : un repère sans instant vaut pour reference_ms (0) → image 0.
+    assert captured["landmarks"] == [{"image": [10, 20], "ground": [50.0, 60.0], "frame": 0}]
     assert captured["match_format"] == "8x8"
     # La doublure copie la vidéo pour TOUT objet : le sensors.json est donc
     # illisible, et le job continue sans gyro (dégradation gracieuse).

@@ -1,0 +1,196 @@
+/**
+ * Repères guidés en ligne (C12 J4, D-31, D-32, E-050).
+ *
+ * Repère du complexe (ADR-006, comme le worker) : x sur la LARGEUR du grand
+ * terrain, y sur sa LONGUEUR, en mètres. Les noms et les coordonnées des
+ * repères sont ceux du Studio local (setup.html) et de
+ * calibration.landmark_points côté worker.
+ *
+ * En ligne, l'aperçu des lignes est calculé dans le navigateur par
+ * homographie : il faut donc 4 repères par instant, jamais 3 alignés. Le cas
+ * « 3 repères avec poste connu » (pose de caméra) reste au Studio local.
+ */
+
+export type Pt = [number, number]
+
+export interface VenueGeometry {
+  length_m: number
+  width_m: number
+  marking_template: string
+  pitch_polygon_m: Pt[]
+}
+
+export interface Landmark { name: string; image: Pt; ground: Pt; t_ms: number }
+
+const LABELS: Record<string, string> = {
+  corner_nw: 'coin nord-ouest', corner_ne: 'coin nord-est', corner_se: 'coin sud-est', corner_sw: 'coin sud-ouest',
+  center: 'point central', mid_west: 'milieu de la ligne ouest', mid_east: 'milieu de la ligne est',
+  penalty_north: 'point de penalty nord', penalty_south: 'point de penalty sud',
+  circle_north: 'rond central (nord)', circle_south: 'rond central (sud)',
+  circle_west: 'rond central (ouest)', circle_east: 'rond central (est)',
+}
+
+/** Libellé lisible d'un repère. */
+export function landmarkLabel(name: string): string {
+  return LABELS[name] ?? name.replace('pitch_corner_', 'coin du terrain loué n° ')
+}
+
+/** Repères nommés du complexe (mètres), identiques au Studio local. */
+export function landmarkPoints(v: VenueGeometry): Record<string, Pt> {
+  const W = v.width_m
+  const L = v.length_m
+  const r = Math.min(9.15, L / 10, W / 4)
+  const pen = Math.min(11, L / 9)
+  const out: Record<string, Pt> = {
+    corner_nw: [0, 0], corner_ne: [W, 0], corner_se: [W, L], corner_sw: [0, L], center: [W / 2, L / 2],
+    mid_west: [0, L / 2], mid_east: [W, L / 2], penalty_north: [W / 2, pen], penalty_south: [W / 2, L - pen],
+    circle_north: [W / 2, L / 2 - r], circle_south: [W / 2, L / 2 + r],
+    circle_west: [W / 2 - r, L / 2], circle_east: [W / 2 + r, L / 2],
+  }
+  v.pitch_polygon_m.forEach((p, i) => { out[`pitch_corner_${i + 1}`] = p })
+  return out
+}
+
+/** Segments des lignes peintes (mètres), bornés comme marking_segments. */
+export function markingSegments(v: VenueGeometry): [number, number, number, number][] {
+  const W = v.width_m
+  const L = v.length_m
+  const segs: [number, number, number, number][] = []
+  if (v.marking_template === 'full_11' || v.marking_template === 'full_7') {
+    const boxD = Math.min(16.5, L / 6)
+    const boxW = Math.min(40.32, W * 0.65)
+    const goalD = Math.min(5.5, L / 18)
+    const goalW = Math.min(18.32, W * 0.35)
+    const r = Math.min(9.15, L / 10, W / 4)
+    segs.push([0, 0, W, 0], [W, 0, W, L], [W, L, 0, L], [0, L, 0, 0], [0, L / 2, W, L / 2])
+    const n = 24
+    for (let i = 0; i < n; i++) {
+      const a = (2 * Math.PI * i) / n
+      const b = (2 * Math.PI * (i + 1)) / n
+      segs.push([W / 2 + r * Math.cos(a), L / 2 + r * Math.sin(a), W / 2 + r * Math.cos(b), L / 2 + r * Math.sin(b)])
+    }
+    for (const [y0, d] of [[0, 1], [L, -1]] as const) {
+      const x1 = (W - boxW) / 2
+      const x2 = (W + boxW) / 2
+      const g1 = (W - goalW) / 2
+      const g2 = (W + goalW) / 2
+      segs.push([x1, y0, x1, y0 + d * boxD], [x1, y0 + d * boxD, x2, y0 + d * boxD], [x2, y0 + d * boxD, x2, y0],
+        [g1, y0, g1, y0 + d * goalD], [g1, y0 + d * goalD, g2, y0 + d * goalD], [g2, y0 + d * goalD, g2, y0])
+    }
+  } else {
+    segs.push([0, 0, W, 0], [W, 0, W, L], [W, L, 0, L], [0, L, 0, 0])
+  }
+  return segs
+}
+
+/** Vrai si trois des points sont alignés (même règle que la base, D-31). */
+export function hasCollinearTriple(points: Pt[]): boolean {
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      for (let k = j + 1; k < points.length; k++) {
+        const [a, b, c] = [points[i], points[j], points[k]]
+        const cross = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+        if (Math.abs(cross) < 1e-8) return true
+      }
+    }
+  }
+  return false
+}
+
+/** Résout A x = b (Gauss avec pivot partiel) ; null si singulier. */
+function solve(A: number[][], b: number[]): number[] | null {
+  const n = b.length
+  const M = A.map((row, i) => [...row, b[i]])
+  for (let c = 0; c < n; c++) {
+    let p = c
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r
+    if (Math.abs(M[p][c]) < 1e-12) return null
+    ;[M[c], M[p]] = [M[p], M[c]]
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue
+      const f = M[r][c] / M[c][c]
+      for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]
+    }
+  }
+  return M.map((row, i) => row[n] / row[i])
+}
+
+export type Homography = number[] // 9 coefficients, h[8] = 1
+
+/** Homographie terrain (m) → image (px) par moindres carrés, 4 couples ou plus. */
+export function fitHomography(ground: Pt[], image: Pt[]): Homography | null {
+  if (ground.length < 4 || ground.length !== image.length) return null
+  // Normalisation des terrains pour la stabilité numérique.
+  const norm = (pts: Pt[]) => {
+    const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length
+    const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length
+    const sc = Math.sqrt(2) / Math.max(1e-9, pts.reduce((s, p) => s + Math.hypot(p[0] - cx, p[1] - cy), 0) / pts.length)
+    return { cx, cy, sc }
+  }
+  const g = norm(ground)
+  const im = norm(image)
+  const rows: number[][] = []
+  const rhs: number[] = []
+  ground.forEach((p, i) => {
+    const x = (p[0] - g.cx) * g.sc
+    const y = (p[1] - g.cy) * g.sc
+    const u = (image[i][0] - im.cx) * im.sc
+    const v = (image[i][1] - im.cy) * im.sc
+    rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); rhs.push(u)
+    rows.push([0, 0, 0, x, y, 1, -v * x, -v * y]); rhs.push(v)
+  })
+  // Équations normales (8 × 8).
+  const AtA = Array.from({ length: 8 }, (_, i) => Array.from({ length: 8 }, (_, j) =>
+    rows.reduce((s, r) => s + r[i] * r[j], 0)))
+  const Atb = Array.from({ length: 8 }, (_, i) => rows.reduce((s, r, k) => s + r[i] * rhs[k], 0))
+  const h = solve(AtA, Atb)
+  if (!h) return null
+  const Hn = [...h, 1]
+  // Dénormalisation : H = Tim⁻¹ · Hn · Tg.
+  const Tg = [g.sc, 0, -g.sc * g.cx, 0, g.sc, -g.sc * g.cy, 0, 0, 1]
+  const TimInv = [1 / im.sc, 0, im.cx, 0, 1 / im.sc, im.cy, 0, 0, 1]
+  const mul = (a: number[], b: number[]) => Array.from({ length: 9 }, (_, k) => {
+    const i = Math.floor(k / 3)
+    const j = k % 3
+    return a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]
+  })
+  const H = mul(TimInv, mul(Hn, Tg))
+  if (!Number.isFinite(H[8]) || Math.abs(H[8]) < 1e-12) return null
+  return H.map((x) => x / H[8])
+}
+
+/** Projette un point du terrain dans l'image ; null derrière la caméra. */
+export function project(H: Homography, [x, y]: Pt): Pt | null {
+  const w = H[6] * x + H[7] * y + H[8]
+  if (!(w > 1e-9)) return null
+  return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]
+}
+
+/** Écart médian (px) entre les repères touchés et leur reprojection. */
+export function medianError(H: Homography, ground: Pt[], image: Pt[]): number {
+  const errs = ground.map((g, i) => {
+    const p = project(H, g)
+    return p ? Math.hypot(p[0] - image[i][0], p[1] - image[i][1]) : Infinity
+  }).sort((a, b) => a - b)
+  const m = errs.length >> 1
+  return errs.length % 2 ? errs[m] : (errs[m - 1] + errs[m]) / 2
+}
+
+/** Regroupe par instant ; ne garde que les instants valides (≥ 4, jamais 3 alignés). */
+export function validInstants(lms: Landmark[]): { valid: Landmark[]; problems: string[] } {
+  const by = new Map<number, Landmark[]>()
+  for (const lm of lms) by.set(lm.t_ms, [...(by.get(lm.t_ms) ?? []), lm])
+  const valid: Landmark[] = []
+  const problems: string[] = []
+  for (const [t, group] of [...by.entries()].sort((a, b) => a[0] - b[0])) {
+    const s = Math.round(t / 1000)
+    if (group.length < 4) { problems.push(`${s} s : ${group.length} repère(s), il en faut 4.`); continue }
+    if (hasCollinearTriple(group.map((g) => g.ground)) || hasCollinearTriple(group.map((g) => g.image))) {
+      problems.push(`${s} s : trois repères sont alignés, change l’un d’eux.`)
+      continue
+    }
+    valid.push(...group)
+  }
+  if (valid.length > 64) problems.push('64 repères au plus : retire quelques instants.')
+  return { valid: valid.slice(0, 64), problems }
+}

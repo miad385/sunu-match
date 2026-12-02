@@ -5,6 +5,8 @@ import { useApp } from '../store'
 import { StatValue } from '../components/StatValue'
 import { RawMatchVideo } from '../components/RawMatchVideo'
 import { ProxyMatchVideo } from '../components/ProxyMatchVideo'
+import { AnalysisSection } from '../components/AnalysisSection'
+import { LandmarkEditor } from '../components/LandmarkEditor'
 import { PitchRadar, type RadarPoint } from '../components/PitchRadar'
 import { describeScore, detectStatusText, goalsConfidence, parseDetectSummary, proposedStrategyFor, proposedStrategyLabel, type DetectSummary } from '../lib/scoreDisplay'
 import { isValidFarLine, isValidPolygon, type CalibrationStrategy } from '../lib/pitchPolygon'
@@ -49,6 +51,7 @@ export default function MatchPage() {
   const [detectJob, setDetectJob] = useState<{ status: string; error: string | null } | null>(null)
   const [calibration, setCalibration] = useState<(CalibrationInitial & { reference_ms: number }) | null>(null)
   const [showCalibrator, setShowCalibrator] = useState(false)
+  const [showLandmarks, setShowLandmarks] = useState(false)
   const [proposedIgnored, setProposedIgnored] = useState(false)
   const [controlImages, setControlImages] = useState<string[]>([])
   const [controlDismissed, setControlDismissed] = useState(false)
@@ -375,8 +378,15 @@ export default function MatchPage() {
       </section>
 
       {recording?.proxy_uri ? (
-        <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri}`}
-          matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri} fallback={rawVideo} />
+        // C12 : avec des résultats d'analyse publiés, le lecteur d'analyse
+        // remplace l'aperçu simple (qui reste le repli, sans écran vide).
+        <AnalysisSection key={`${recording.id}:${profileId ?? ''}`}
+          matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri}
+          canWrite={canWrite} version={detectJob?.status ?? ''}
+          fallback={
+            <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri}`}
+              matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri} fallback={rawVideo} />
+          } />
       ) : legacyHls ? (
         <video id="match-video" controls playsInline className="w-full rounded-2xl border border-line bg-black" />
       ) : rawVideo}
@@ -417,6 +427,17 @@ export default function MatchPage() {
         <button type="button" className="btn-primary w-full" onClick={() => setShowCalibrator(true)}>
           {calibration ? 'Modifier la délimitation du terrain' : 'Délimiter le terrain'}
         </button>
+      )}
+      {/* C12 J4 : repères guidés en ligne, à plusieurs instants (D-31, E-050). */}
+      {recording?.proxy_uri && canWrite && !showLandmarks && (
+        <button type="button" className="btn-ghost w-full" onClick={() => setShowLandmarks(true)}>
+          Poser des repères sur l’image (recalage précis)
+        </button>
+      )}
+      {recording?.proxy_uri && canWrite && showLandmarks && (
+        <LandmarkEditor matchId={match.id} recordingId={recording.id} profileId={profileId}
+          onClose={() => setShowLandmarks(false)}
+          onSaved={() => setDetectJob({ status: 'queued', error: null })} />
       )}
       {showCalibrator && recording && (
         <PitchCalibration
