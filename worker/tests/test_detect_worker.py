@@ -278,3 +278,97 @@ def test_vrai_modele_sur_clip_synthetique(video: Path, tmp_path: Path) -> None:
     result = run_detect(video, tmp_path / "out", detector=Detector(), step_fps=5.0)
     assert result.summary["gpu_seconds"] > 0
     assert result.summary["vram_max_mb"] is not None
+
+
+def test_work_once_gpu_carte_du_complexe(video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C9 : un match rattaché à un terrain loué → la carte du complexe est
+    reconstruite depuis la base (terrain, grand terrain, poste) et passée à
+    run_detect, avec les repères manuels et le format du match."""
+    match, recording = str(uuid4()), str(uuid4())
+    pitch_id, spot_id = str(uuid4()), str(uuid4())
+    job = Job(44, "detect", match, recording, {}, 1)
+    jobs, storage = Mock(spec=JobClient), Mock(spec=IngestStorage)
+    jobs.claim.return_value = job
+
+    def _select(table: str, _match: dict, _fields: str, order: str | None = None) -> list:
+        if table == "recordings":
+            return [{"id": recording,
+                     "proxy_uri": f"proxies/{match}/{recording}/proxy.mp4",
+                     "status": "ready"}]
+        if table == "matches":
+            return [{"venue_pitch_id": pitch_id, "camera_spot_id": spot_id,
+                     "format": "8x8"}]
+        if table == "venue_pitches":
+            return [{"field_id": "f1",
+                     "polygon_m": [[33.75, 52.75], [67.5, 52.75],
+                                   [67.5, 105.5], [33.75, 105.5]],
+                     "custom_lines": None}]
+        if table == "venue_fields":
+            return [{"length_m": 105.5, "width_m": 67.5,
+                     "marking_template": "full_11", "custom_lines": None}]
+        if table == "venue_camera_spots":
+            return [{"x_m": 68.5, "y_m": 78.0, "height_m": 1.6}]
+        if table == "pitch_calibrations":
+            return []
+        if table == "recording_calibrations":
+            return [{"method": "landmarks",
+                     "landmarks": [{"image": [10, 20], "ground": [50.0, 60.0]}]}]
+        raise AssertionError(f"table inattendue : {table}")
+
+    jobs.select.side_effect = _select
+    storage.download_object.side_effect = \
+        lambda _bucket, _name, dest: shutil.copyfile(video, dest)
+
+    captured: dict = {}
+
+    def _fake_run_detect(proxy: Path, out_dir: Path, **kwargs: object):
+        captured.update(kwargs)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        det = out_dir / "detections.parquet"
+        det.write_bytes(b"det")
+        tracks = out_dir / "tracks.parquet"
+        tracks.write_bytes(b"trk")
+        summary = out_dir / "summary.json"
+        summary.write_text("{}", encoding="utf-8")
+        return detect_worker.DetectResult(det, tracks, summary, {})
+
+    monkeypatch.setattr(detect_worker, "run_detect", _fake_run_detect)
+    status = work_once_gpu(jobs, storage, detector=FakeDetector())
+
+    assert status == "done"
+    vm = captured["venue_map"]
+    assert vm is not None
+    assert vm.length_m == 105.5 and vm.width_m == 67.5
+    assert vm.pitch_polygon_m[0] == (33.75, 52.75)
+    assert vm.spot == (68.5, 78.0, 1.6)
+    assert captured["landmarks"] == [{"image": [10, 20], "ground": [50.0, 60.0]}]
+    assert captured["match_format"] == "8x8"
+    # La doublure copie la vidéo pour TOUT objet : le sensors.json est donc
+    # illisible, et le job continue sans gyro (dégradation gracieuse).
+    assert captured["sensors"] is None
+
+
+def test_work_once_gpu_sans_carte_repli_c8(video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """C9 : un match sans terrain rattaché → aucune carte, le job tourne
+    exactement comme en C8 (venue_map, repères et format à None)."""
+    jobs, storage, _job = _gpu_mocks(video)
+    captured: dict = {}
+
+    def _fake_run_detect(proxy: Path, out_dir: Path, **kwargs: object):
+        captured.update(kwargs)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        det = out_dir / "detections.parquet"
+        det.write_bytes(b"det")
+        tracks = out_dir / "tracks.parquet"
+        tracks.write_bytes(b"trk")
+        summary = out_dir / "summary.json"
+        summary.write_text("{}", encoding="utf-8")
+        return detect_worker.DetectResult(det, tracks, summary, {})
+
+    monkeypatch.setattr(detect_worker, "run_detect", _fake_run_detect)
+    status = work_once_gpu(jobs, storage, detector=FakeDetector())
+
+    assert status == "done"
+    assert captured["venue_map"] is None
+    assert captured["landmarks"] is None
+    assert captured["match_format"] is None

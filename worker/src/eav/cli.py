@@ -157,7 +157,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             if args.annotate_seconds > 0:
                 control = Path(args.out) / "controle.mp4"
-                write_annotated_excerpt(source, result, control, seconds=args.annotate_seconds)
+                write_annotated_excerpt(
+                    source, result, control, seconds=args.annotate_seconds,
+                    venue_map=venue_map,
+                )
             print(json.dumps(result.summary, ensure_ascii=False, indent=2))
             return 0
         except DetectionJobError as exc:

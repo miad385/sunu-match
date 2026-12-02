@@ -32,6 +32,7 @@ import numpy as np
 from .calibration import (
     CalibrationResult,
     Calibrator,
+    MembershipResult,
     VenueMap,
     assign_membership,
     expected_from_format,
@@ -129,6 +130,7 @@ class DetectResult:
     capture_metrics: CaptureMetrics | None = None
     control_paths: list[Path] = field(default_factory=list)
     calibration: CalibrationResult | None = None
+    membership: MembershipResult | None = None
 
 
 def _percentile(values: list[float], q: float) -> float:
@@ -748,7 +750,7 @@ def run_detect(
     )
     return DetectResult(
         detections_path, tracks_path, summary_path, summary, tracks, ball, excluded,
-        pitch_track, far_track, metrics, control_paths, calib_result,
+        pitch_track, far_track, metrics, control_paths, calib_result, membership,
     )
 
 
@@ -861,6 +863,7 @@ def write_annotated_excerpt(
     out: Path,
     *,
     seconds: float = 30.0,
+    venue_map: VenueMap | None = None,
 ) -> Path:
     """Produit un extrait MP4 annoté, local uniquement : jamais envoyé,
     jamais dans Git (D-11).
@@ -868,23 +871,53 @@ def write_annotated_excerpt(
     C7 : le polygone suivi est dessiné en bleu, les personnes exclues hors
     terrain sont en gris, les joueurs gardent leur numéro de piste (vert),
     le ballon est jaune.
+
+    C9 : avec la carte du complexe, le gabarit des lignes (gris clair) et le
+    terrain loué (bleu) sont PROJETÉS image par image depuis la pose calibrée
+    la plus proche ; chaque personne est verte si elle est dans le match,
+    grise sinon (appartenance par piste) — le juge visuel est immédiat.
     """
+    import bisect
+
     import cv2
+
+    from .calibration import marking_segments
 
     info = probe(proxy)
     fps = float(info.fps or 25.0)
     width, height = int(info.width), int(info.height)
     max_frame = int(seconds * fps)
 
-    boxes_by_frame: dict[int, list[tuple[str, float, float, float, float]]] = {}
+    venue_mode = (
+        venue_map is not None
+        and result.calibration is not None
+        and result.membership is not None
+    )
+    membership = result.membership
+    calibrated_frames: list[int] = []
+    template_segs: list[tuple[float, float, float, float]] = []
+    if venue_mode:
+        calibrated_frames = sorted(
+            f for f, fc in result.calibration.frames.items()
+            if fc.calibrated and fc.projection is not None
+        )
+        template_segs = marking_segments(venue_map)
+
+    # label, boîte, in_match (None = inconnu : couleur par défaut)
+    boxes_by_frame: dict[int, list[tuple[str, float, float, float, float, bool | None]]] = {}
     for t in result.tracks:
-        for f, box in zip(t.frames, t.boxes):
-            boxes_by_frame.setdefault(f, []).append((f"#{t.track_id}", *box))
+        flags = membership.in_match.get(t.track_id) if membership is not None else None
+        for i, (f, box) in enumerate(zip(t.frames, t.boxes)):
+            in_match = bool(flags[i]) if flags is not None and i < len(flags) else None
+            boxes_by_frame.setdefault(f, []).append((f"#{t.track_id}", *box, in_match))
     for d in result.ball_detections:
-        boxes_by_frame.setdefault(d.frame, []).append(("ballon", d.x1, d.y1, d.x2, d.y2))
+        boxes_by_frame.setdefault(d.frame, []).append(("ballon", d.x1, d.y1, d.x2, d.y2, None))
     excluded_by_frame: dict[int, list[tuple[float, float, float, float]]] = {}
-    for d in result.excluded:
-        excluded_by_frame.setdefault(d.frame, []).append((d.x1, d.y1, d.x2, d.y2))
+    if not venue_mode:
+        # En voie carte, les personnes hors match sont déjà dessinées en gris
+        # par l'appartenance — pas de double cadre.
+        for d in result.excluded:
+            excluded_by_frame.setdefault(d.frame, []).append((d.x1, d.y1, d.x2, d.y2))
     sampled_sorted = sorted(result.pitch.polygons_px) if result.pitch else []
 
     writer = cv2.VideoWriter(
@@ -892,7 +925,37 @@ def write_annotated_excerpt(
     )
     try:
         for index, frame in iter_frames(proxy, stride=1, max_frames=max_frame):
-            if sampled_sorted:
+            if venue_mode:
+                projection = None
+                if calibrated_frames:
+                    pos = bisect.bisect_left(calibrated_frames, index)
+                    nearest = min(
+                        (calibrated_frames[p] for p in (pos - 1, pos)
+                         if 0 <= p < len(calibrated_frames)),
+                        key=lambda f: abs(f - index),
+                    )
+                    if abs(nearest - index) > 100:  # plus de ~4 s sans recalage
+                        cv2.putText(
+                            frame, "image non recalee", (10, 30),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2,
+                        )
+                    else:
+                        projection = result.calibration.frames[nearest].projection
+                if projection is not None:
+                    for x1, y1, x2, y2 in template_segs:
+                        pts = projection.ground_to_image(
+                            np.array([[x1, y1], [x2, y2]], dtype=np.float64))
+                        if np.all(np.isfinite(pts)):
+                            cv2.polylines(frame, [pts.astype(np.int32)], False,
+                                          (200, 200, 200), 1)
+                    if venue_map.pitch_polygon_m:
+                        pts = projection.ground_to_image(
+                            np.asarray(venue_map.pitch_polygon_m, dtype=np.float64))
+                        finite = np.all(np.isfinite(pts), axis=1)
+                        if int(finite.sum()) >= 3:
+                            cv2.polylines(frame, [pts[finite].astype(np.int32)], True,
+                                          (255, 160, 40), 2)
+            elif sampled_sorted:
                 # Le polygone de la dernière image analysée connue (le pas
                 # d'échantillonnage est plus large que l'image affichée).
                 known = max((f for f in sampled_sorted if f <= index), default=sampled_sorted[0])
@@ -905,9 +968,14 @@ def write_annotated_excerpt(
                     frame, "hors terrain", (int(x1), max(16, int(y1) - 6)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, gray, 1,
                 )
-            for label, x1, y1, x2, y2 in boxes_by_frame.get(index, []):
-                color = (0, 215, 255) if label == "ballon" else (80, 220, 80)
-                cv2.rectangle(frame, (int(x1), int(y1)), (int(x2), int(y2)), color, 2)
+            for label, x1, y1, x2, y2, in_match in boxes_by_frame.get(index, []):
+                if label == "ballon":
+                    color, thickness = (0, 215, 255), 2
+                elif in_match is False:
+                    color, thickness = (150, 150, 150), 1
+                else:
+                    color, thickness = (80, 220, 80), 2
+                cv2.rectangle(frame, (int(x1), int(y1)), (int(x2), int(y2)), color, thickness)
                 cv2.putText(
                     frame, label, (int(x1), max(16, int(y1) - 6)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2,
@@ -950,6 +1018,52 @@ class _LeaseRenewer:
                 self._jobs.renew_lease(self._job_id, LEASE_SECONDS)
             except (httpx.HTTPError, ValueError):
                 LOGGER.warning("Bail du job %s non renouvelé (réseau) ; nouvel essai dans 60 s.", self._job_id)
+
+
+def _venue_map_for_job(
+    jobs: JobClient,
+    pitch_id: str,
+    spot_id: Any,
+) -> VenueMap | None:
+    """Reconstruit la carte du complexe pour un job « detect » (ADR-006).
+
+    Terrain loué (venue_pitches) + grand terrain (venue_fields) + poste de
+    caméra (venue_camera_spots, si le match en déclare un). Renvoie None si
+    la carte est incomplète — la détection retombe alors sur les stratégies
+    C8, jamais sur une erreur (dégradation gracieuse).
+    """
+    pitches = jobs.select("venue_pitches", {"id": pitch_id},
+                          "field_id,polygon_m,custom_lines")
+    if not pitches:
+        return None
+    pitch_row = pitches[0]
+    fields = jobs.select("venue_fields", {"id": pitch_row["field_id"]},
+                         "length_m,width_m,marking_template,custom_lines")
+    if not fields:
+        return None
+    field_row = fields[0]
+    raw: dict[str, Any] = {
+        "length_m": field_row["length_m"],
+        "width_m": field_row["width_m"],
+        "marking_template": field_row.get("marking_template") or "full_11",
+        "custom_lines": field_row.get("custom_lines") or [],
+        "pitch_polygon_m": pitch_row.get("polygon_m") or [],
+        "pitch_lines": pitch_row.get("custom_lines") or [],
+    }
+    if spot_id:
+        spots = jobs.select("venue_camera_spots", {"id": str(spot_id)},
+                            "x_m,y_m,height_m")
+        if spots:
+            raw["spot"] = {
+                "x_m": spots[0]["x_m"],
+                "y_m": spots[0]["y_m"],
+                "height_m": spots[0].get("height_m") or 1.6,
+            }
+    try:
+        return VenueMap.from_json(raw)
+    except (KeyError, TypeError, ValueError):
+        LOGGER.warning("Carte du complexe illisible (pitch %s) : repli C8.", pitch_id)
+        return None
 
 
 def work_once_gpu(
@@ -1008,16 +1122,51 @@ def work_once_gpu(
                     fixed_camera=declared_profile == "fixed_wide",
                 )
 
+        # C9 (ADR-006) : la carte du complexe prime sur les stratégies C8.
+        # matches.venue_pitch_id mène au terrain loué, au grand terrain et
+        # (via camera_spot_id) au poste ; recording_calibrations porte les
+        # repères manuels (D-31) ; sensors.json (captation dans
+        # l'application) donne le gyroscope.
+        venue_map = None
+        landmarks = None
+        match_format = None
+        match_rows = jobs.select("matches", {"id": job.match_id},
+                                 "venue_pitch_id,camera_spot_id,format")
+        if match_rows:
+            match_format = match_rows[0].get("format") or None
+            pitch_id = match_rows[0].get("venue_pitch_id")
+            if pitch_id:
+                venue_map = _venue_map_for_job(
+                    jobs, str(pitch_id), match_rows[0].get("camera_spot_id"))
+        rec_cal = jobs.select("recording_calibrations",
+                              {"recording_id": job.recording_id},
+                              "method,landmarks")
+        if rec_cal and rec_cal[0].get("landmarks"):
+            landmarks = list(rec_cal[0]["landmarks"])
+
         import tempfile
 
         with tempfile.TemporaryDirectory(prefix="sunu-detect-") as temporary:
             directory = Path(temporary)
             proxy = directory / "proxy.mp4"
             storage.download_object("proxies", proxy_uri.removeprefix("proxies/"), proxy)
+            sensors = None
+            sensors_path = directory / "sensors.json"
+            try:
+                storage.download_object(
+                    "segments", f"{job.match_id}/{job.recording_id}/sensors.json",
+                    sensors_path)
+                sensors = json.loads(sensors_path.read_text(encoding="utf-8"))
+            except (FileNotFoundError, OSError, ValueError):
+                # Import hors application : pas de capteurs. Un fichier
+                # corrompu ne fait jamais échouer le job (repli sans gyro).
+                sensors = None
             with _LeaseRenewer(jobs, job.id):
                 result = run_detect(
                     proxy, directory / "out", detector=detector,
                     pitch=pitch_spec, declared_profile=declared_profile,
+                    venue_map=venue_map, landmarks=landmarks, sensors=sensors,
+                    match_format=match_format,
                 )
             for path, content_type in (
                 (result.detections_path, "application/octet-stream"),
