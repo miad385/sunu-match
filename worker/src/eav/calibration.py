@@ -44,8 +44,13 @@ PERSPECTIVE_MIN_FACTOR = 0.6 # trop petit d'un facteur 0,6 → hors du match (re
 # verrouillé une pose « gabarit dans le ciel » sur SN Boys, erreur 0,0 px).
 # Une personne d'environ 1,7 m mesurée h pixels se tient à ~f·1,7/h mètres.
 PERSON_HEIGHT_M = 1.7        # taille de référence grossière (adulte ou enfant)
-FEET_RATIO_MIN = 0.35        # distance géométrique / distance attendue, bornes
-FEET_RATIO_MAX = 2.9         # larges : enfants, croupis, silhouettes coupées
+# Bornes sur la MÉDIANE du ratio (au moins 3 personnes) : la pose vraie donne
+# ~1,0 ; un mélange enfants/adultes (1,3–1,9 m) et une hauteur de poste à
+# ±0,3 m restent dans [0,55 ; 1,8]. Mesuré (contrôle Claude, 02/12) : pose
+# « ciel » +6° → 0,43 ; +10° → 0,31 ; focale ×8 → 0,36 ; « sol » −4° → 2,48 —
+# toutes rejetées. Les anciennes bornes 0,35–2,9 laissaient passer +6°.
+FEET_RATIO_MIN = 0.55
+FEET_RATIO_MAX = 1.8
 
 
 # ── La carte du complexe ─────────────────────────────────────────────────────
@@ -378,8 +383,8 @@ def _feet_scale_ok(proj: PoseProjection,
                    person_boxes: Sequence[tuple[float, float, float, float]],
                    spot: tuple[float, float, float], height: int) -> bool:
     """Vrai si la taille des personnes confirme la pose (ou si l'on ne peut
-    pas juger). La tolérance est large (facteur ~2,9 dans les deux sens) :
-    enfants, adultes, silhouettes partiellement coupées."""
+    pas juger). La médiane sur plusieurs personnes absorbe les écarts
+    individuels (enfants, croupis, silhouettes coupées) ; voir les bornes."""
     ratio = _feet_scale_ratio(proj, person_boxes, spot, height)
     if not math.isfinite(ratio):
         return True

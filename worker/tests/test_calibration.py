@@ -489,36 +489,44 @@ def test_single_line_confidence_capped() -> None:
 def test_feet_scale_refuse_la_pose_ciel() -> None:
     """J3, SN Boys réel : le chanfrein a verrouillé une pose qui projetait le
     gabarit DANS LE CIEL (bâtiments clairs) avec une erreur de 0,0 px. La
-    géométrie pure ne distingue pas deux poses qui projettent les mêmes
-    lignes au même endroit (ambiguïté inclinaison ↔ focale) ; la TAILLE des
-    personnes, si. Une personne de ~1,7 m à 150 px de haut se tient vers
-    7 m ; si la pose place ses pieds à 80 m, elle est fausse."""
+    taille des personnes la trahit : une pose qui remonte (ou descend)
+    l'horizon place leurs pieds à des distances incompatibles avec leur
+    hauteur en pixels. Le ratio médian vaut ~1 pour la pose vraie."""
     from eav.calibration import _feet_scale_ok, _feet_scale_ratio
 
-    # Des personnes dont la taille en pixels correspond à la pose vraie :
-    # on projette leurs pieds au sol avec la pose vraie, puis on remonte la
-    # hauteur de boîte qu'elles AURAIENT à cette distance.
+    # Personnes dont la taille en pixels correspond à la pose vraie, avec un
+    # mélange réaliste de tailles (enfants et adultes : facteur 0,8 à 1,1).
     pose_vraie = true_pose(0.0)
     proj_vrai = PoseProjection(pose_vraie, SPOT, IMG_W, IMG_H)
     boxes = []
     rng = np.random.default_rng(7)
-    for _ in range(6):
+    for _ in range(8):
         x_m = float(rng.uniform(40.0, 60.0))
         y_m = float(rng.uniform(60.0, 100.0))
         feet = proj_vrai.ground_to_image(np.array([[x_m, y_m]]))[0]
         if not np.all(np.isfinite(feet)) or not (0 <= feet[1] < IMG_H):
             continue
         d = math.hypot(x_m - SPOT[0], y_m - SPOT[1])
-        h_px = pose_vraie.focal * PERSON_HEIGHT_M / d
+        h_px = pose_vraie.focal * PERSON_HEIGHT_M * float(rng.uniform(0.8, 1.1)) / d
         boxes.append((float(feet[0] - 10), float(feet[1] - h_px),
                       float(feet[0] + 10), float(feet[1])))
     assert len(boxes) >= 3
     assert _feet_scale_ok(proj_vrai, boxes, SPOT, IMG_H)
 
-    # Pose « ciel » : mêmes boîtes, mais focale 8× et inclinaison quasi
-    # nulle — les pieds partent à des distances impossibles.
-    pose_ciel = Pose(pose_vraie.yaw, 1.5, 0.0, pose_vraie.focal * 8.0)
-    proj_ciel = PoseProjection(pose_ciel, SPOT, IMG_W, IMG_H)
-    ratio = _feet_scale_ratio(proj_ciel, boxes, SPOT, IMG_H)
-    assert math.isfinite(ratio)
-    assert not _feet_scale_ok(proj_ciel, boxes, SPOT, IMG_H)
+    # Poses fausses : gabarit remonté vers le ciel (+6°, +10°), focale ×8
+    # avec horizon déplacé, gabarit descendu (−4°). Toutes rejetées.
+    fausses = [
+        Pose(pose_vraie.yaw, pose_vraie.tilt + 6.0, 0.0, pose_vraie.focal),
+        Pose(pose_vraie.yaw, pose_vraie.tilt + 10.0, 0.0, pose_vraie.focal),
+        Pose(pose_vraie.yaw, 1.5, 0.0, pose_vraie.focal * 8.0),
+        Pose(pose_vraie.yaw, pose_vraie.tilt - 4.0, 0.0, pose_vraie.focal),
+    ]
+    for pose in fausses:
+        proj = PoseProjection(pose, SPOT, IMG_W, IMG_H)
+        ratio = _feet_scale_ratio(proj, boxes, SPOT, IMG_H)
+        assert math.isfinite(ratio), pose
+        assert not _feet_scale_ok(proj, boxes, SPOT, IMG_H), (pose, ratio)
+
+    # Moins de 3 personnes utilisables : on ne juge pas (pas de faux refus).
+    assert _feet_scale_ok(proj_vrai, boxes[:2], SPOT, IMG_H)
+
