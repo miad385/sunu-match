@@ -21,7 +21,7 @@ import json
 import logging
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Self
 
@@ -319,7 +319,11 @@ def run_detect(
     reference_frame = 0
     if pitch is not None:
         reference_frame = max(0, round(pitch.reference_ms / 1000.0 * fps))
-        if pitch.strategy == "polygon" and not pitch.fixed_camera:
+        if pitch.strategy == "polygon":
+            # L'estimateur tourne même en plan fixe DÉCLARÉ : filet de
+            # sécurité peu coûteux. Si la mesure contredit la déclaration
+            # (caméra en mouvement), le contour suivra la caméra au lieu de
+            # rester figé sur l'image de référence (voir plus bas).
             pitch_estimator = PitchMotionEstimator(
                 pitch.polygon or [], reference_frame, width=width, height=height
             )
@@ -328,6 +332,7 @@ def run_detect(
                 pitch.far_line or [], reference_frame, width=width, height=height,
                 snap=pitch.snap,
                 max_unsnapped_frames=max(1, round(UNSAPPED_SECONDS * step_fps)),
+                side_lines=pitch.side_lines,
             )
 
     det = detector or Detector()
@@ -359,8 +364,12 @@ def run_detect(
             # Les segments blancs déjà calculés par le mesureur (même largeur
             # de travail) sont réutilisés : un Hough de moins par image.
             far_estimator.add_frame(index, frame, white_segments=measurer.last_segments)
-        while control_targets and index >= control_targets[0] and len(control_frames) < 3:
-            control_frames[control_targets.pop(0)] = frame.copy()
+        if control_targets and index >= control_targets[0] and len(control_frames) < 3:
+            control_targets.pop(0)
+            # Clé = l'indice réellement ÉCHANTILLONNÉ : détections, géométrie
+            # et annotations sont toutes indexées sur les images lues, pas sur
+            # la cible théorique (qui tombe entre deux images dès stride > 1).
+            control_frames[index] = frame.copy()
         batch.append(frame)
         batch_indices.append(index)
         if len(batch) == 4:
@@ -376,6 +385,12 @@ def run_detect(
     profile, overridden, override_reason = resolve_profile(declared_profile, proposed, metrics)
     LOGGER.info("Captation : proposé=%s (%s) · retenu=%s%s", proposed, propose_reason,
                 profile, " · contredit la réponse" if overridden else "")
+    # Plan fixe DÉCLARÉ mais caméra en mouvement mesurée : la mesure gagne —
+    # le contour suit la caméra (l'estimateur a tourné, cf. plus haut) au
+    # lieu de rester figé sur l'image de référence pendant les panoramiques.
+    if (pitch is not None and pitch.strategy == "polygon" and pitch.fixed_camera
+            and profile != "fixed_wide"):
+        pitch = replace(pitch, fixed_camera=False)
 
     # Filtre d'appartenance au match. Les images non fiables (recalage
     # douteux, jamais raccrochées, plan sans ancre) ne filtrent PAS :
@@ -423,8 +438,14 @@ def run_detect(
                      else excluded if polygon_px is not None else kept_persons).append(d)
             else:  # far_line
                 line_px = far_track.lines_px.get(frame) if far_track else None
+                # Limites latérales SUIVIES image par image (même propagation
+                # que la ligne de fond) ; repli sur la position tracée si le
+                # suivi n'a rien enregistré pour cette image.
+                frame_side_px = (
+                    far_track.side_lines_px.get(frame) if far_track else None
+                ) or side_lines_px
                 frame_kept, frame_excluded = filter_by_far_line(
-                    frame_dets, line_px, pitch.match_side, side_lines_px
+                    frame_dets, line_px, pitch.match_side, frame_side_px
                 )
                 kept_persons.extend(frame_kept)
                 excluded.extend(frame_excluded)
@@ -558,28 +579,28 @@ def write_control_images(
     known_poly = sorted(pitch_track.polygons_px) if pitch_track else []
     known_line = sorted(far_track.lines_px) if far_track else []
 
-    for n, (target, frame) in enumerate(sorted(control_frames.items()), start=1):
+    for n, (sampled, frame) in enumerate(sorted(control_frames.items()), start=1):
         image = frame.copy()
         if pitch is not None and pitch.strategy == "polygon":
             if pitch.fixed_camera and pitch.polygon is not None:
                 contour = to_pixels(pitch.polygon, image.shape[1], image.shape[0]).astype(np.int32)
                 cv2.polylines(image, [contour], True, (255, 160, 40), 2)
             elif known_poly:
-                known = max((f for f in known_poly if f <= target), default=known_poly[0])
+                known = max((f for f in known_poly if f <= sampled), default=known_poly[0])
                 contour = pitch_track.polygons_px[known].astype(np.int32)
                 cv2.polylines(image, [contour], True, (255, 160, 40), 2)
         elif known_line:
-            known = max((f for f in known_line if f <= target), default=known_line[0])
+            known = max((f for f in known_line if f <= sampled), default=known_line[0])
             points = far_track.lines_px[known].astype(np.int32)
             cv2.polylines(image, [points], False, (255, 160, 40), 2)
-        for x1, y1, x2, y2 in excluded_by_frame.get(target, []):
+        for x1, y1, x2, y2 in excluded_by_frame.get(sampled, []):
             gray = (150, 150, 150)
             cv2.rectangle(image, (int(x1), int(y1)), (int(x2), int(y2)), gray, 1)
-        for label, x1, y1, x2, y2 in boxes_by_frame.get(target, []):
+        for label, x1, y1, x2, y2 in boxes_by_frame.get(sampled, []):
             cv2.rectangle(image, (int(x1), int(y1)), (int(x2), int(y2)), (80, 220, 80), 2)
             cv2.putText(image, label, (int(x1), max(16, int(y1) - 6)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (80, 220, 80), 2)
-        if any(abs(c - target) <= 2 * stride for c in shot_cuts):
+        if any(abs(c - sampled) <= 2 * stride for c in shot_cuts):
             cv2.putText(image, "coupure de plan", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2)
         # JPEG < 200 Ko : on baisse la qualité jusqu'à passer sous le plafond.

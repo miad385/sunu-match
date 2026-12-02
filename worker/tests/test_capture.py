@@ -211,6 +211,37 @@ def test_ligne_absente_repli_honnete() -> None:
     assert max(track.unreliable) >= 4  # dès le dépassement du délai
 
 
+def test_propagation_sans_raccrochage_reste_fiable() -> None:
+    """snap=False (terrain sans lignes) : la propagation par mouvement seule
+    reste fiable — le délai max_unsnapped_frames ne s'applique qu'au
+    raccrochage ; seule une coupure non re-prouvée casse la fiabilité."""
+    estimator = FarLineEstimator(FAR_LINE, 0, width=W, height=H, snap=False,
+                                 max_unsnapped_frames=3)
+    for i in range(10):
+        estimator.add_frame(i, _shift(_scene(with_line=False), dx=2 * i, dy=0))
+    track = estimator.finish()
+    assert track.snapped == 0
+    assert not track.unreliable  # le mouvement est mesuré, rien à re-prouver
+
+
+def test_limites_laterales_glissent_avec_la_ligne() -> None:
+    """Les limites latérales (touches) sont propagées par la même
+    transformation que la ligne de fond : jamais figées sur l'image de
+    référence pendant que la caméra suit le jeu."""
+    touche = [(0.2, 0.2), (0.2, 0.8)]
+    estimator = FarLineEstimator(FAR_LINE, 0, width=W, height=H, snap=False,
+                                 side_lines=[(touche, "left")])
+    base = _scene(with_line=False)
+    for i in range(12):
+        estimator.add_frame(i, _shift(base, dx=3 * i, dy=0))
+    track = estimator.finish()
+    assert 11 in track.side_lines_px
+    pts, side = track.side_lines_px[11][0]
+    assert side == "left"
+    # La touche tracée à x = 0,2·320 = 64 px a glissé de ~33 px (11 × 3 px).
+    assert abs(float(np.mean(pts[:, 0])) - (0.2 * W + 33)) <= 5.0
+
+
 def test_snap_direct_sur_segments() -> None:
     """Unitaire : un segment d'angle proche dans la bande ±40 px est retenu,
     un segment trop loin ou trop incliné est refusé."""
@@ -368,19 +399,72 @@ def test_strategie_none_ne_filtre_rien(synthetic_video: Path, tmp_path: Path) ->
 
 def test_contour_fixe_sans_derive(synthetic_video: Path, tmp_path: Path) -> None:
     """Plan fixe (A) : le contour n'est PAS propagé — il ne peut pas dériver
-    puisque la caméra ne bouge pas. Le même polygone sert à chaque image."""
+    puisque la caméra ne bouge pas. Le même polygone sert à chaque image.
+
+    L'estimateur de mouvement tourne quand même (filet de sécurité : si la
+    mesure contredisait le plan fixe déclaré, le contour suivrait la caméra),
+    mais le profil mesuré reste « fixed_wide » → le contour statique gagne.
+    """
     polygon = [(0.0, 0.0), (1.0, 0.0), (1.0, 0.6), (0.0, 0.6)]
     spec = PitchSpec(strategy="polygon", polygon=polygon, reference_ms=0,
                      fixed_camera=True)
     result = run_detect(synthetic_video, tmp_path / "out",
                         detector=TwoPlayersAndBalls(), step_fps=10.0, pitch=spec)
-    # Aucun estimateur de mouvement n'a tourné.
-    assert result.pitch is None
+    # L'estimateur a tourné (filet de sécurité), mais le profil mesuré
+    # confirme le plan fixe : c'est bien le contour statique qui filtre.
+    assert result.pitch is not None
+    assert result.summary["capture_profile"] == "fixed_wide"
     assert result.summary["strategy"] == "polygon"
     # Le joueur « dessus » (pieds y=40 < 0,6·180=108… inclus) et le joueur
     # « dessous » (y=160, hors contour) : un seul compté.
     assert result.summary["players_per_frame"]["median"] == 1.0
     assert result.summary["pitch_frames_unfiltered"] == 0
+
+
+@pytest.fixture
+def panoramic_video(tmp_path: Path) -> Path:
+    """2 s de terrain synthétique filmé par une caméra qui panne (5 px/image)."""
+    output = tmp_path / "pan.mp4"
+    frames_dir = tmp_path / "frames"
+    frames_dir.mkdir()
+    import cv2
+
+    base = _scene()
+    for i in range(50):
+        cv2.imwrite(str(frames_dir / f"f{i:04d}.png"), _shift(base, dx=5 * i, dy=0))
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-framerate", "25",
+        "-i", str(frames_dir / "f%04d.png"), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        str(output),
+    ], check=True, timeout=60)
+    return output
+
+
+class JoueurDebout:
+    """Un joueur à pixel fixe : dans le contour au départ, dehors dès que la
+    caméra a panné (le contour propagé glisse avec le terrain)."""
+
+    def infer_batch(self, frames: list, indices: list[int]) -> list[Detection]:
+        return [Detection(i, "player", 0.9, 100, 50, 140, 90) for i in indices]  # pieds (120, 90)
+
+
+def test_plan_fixe_contredit_le_contour_suit_la_camera(panoramic_video: Path, tmp_path: Path) -> None:
+    """Déclaré « plan fixe » mais la caméra panne : la mesure gagne (D-25) —
+    le contour suit le terrain au lieu de rester figé sur la référence, et
+    le joueur immobile finit hors du contour propagé."""
+    spec = PitchSpec(strategy="polygon",
+                     polygon=[(0.3, 0.15), (0.7, 0.15), (0.7, 0.85), (0.3, 0.85)],
+                     reference_ms=0, fixed_camera=True)
+    result = run_detect(panoramic_video, tmp_path / "out",
+                        detector=JoueurDebout(), step_fps=10.0, pitch=spec,
+                        declared_profile="fixed_wide")
+    summary = result.summary
+    assert summary["profile_overridden"] is True
+    assert summary["capture_profile"] == "handheld"
+    assert result.pitch is not None  # l'estimateur a tourné malgré la déclaration
+    # Impossible avec un contour figé : le joueur (pieds x=120) serait resté
+    # dans le polygone initial (x de 96 à 224 px) à chaque image.
+    assert summary["persons_excluded_offpitch"] > 0
 
 
 # ────────────────────────────────────────────────────────────────────────────

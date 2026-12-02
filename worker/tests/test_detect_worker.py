@@ -84,6 +84,24 @@ def test_run_detect_ecrit_parquet_et_resume(video: Path, tmp_path: Path) -> None
     assert tracks["track_id"].n_unique() >= 1
 
 
+def test_images_de_controle_portent_les_boites(video: Path, tmp_path: Path) -> None:
+    """D-25.3 : les images de contrôle portent les boîtes des joueurs —
+    cléydes par l'indice ÉCHANTILLONNÉ (à stride 2, les cibles théoriques
+    5/25/45 tombent entre deux images et doivent être rapportées à l'image
+    réellement lue, sinon aucune boîte n'y est dessinée)."""
+    import cv2
+    import numpy as np
+
+    result = run_detect(video, tmp_path / "out", detector=FakeDetector(), step_fps=10.0)
+    assert len(result.control_paths) == 3
+    cible_vert = np.array([80, 220, 80], dtype=np.int16)  # BGR des boîtes joueurs
+    for path in result.control_paths:
+        img = cv2.imread(str(path))
+        assert img is not None
+        dist = np.abs(img.astype(np.int16) - cible_vert).sum(axis=2)
+        assert int((dist < 60).sum()) > 50, f"aucune boîte joueur dans {path.name}"
+
+
 class PitchFakeDetector:
     """Un joueur dans le pentagone, un joueur profond dans le triangle
     exclu, un ballon dedans et un ballon loin du bord (une image sur quatre).

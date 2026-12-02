@@ -620,6 +620,9 @@ class FarLineTrack:
     désactive le filtre plutôt que d'exclure à tort."""
 
     lines_px: dict[int, np.ndarray] = field(default_factory=dict)
+    # Limites latérales (touches) propagées par la même transformation que
+    # la ligne de fond : jamais figées sur l'image de référence.
+    side_lines_px: dict[int, list[tuple[np.ndarray, str]]] = field(default_factory=dict)
     unreliable: set[int] = field(default_factory=set)
     snapped: int = 0
     frames: int = 0
@@ -671,10 +674,18 @@ class FarLineEstimator:
         snap: bool = True,
         shot_cuts: Sequence[int] = (),
         max_unsnapped_frames: int = 30,
+        side_lines: Sequence[tuple[Sequence[NormPoint], str]] = (),
     ) -> None:
         if not is_valid_far_line(list(far_line)):
             raise ValueError("ligne de fond invalide : au moins 2 points [x, y] entre 0 et 1")
         self.far_line = list(far_line)
+        # Limites latérales tracées au doigt (normalisées → pixels pleine
+        # image) : propagées image par image comme la ligne de fond, sans
+        # raccrochage (les touches ne sont pas forcément blanches).
+        self._side_base = [
+            (to_pixels(list(line), width, height).astype(np.float64), side)
+            for line, side in side_lines
+        ]
         self.reference_frame = max(0, reference_frame)
         self.width = width
         self.height = height
@@ -744,6 +755,7 @@ class FarLineEstimator:
         la plus proche de l'ancre, déjà traitée).
         """
         position = base.copy()
+        side_positions = [(pts.copy(), side) for pts, side in self._side_base]
         unsnapped_run = 0
         proof_needed = False        # après une coupure : la ligne doit se re-prouver
         unproven_cuts = 0           # coupures franchies sans re-preuve pour l'instant
@@ -757,6 +769,12 @@ class FarLineEstimator:
                     step = np.linalg.inv(_as_homogeneous(delta)) if backward else _as_homogeneous(delta)
                     ones = np.ones((len(position), 1))
                     position = (step @ np.hstack([position, ones]).T).T[:, :2]
+                    # Les limites latérales glissent avec la même
+                    # transformation (mesurée, jamais raccrochée).
+                    side_positions = [
+                        ((step @ np.hstack([pts, np.ones((len(pts), 1))]).T).T[:, :2], side)
+                        for pts, side in side_positions
+                    ]
                 crossed_cut = (prev in self.shot_cuts) if backward else (cur in self.shot_cuts)
                 if crossed_cut:
                     if delta is not None:
@@ -786,9 +804,19 @@ class FarLineEstimator:
                 result.snapped += 1
             else:
                 unsnapped_run += 1
-                if proof_needed or unsnapped_run > self.max_unsnapped_frames:
+                # Le délai sans raccrochage n'a de sens qu'avec snap=True :
+                # sans ligne blanche (snap=False), aucune image ne se
+                # raccrochera jamais — la propagation par mouvement reste
+                # valable tant qu'il n'y a pas de coupure non re-prouvée
+                # (seule elle casse la fiabilité, cf. docstring de classe).
+                timed_out = self.snap and unsnapped_run > self.max_unsnapped_frames
+                if proof_needed or timed_out:
                     result.unreliable.add(cur)
             result.lines_px[cur] = position.astype(np.float32)
+            if side_positions:
+                result.side_lines_px[cur] = [
+                    (pts.astype(np.float32), side) for pts, side in side_positions
+                ]
             result.frames += 1
             prev = cur
         if proof_needed:
