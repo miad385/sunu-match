@@ -8,12 +8,17 @@
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
 | C10 | Claude (constructeur) | **Terminé** : studio livré sur `c10-studio` (`96f8dda`), PR #8 en brouillon (base `c9-carte-calibration`), CI verte. Jamais essayé sur une vraie vidéo | 02/12/2026, 15 h 45 |
-| **C11** | **GPT (Codex)** | **En cours, arrêté à l’étape 0.4 (E-051)** sur `c10-studio` depuis `38e621f`. | 02/12/2026 |
+| **C11** | **GPT (Codex)** | **En cours, J1 et J2 poussés. Reprise à J3** après confirmation d’une vidéo fixe ou arbitrage E-052. | 02/12/2026 |
 | C12 | Libre (2ᵉ piste, D-35) | Plateforme en ligne : même moteur et même `studio.json` sur la fiche du match. Dossier séparé `C:\dev\sunu-match-web`. Prompt à écrire par Claude | — |
 
 ## Plan C11
 
-**Point de reprise.** Python 3.12.16, torch 2.11.0+cu128, CUDA actif sur la RTX 4070 Laptop, RF-DETR 1.12.1 et trackers 2.7.1. Pytest hors GPU donne `120 passed, 1 deselected in 74.28s (0:01:14)`. `npm test` et `relais-check --full` attendent l’arbitrage E-051 sur les tests Supabase. Le code du Studio est au point de départ.
+**Point de reprise.** D-36 en place au commit `9ccb486`. `npm run test:local` donne 7 fichiers et 44 tests réussis. La reprise hors GPU donne `120 passed, 1 deselected in 81.16s (0:01:21)`. CUDA actif sur la RTX 4070 Laptop.
+
+- J1, `7f20ee8` : installateur Windows et bibliothèque locale, boîte de dialogue native, progression et annulation. L’installateur PowerShell a créé les deux raccourcis. Le lancement du raccourci du Bureau a affiché l’accueil dans Edge sur `127.0.0.1:48763`. Capture `docs/relais/captures/c11/01-accueil.png` (64 605 octets).
+- J2, `70c23d3` : écran Le match, formats et profils de caméra, traitement de la source jusqu’en 1080p, tuiles 2 × 2. Ruff et 25 tests ciblés verts.
+- `relais-check --full --sans-base` sur `70c23d3` : X1/X2 OK, X3 44 tests, X4 `126 passed, 14 warnings in 130.26s (0:02:10)`. D1 était orange à cet instant, le dernier commit portait le code. La CI GitHub sur ce SHA reste à vérifier.
+- J3 : le fichier fourni dure 5 967,249705 s en 640 × 360 à 25 i/s. Le mouvement mesuré atteint 34,7 px entre 30 et 31 s. Aucune mesure calibrée sur vidéo réelle à ce stade. Le pilotage Windows a été interrompu par Échap avant validation du sélecteur. Reprendre avec un autre fichier fixe ou la décision de Claude pour un essai sous le profil Diffusion.
 
 1. Valider l’environnement de départ, dont CUDA et les tests.
 2. J1 — Réutiliser le Studio existant pour l’installateur Windows, l’accueil, la gestion locale des analyses et la progression.
