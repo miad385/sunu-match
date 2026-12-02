@@ -476,8 +476,14 @@ def run_detect(
     batch: list[np.ndarray] = []
     batch_indices: list[int] = []
     sampled = 0
+    first_frame: np.ndarray | None = None
     for index, frame in iter_frames(proxy, stride=stride):
         measurer.add_frame(index, frame)
+        if venue_map is not None and first_frame is None:
+            # C9 / D-31 : la première image analysée sert de surface à la
+            # tâche des repères — le calibrateur y initialise la pose, les
+            # coordonnées touchées par l'utilisateur sont donc exactes.
+            first_frame = frame.copy()
         if pitch_estimator is not None:
             pitch_estimator.add_frame(index, frame)
         if far_estimator is not None:
@@ -748,6 +754,16 @@ def run_detect(
         tracks, excluded, metrics.shot_cuts, stride=stride,
         calib=calib_result, venue_map=venue_map,
     )
+    if first_frame is not None:
+        # Surface de la tâche des repères (J4) : déposée à côté des images
+        # de contrôle, jamais affichée parmi elles (l'interface lit 1 à 3).
+        import cv2
+
+        ok, buf = cv2.imencode(".jpg", first_frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if ok:
+            zero = out_dir / "control-0.jpg"
+            zero.write_bytes(buf.tobytes())
+            control_paths.insert(0, zero)
     return DetectResult(
         detections_path, tracks_path, summary_path, summary, tracks, ball, excluded,
         pitch_track, far_track, metrics, control_paths, calib_result, membership,

@@ -40,6 +40,12 @@ REINIT_ERROR_MAX_PX = 3.5    # plus stricte qu'à l'init (champ dense = glisseme
 PITCH_MARGIN_M = 1.5         # marge autour du terrain loué (ADR-006 § 5)
 ENTER_EXIT_FRAMES = 5        # hystérésis : images consécutives pour entrer/sortir
 PERSPECTIVE_MIN_FACTOR = 0.6 # trop petit d'un facteur 0,6 → hors du match (repli)
+# Validation d'une pose par la TAILLE des personnes (J3 : le chanfrein seul a
+# verrouillé une pose « gabarit dans le ciel » sur SN Boys, erreur 0,0 px).
+# Une personne d'environ 1,7 m mesurée h pixels se tient à ~f·1,7/h mètres.
+PERSON_HEIGHT_M = 1.7        # taille de référence grossière (adulte ou enfant)
+FEET_RATIO_MIN = 0.35        # distance géométrique / distance attendue, bornes
+FEET_RATIO_MAX = 2.9         # larges : enfants, croupis, silhouettes coupées
 
 
 # ── La carte du complexe ─────────────────────────────────────────────────────
@@ -332,6 +338,54 @@ def _chamfer(dist: np.ndarray, segs_px: list[np.ndarray],
     return ChamferScore(score, coverage, error, len(orientations), visible)
 
 
+def _feet_scale_ratio(proj: PoseProjection,
+                      person_boxes: Sequence[tuple[float, float, float, float]],
+                      spot: tuple[float, float, float],
+                      height: int) -> float:
+    """Ratio médian « distance au sol des pieds / distance attendue ».
+
+    Le chanfrein ne mesure que la superposition au blanc : sur la vraie
+    vidéo SN Boys (J3), il a verrouillé une pose qui projetait le gabarit
+    DANS LE CIEL (bandeaux clairs des bâtiments) avec une erreur de 0,0 px —
+    la géométrie pure ne peut pas distinguer deux poses qui projettent les
+    mêmes lignes au même endroit (ambiguïté inclinaison ↔ focale). Ce qui
+    les distingue : la TAILLE des personnes. Une personne de hauteur
+    PERSON_HEIGHT_M mesurée à h pixels se tient à environ f·H/h mètres ;
+    si la pose place ses pieds beaucoup plus loin ou plus près, elle est
+    fausse. Renvoie NaN si moins de 3 personnes utilisables (on ne juge pas).
+    """
+    f = proj.pose.focal
+    spot2 = np.array([spot[0], spot[1]], dtype=np.float64)
+    ratios: list[float] = []
+    for x1, _y1, x2, y2 in person_boxes:
+        h = float(y2 - _y1)
+        if h < 0.08 * height:
+            continue  # trop petite pour une mesure de taille fiable
+        feet = proj.image_to_ground(np.array([[(x1 + x2) / 2.0, float(y2)]]))
+        if not np.all(np.isfinite(feet)):
+            continue  # pieds au-dessus de l'horizon : pose incohérente, ignorée ici
+        d_geo = float(np.hypot(*(feet[0] - spot2)))
+        d_app = f * PERSON_HEIGHT_M / h
+        if d_geo < 0.5:
+            continue
+        ratios.append(d_geo / d_app)
+    if len(ratios) < 3:
+        return float("nan")
+    return float(np.median(ratios))
+
+
+def _feet_scale_ok(proj: PoseProjection,
+                   person_boxes: Sequence[tuple[float, float, float, float]],
+                   spot: tuple[float, float, float], height: int) -> bool:
+    """Vrai si la taille des personnes confirme la pose (ou si l'on ne peut
+    pas juger). La tolérance est large (facteur ~2,9 dans les deux sens) :
+    enfants, adultes, silhouettes partiellement coupées."""
+    ratio = _feet_scale_ratio(proj, person_boxes, spot, height)
+    if not math.isfinite(ratio):
+        return True
+    return FEET_RATIO_MIN <= ratio <= FEET_RATIO_MAX
+
+
 # ── Petit optimiseur déterministe (aucune dépendance nouvelle) ───────────────
 
 def _descend(fn: Any, x0: Sequence[float], steps: Sequence[float],
@@ -607,7 +661,8 @@ class Calibrator:
             return HomographyProjection(self._h_ig)
         return None
 
-    def _init_locked(self, frame_bgr: np.ndarray) -> bool:
+    def _init_locked(self, frame_bgr: np.ndarray,
+                     person_boxes: Sequence[tuple[float, float, float, float]] = ()) -> bool:
         """Première initialisation : repères s'ils existent, sinon automatique."""
         if self.landmarks:
             if self.vm.spot is not None:
@@ -627,6 +682,11 @@ class Calibrator:
                 pose, score = found
                 if score.coverage >= COVERAGE_MIN and score.error_px <= ERROR_MAX_PX \
                         and score.orientations >= 2:
+                    proj = PoseProjection(pose, self.vm.spot, self.width, self.height)
+                    if not _feet_scale_ok(proj, person_boxes, self.vm.spot, self.height):
+                        # J3 : chanfrein parfait mais tailles impossibles
+                        # (gabarit verrouillé dans le ciel) — doute honnête.
+                        return False
                     self._pose = pose
                     return True
         return False
@@ -751,7 +811,8 @@ class Calibrator:
 
     # ── boucle principale ────────────────────────────────────────────────
 
-    def _reinit_around(self, frame_bgr: np.ndarray, index: int
+    def _reinit_around(self, frame_bgr: np.ndarray, index: int,
+                       person_boxes: Sequence[tuple[float, float, float, float]] = (),
                        ) -> tuple[bool, float, float]:
         """Ré-initialisation autour de la dernière pose connue (coupure,
         reprise brutale). Exige une preuve PLUS nette que l'initialisation
@@ -768,6 +829,9 @@ class Calibrator:
         if not (sc.coverage >= REINIT_COVERAGE_MIN
                 and sc.error_px <= REINIT_ERROR_MAX_PX
                 and sc.orientations >= 2):
+            return False, 0.0, float("nan")
+        proj = PoseProjection(pose, self.vm.spot, self.width, self.height)
+        if not _feet_scale_ok(proj, person_boxes, self.vm.spot, self.height):
             return False, 0.0, float("nan")
         self._pose = pose
         conf = max(0.0, min(0.95, sc.coverage * (1.0 - sc.error_px / 12.0)))
@@ -789,7 +853,7 @@ class Calibrator:
         prev_ms = self._prev_index / self.fps * 1000.0 if self._prev_index >= 0 else None
 
         just_inited_with_landmarks = False
-        if self._needs_reinit and self._projection() is None and self._init_locked(frame_bgr):
+        if self._needs_reinit and self._projection() is None and self._init_locked(frame_bgr, person_boxes):
             self._needs_reinit = False
             just_inited_with_landmarks = self._method == "landmarks"
 
@@ -838,7 +902,7 @@ class Calibrator:
                 and score is not None and math.isfinite(score.error_px)
                 and (score.coverage < COVERAGE_MIN
                      or score.error_px > 2 * ERROR_MAX_PX)):
-            ok_re, conf_re, err_re = self._reinit_around(frame_bgr, index)
+            ok_re, conf_re, err_re = self._reinit_around(frame_bgr, index, person_boxes)
             if ok_re:
                 calibrated, conf, err, source = True, conf_re, err_re, "lignes"
         if not calibrated and has_prediction and self._projection() is not None:
@@ -855,7 +919,7 @@ class Calibrator:
             self._pose, self._h_ig = None, None
             if self.vm.spot is not None and last_pose is not None:
                 self._pose = last_pose
-                ok_re, conf_re, err_re = self._reinit_around(frame_bgr, index)
+                ok_re, conf_re, err_re = self._reinit_around(frame_bgr, index, person_boxes)
                 if ok_re:
                     calibrated, conf, err, source = True, conf_re, err_re, "lignes"
                 else:
