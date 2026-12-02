@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUNU MATCH Studio</title>
+<link rel="icon" href="/studio.ico">
+<link rel="stylesheet" href="/studio.css">
+</head>
+<body>
+<header><span class="logo" aria-hidden="true"></span><h1>SUNU MATCH Studio</h1></header>
+<main>
+  <section class="card">
+    <h2>Nouvelle analyse</h2>
+    <div class="row">
+      <label for="venue">Complexe</label>
+      <select id="venue"><option value="">À configurer</option></select>
+      <button class="primary" id="start">Choisir une vidéo</button>
+      <button id="cancel" hidden>Annuler</button>
+    </div>
+    <p id="status" role="status"></p>
+    <progress id="progress" max="100" hidden></progress>
+    <details id="details" hidden><summary>Détails de l’erreur</summary><pre id="journal" style="white-space:pre-wrap"></pre></details>
+  </section>
+  <section class="card">
+    <h2>Mes analyses</h2>
+    <div id="analyses"></div>
+  </section>
+  <section class="card">
+    <h2>Mes terrains</h2>
+    <div id="venues"></div>
+    <pre id="map" hidden style="white-space:pre-wrap"></pre>
+  </section>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+let previousPhase;
+let opening = false;
+
+async function request(path, body) {
+  const settings = body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+  };
+  const reply = await fetch("/api/" + path, settings);
+  const data = await reply.json();
+  if (!reply.ok) throw new Error(data.message || "Commande indisponible.");
+  return data;
+}
+
+function node(tag, text) {
+  const n = document.createElement(tag);
+  n.textContent = text;
+  return n;
+}
+
+function button(label, action) {
+  const b = node("button", label);
+  b.onclick = () => action().catch(showError);
+  return b;
+}
+
+function link(label, href) {
+  const a = node("a", label);
+  a.href = href;
+  return a;
+}
+
+function duration(ms) {
+  if (ms == null) return "—";
+  const seconds = Math.round(ms / 1000);
+  return Math.floor(seconds / 60) + " min " + seconds % 60 + " s";
+}
+
+function showError(error) {
+  el("status").textContent = error.message || "Le Studio local ne répond pas.";
+}
+
+async function refresh() {
+  const data = await request("library");
+  const analyses = el("analyses");
+  analyses.replaceChildren();
+  if (!data.analyses.length) analyses.append(node("p", "Aucune analyse enregistrée."));
+  for (const entry of data.analyses) {
+    const article = node("article", "");
+    article.className = "card";
+    const quality = entry.phase === "ready" ? (entry.indicative ? "Indicatif" : "Fiable") :
+      (entry.phase === "error" ? "Erreur" : "Interrompu");
+    article.append(node("h3", entry.title), node("p", [
+      new Date(entry.date).toLocaleString("fr-FR"), duration(entry.duration_ms), entry.format || "Format à définir"
+    ].join(" · ")));
+    const actions = node("div", "");
+    actions.className = "row";
+    const badge = node("span", quality);
+    badge.className = "pill";
+    actions.append(badge);
+    if (entry.phase === "ready") actions.append(link("Lecteur", entry.player), link("Rapport", entry.report));
+    actions.append(button("Ouvrir le dossier", () => request("open", {id: entry.id})),
+      button("Supprimer", async () => {
+        if (confirm("Mettre cette analyse à la Corbeille ?")) {
+          await request("trash", {id: entry.id, confirmed: true});
+          await refresh();
+        }
+      }));
+    article.append(actions);
+    analyses.append(article);
+  }
+
+  const venues = el("venues"), choice = el("venue"), selected = choice.value;
+  venues.replaceChildren();
+  choice.replaceChildren(new Option("À configurer", ""));
+  if (!data.venues.length) venues.append(node("p", "Aucun complexe enregistré."));
+  for (const name of data.venues) {
+    const label = name.slice(0, -5);
+    choice.add(new Option(label, name));
+    const row = node("p", "");
+    row.className = "row";
+    row.append(node("strong", label), button("Voir", async () => {
+      const map = await request("venue", {id: name});
+      el("map").textContent = label + " · " + map.length_m + " × " + map.width_m + " m\n" +
+        JSON.stringify(map, null, 2);
+      el("map").hidden = false;
+    }));
+    for (const [labelAction, path] of [["Renommer", "rename"], ["Dupliquer", "duplicate"]]) {
+      row.append(button(labelAction, async () => {
+        const nextName = prompt("Nom du complexe", path === "duplicate" ? label + " - copie" : label);
+        if (nextName === null) return;
+        await request(path, {id: name, name: nextName});
+        await refresh();
+      }));
+    }
+    venues.append(row);
+  }
+  if (data.venues.includes(selected)) choice.value = selected;
+}
+
+async function poll() {
+  try {
+    const state = await request("app-status");
+    const busy = ["choosing", "preparing", "setup"].includes(state.phase);
+    el("start").disabled = busy;
+    el("cancel").hidden = !busy || state.phase === "choosing";
+    el("status").textContent = state.message || "";
+    el("progress").hidden = state.phase !== "preparing";
+    if (state.percent != null) el("progress").value = state.percent;
+    if (state.remaining_s != null) el("status").textContent += " · " + duration(state.remaining_s * 1000) + " restantes";
+    el("details").hidden = !state.journal;
+    el("journal").textContent = state.journal || "";
+    if (state.phase === "setup" && opening) location.assign(state.url + "/setup.html");
+    if (state.phase !== previousPhase && !busy) await refresh();
+    previousPhase = state.phase;
+  } catch (error) { showError(error); }
+  setTimeout(poll, 2500);
+}
+
+el("start").onclick = async () => {
+  el("start").disabled = true;
+  try {
+    await request("new", {venue: el("venue").value || null});
+    opening = true;
+  } catch (error) {
+    showError(error);
+    el("start").disabled = false;
+  }
+};
+el("cancel").onclick = () => request("app-cancel", {}).catch(showError);
+poll();
+</script>
+</body>
+</html>

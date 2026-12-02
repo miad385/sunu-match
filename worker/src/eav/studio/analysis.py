@@ -1,0 +1,463 @@
+"""Studio local (C10, D-33) — de la détection aux statistiques du match.
+
+Entrée : le résultat de `run_detect` (pistes, ballon, calibration,
+appartenance) et la carte du complexe. Sortie : un dictionnaire sérialisable
+(`studio.json`) que le lecteur et le rapport affichent.
+
+Principe n° 1 (AGENTS.md) : chaque chiffre porte une confiance et une source.
+Quand les données sont trop pauvres (calibration < 60 % du temps, pistes trop
+courtes), les chiffres restent affichés mais marqués « indicatif » ; ce qui
+ne se mesure pas est marqué « non mesurable », jamais inventé.
+
+Repère du match (celui d'events.py) : x de 0 (but défendu par l'équipe A) à
+`length_m` (but défendu par l'équipe B), y de 0 à `width_m`.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from ..events import (
+    NO_CARRIER,
+    carrier_series,
+    detect_goals,
+    detect_passes,
+    detect_shots,
+    possession_segments,
+    possession_share,
+)
+from ..geometry import movement_stats
+
+CALIBRATION_MIN_RATE = 0.6      # en dessous : statistiques « indicatives »
+TRACK_MIN_FRAMES = 25           # E-035 : pistes plus courtes = suivi fragile
+PLAYER_MIN_SECONDS = 10.0       # une piste n'a sa ligne dans le tableau qu'au-delà
+HEAT_COLS, HEAT_ROWS = 16, 10   # grille des cartes de chaleur (longueur × largeur)
+TEAM_LABELS = ("A", "B")
+
+
+# ── Repère du terrain loué ───────────────────────────────────────────────────
+
+@dataclass
+class MatchFrame:
+    """Passage du repère du grand terrain (mètres) au repère du match."""
+
+    length_m: float
+    width_m: float
+    to_local: Callable[[np.ndarray], np.ndarray]
+
+
+def match_frame(polygon_m: Sequence[tuple[float, float]]) -> MatchFrame | None:
+    """Repère du terrain loué : rectangle englobant de son polygone, la
+    longueur sur le plus grand côté (les buts sont aux petits côtés).
+
+    Renvoie None sans polygone : les statistiques de terrain sont alors
+    « non mesurables »."""
+    if len(polygon_m) < 3:
+        return None
+    pts = np.asarray(polygon_m, dtype=np.float64)
+    x0, y0 = pts.min(axis=0)
+    x1, y1 = pts.max(axis=0)
+    dx, dy = float(x1 - x0), float(y1 - y0)
+    if dx <= 0 or dy <= 0:
+        return None
+    if dy >= dx:  # longueur le long de y (cas SN Boys : buts au nord et au sud)
+        def to_local(p: np.ndarray) -> np.ndarray:
+            p = np.asarray(p, dtype=np.float64).reshape(-1, 2)
+            return np.column_stack([p[:, 1] - y0, p[:, 0] - x0])
+        return MatchFrame(dy, dx, to_local)
+
+    def to_local_x(p: np.ndarray) -> np.ndarray:
+        p = np.asarray(p, dtype=np.float64).reshape(-1, 2)
+        return np.column_stack([p[:, 0] - x0, p[:, 1] - y0])
+    return MatchFrame(dx, dy, to_local_x)
+
+
+# ── Couleur des maillots et équipes ──────────────────────────────────────────
+
+def torso_feature(frame_bgr: np.ndarray, box: Sequence[float]) -> np.ndarray | None:
+    """Couleur moyenne du TORSE en Lab (L, a, b), sans le vert du terrain.
+
+    La tête est exclue : on ne regarde que la bande de 22 % à 55 % de la
+    hauteur de la boîte, au centre en largeur. AUCUNE reconnaissance
+    faciale (AGENTS.md) — seulement la couleur du maillot ou de la chasuble.
+    """
+    import cv2
+
+    x1, y1, x2, y2 = (float(v) for v in box)
+    h, w = y2 - y1, x2 - x1
+    if h < 16 or w < 6:
+        return None
+    ys = int(max(0, y1 + 0.22 * h)), int(min(frame_bgr.shape[0], y1 + 0.55 * h))
+    xs = int(max(0, x1 + 0.25 * w)), int(min(frame_bgr.shape[1], x2 - 0.25 * w))
+    if ys[1] - ys[0] < 3 or xs[1] - xs[0] < 3:
+        return None
+    patch = frame_bgr[ys[0]:ys[1], xs[0]:xs[1]]
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    grass = (hsv[:, 0] >= 30) & (hsv[:, 0] <= 90) & (hsv[:, 1] >= 60)
+    lab = cv2.cvtColor(patch, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float64)
+    keep = lab[~grass]
+    if len(keep) < 6:
+        return None
+    return np.median(keep, axis=0)
+
+
+def _kmeans(x: np.ndarray, k: int, iters: int = 30) -> tuple[np.ndarray, np.ndarray]:
+    """k-moyennes déterministe (initialisation par points les plus éloignés)."""
+    centers = [x[0]]
+    for _ in range(1, k):
+        d = np.min([np.sum((x - c) ** 2, axis=1) for c in centers], axis=0)
+        centers.append(x[int(np.argmax(d))])
+    c = np.array(centers, dtype=np.float64)
+    labels = np.zeros(len(x), dtype=int)
+    for _ in range(iters):
+        d = np.stack([np.sum((x - ci) ** 2, axis=1) for ci in c], axis=1)
+        labels = np.argmin(d, axis=1)
+        new = np.array([x[labels == j].mean(axis=0) if np.any(labels == j) else c[j]
+                        for j in range(k)])
+        if np.allclose(new, c):
+            break
+        c = new
+    return labels, c
+
+
+def cluster_teams(features: dict[int, np.ndarray],
+                  weights: dict[int, float] | None = None) -> dict[int, tuple[str, float]]:
+    """Range les pistes en deux équipes et « autres » (arbitre, gardiens).
+
+    Couleur des torses en (a, b) de Lab, poids accru sur la teinte : deux
+    chasubles se distinguent surtout par la teinte, pas par la luminosité.
+    Les deux groupes les plus fournis (en temps de présence) sont les
+    équipes ; le troisième est « autres ». Confiance = netteté de
+    l'affectation (1 − distance au groupe / distance au groupe suivant).
+
+    Renvoie {piste: (« X » ou « autres », confiance)} avec X provisoire ;
+    l'orientation A/B est décidée plus tard par `orient_teams`.
+    """
+    ids = [i for i in features if features[i] is not None]
+    if len(ids) < 4:
+        return {i: ("inconnu", 0.0) for i in features}
+    x = np.array([[0.4 * features[i][0], features[i][1], features[i][2]] for i in ids])
+    labels, centers = _kmeans(x, 3)
+    w = weights or {}
+    mass = [sum(w.get(ids[n], 1.0) for n in range(len(ids)) if labels[n] == j) for j in range(3)]
+    order = list(np.argsort(mass)[::-1])
+    names = {order[0]: "T1", order[1]: "T2", order[2]: "autres"}
+    out: dict[int, tuple[str, float]] = {}
+    for n, tid in enumerate(ids):
+        d = np.sqrt(np.sum((centers - x[n]) ** 2, axis=1))
+        own = d[labels[n]]
+        other = np.min(np.delete(d, labels[n]))
+        conf = float(max(0.0, min(1.0, 1.0 - own / max(other, 1e-6))))
+        out[tid] = (names[labels[n]], round(conf, 3))
+    return out
+
+
+def orient_teams(groups: dict[int, tuple[str, float]],
+                 mean_x: dict[int, float]) -> dict[int, tuple[str, float]]:
+    """Décide qui est A (défend x = 0) : le groupe dont les joueurs sont en
+    moyenne les plus proches de x = 0. Hypothèse affichée dans le rapport :
+    pas de changement de côté pendant la vidéo."""
+    def avg(name: str) -> float:
+        xs = [mean_x[t] for t, (g, _c) in groups.items() if g == name and t in mean_x]
+        return float(np.mean(xs)) if xs else math.inf
+    a_is_t1 = avg("T1") <= avg("T2")
+    rename = {"T1": "A" if a_is_t1 else "B", "T2": "B" if a_is_t1 else "A"}
+    return {t: (rename.get(g, g), c) for t, (g, c) in groups.items()}
+
+
+def sample_team_features(proxy: Path, tracks: Sequence[Any],
+                         keep: Callable[[Any, int], bool],
+                         per_track: int = 6) -> dict[int, np.ndarray]:
+    """Lit le proxy UNE fois et mesure la couleur du torse de chaque piste
+    gardée, sur au plus `per_track` images réparties sur sa durée."""
+    import cv2
+
+    wanted: dict[int, list[tuple[int, tuple[float, float, float, float]]]] = {}
+    for t in tracks:
+        idx = [i for i in range(len(t.frames)) if keep(t, i)]
+        if not idx:
+            continue
+        pick = [idx[int(j)] for j in np.linspace(0, len(idx) - 1, min(per_track, len(idx)))]
+        for i in pick:
+            wanted.setdefault(t.frames[i], []).append((t.track_id, t.boxes[i]))
+    samples: dict[int, list[np.ndarray]] = {}
+    if not wanted:
+        return {}
+    cap = cv2.VideoCapture(str(proxy))
+    try:
+        for frame_index in sorted(wanted):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+            ok, frame = cap.read()
+            if not ok:
+                continue
+            for tid, box in wanted[frame_index]:
+                f = torso_feature(frame, box)
+                if f is not None:
+                    samples.setdefault(tid, []).append(f)
+    finally:
+        cap.release()
+    return {tid: np.median(np.array(v), axis=0) for tid, v in samples.items()}
+
+
+# ── Assemblage des statistiques ──────────────────────────────────────────────
+
+def _round_xy(p: np.ndarray) -> list[float] | None:
+    if p is None or not np.all(np.isfinite(p)):
+        return None
+    return [round(float(p[0]), 2), round(float(p[1]), 2)]
+
+
+def _heat(points: np.ndarray, length_m: float, width_m: float) -> list[list[float]]:
+    grid = np.zeros((HEAT_ROWS, HEAT_COLS), dtype=np.float64)
+    pts = points[np.all(np.isfinite(points), axis=1)] if len(points) else points
+    for x, y in pts:
+        c = int(min(HEAT_COLS - 1, max(0, x / length_m * HEAT_COLS)))
+        r = int(min(HEAT_ROWS - 1, max(0, y / width_m * HEAT_ROWS)))
+        grid[r, c] += 1
+    peak = grid.max()
+    if peak > 0:
+        grid /= peak
+    return [[round(float(v), 3) for v in row] for row in grid]
+
+
+def _event_dict(e: Any) -> dict[str, Any]:
+    return {
+        "t_ms": int(e.t_ms), "type": e.type, "side": e.side, "track_id": e.track_id,
+        "x_m": e.x_m, "y_m": e.y_m, "end_x_m": e.end_x_m, "end_y_m": e.end_y_m,
+        "confidence": round(float(e.confidence), 3), "outcome": e.outcome, "xg": e.xg,
+        "source": "auto",
+    }
+
+
+def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
+                 step_fps: float, width: int, height: int,
+                 team_overrides: dict[int, str] | None = None,
+                 team_features: dict[int, np.ndarray] | None = None,
+                 audio_peaks_s: Sequence[float] | None = None,
+                 names: dict[int, str] | None = None) -> dict[str, Any]:
+    """Construit les données du studio à partir d'un résultat de détection.
+
+    `team_features` peut être fourni (tests) ; sinon il est mesuré sur le
+    proxy. `team_overrides` porte les corrections faites dans le lecteur
+    ({piste: « A », « B » ou « autres »}) : elles priment, avec une confiance
+    de 1 et la source « validated ».
+    """
+    calib = result.calibration
+    membership = result.membership
+    mf = match_frame(getattr(venue_map, "pitch_polygon_m", []) if venue_map else [])
+    frames_idx = sorted(calib.frames) if calib is not None else sorted(
+        {f for t in result.tracks for f in t.frames})
+    pos_of = {f: n for n, f in enumerate(frames_idx)}
+    n = len(frames_idx)
+    dt = 1.0 / max(1e-6, step_fps)
+
+    def in_match(t: Any, i: int) -> bool:
+        if membership is None:
+            return True
+        flags = membership.in_match.get(t.track_id)
+        return bool(flags[i]) if flags is not None and i < len(flags) else False
+
+    # Positions au sol, dans le repère du match.
+    local_pos: dict[int, np.ndarray] = {}
+    mean_x: dict[int, float] = {}
+    presence: dict[int, int] = {}
+    for t in result.tracks:
+        pts = membership.positions_m.get(t.track_id) if membership is not None else None
+        arr = np.full((n, 2), np.nan)
+        count = 0
+        for i, f in enumerate(t.frames):
+            if f not in pos_of or not in_match(t, i):
+                continue
+            count += 1
+            if pts is not None and mf is not None and i < len(pts) and np.all(np.isfinite(pts[i])):
+                arr[pos_of[f]] = mf.to_local(np.asarray(pts[i]))[0]
+        presence[t.track_id] = count
+        if count:
+            local_pos[t.track_id] = arr
+            xs = arr[:, 0][np.isfinite(arr[:, 0])]
+            if len(xs):
+                mean_x[t.track_id] = float(np.mean(xs))
+
+    # Équipes.
+    if team_features is None:
+        team_features = sample_team_features(proxy, result.tracks, in_match)
+    weights = {tid: float(c) for tid, c in presence.items()}
+    groups = cluster_teams({t: team_features.get(t) for t in local_pos}, weights)
+    teams = orient_teams(groups, mean_x)
+    team_source: dict[int, str] = {t: "auto" for t in teams}
+    for tid, label in (team_overrides or {}).items():
+        teams[int(tid)] = (label, 1.0)
+        team_source[int(tid)] = "validated"
+    sides = {t: g for t, (g, _c) in teams.items() if g in TEAM_LABELS}
+
+    # Ballon au sol (hypothèse : ballon au sol ; un ballon en l'air est mal
+    # placé — dit dans le rapport).
+    ball_m = np.full((n, 2), np.nan)
+    ball_px: dict[int, list[float]] = {}
+    for d in sorted(result.ball_detections, key=lambda d: -d.conf):
+        if d.frame not in pos_of or d.frame in ball_px:
+            continue
+        ball_px[d.frame] = [round(d.x1, 1), round(d.y1, 1), round(d.x2, 1), round(d.y2, 1)]
+        fc = calib.frames.get(d.frame) if calib is not None else None
+        if fc is not None and fc.calibrated and fc.projection is not None and mf is not None:
+            g = fc.projection.image_to_ground(np.array([[(d.x1 + d.x2) / 2.0, d.y2]]))[0]
+            if np.all(np.isfinite(g)):
+                ball_m[pos_of[d.frame]] = mf.to_local(g)[0]
+
+    players_m = {t: local_pos[t] for t in sides}
+    events: list[dict[str, Any]] = []
+    segments: list[Any] = []
+    if mf is not None and players_m:
+        carrier = carrier_series(ball_m, players_m)
+        segments = possession_segments(carrier, sides, dt)
+        for e in detect_passes(carrier, sides, ball_m, dt):
+            events.append(_event_dict(e))
+        for e in detect_shots(ball_m, carrier, sides, dt, mf.length_m, mf.width_m):
+            events.append(_event_dict(e))
+        for e in detect_goals(ball_m, carrier, sides, dt, mf.length_m, mf.width_m,
+                              audio_peaks_s=list(audio_peaks_s or [])):
+            events.append(_event_dict(e))
+    else:
+        carrier = np.full(n, NO_CARRIER)
+    # Les horodatages d'events.py partent de l'indice 0 de la frise : on les
+    # recale sur le temps vidéo de l'image analysée correspondante.
+    t0_ms = frames_idx[0] / fps * 1000.0 if frames_idx else 0.0
+    for e in events:
+        e["t_ms"] = int(e["t_ms"] + t0_ms)
+    events.sort(key=lambda e: e["t_ms"])
+    for p in audio_peaks_s or []:
+        events.append({"t_ms": int(p * 1000), "type": "pic_sonore", "side": None,
+                       "track_id": None, "confidence": 0.3, "source": "auto"})
+    events.sort(key=lambda e: e["t_ms"])
+
+    # Qualité des données : ce qu'on sait et ce qu'on ne sait pas.
+    lengths = [len(t.frames) for t in result.tracks if presence.get(t.track_id)]
+    calibrated_rate = float(calib.calibrated_rate) if calib is not None else 0.0
+    track_median = float(np.median(lengths)) if lengths else 0.0
+    indicative = calibrated_rate < CALIBRATION_MIN_RATE or track_median < TRACK_MIN_FRAMES
+    base_conf = round(min(calibrated_rate, min(1.0, track_median / TRACK_MIN_FRAMES)), 3)
+    quality = {
+        "calibrated_rate": round(calibrated_rate, 3),
+        "calibration_method": getattr(calib, "method", None),
+        "track_median_frames": track_median,
+        "tracks_in_match": len(local_pos),
+        "indicative": indicative,
+        "confidence": base_conf,
+        "notes": [
+            "Équipes devinées à la couleur des maillots : à valider dans le lecteur.",
+            "Ballon supposé au sol : un ballon en l'air est mal placé.",
+            "Pas de changement de côté supposé pendant la vidéo.",
+        ] + (["Calibration < 60 % du temps ou pistes courtes : chiffres indicatifs."]
+             if indicative else []),
+    }
+    if mf is None:
+        quality["notes"].append("Sans terrain loué délimité : distances, passes et tirs non mesurables.")
+
+    # Statistiques par équipe et par piste.
+    share_a, share_b, share_conf = possession_share(segments) if segments else (None, None, 0.0)
+    team_stats: dict[str, dict[str, Any]] = {}
+    for side in TEAM_LABELS:
+        team_events = [e for e in events if e.get("side") == side]
+        dist = 0.0
+        for tid, s in sides.items():
+            if s == side:
+                pts = local_pos[tid]
+                ok = np.all(np.isfinite(pts), axis=1)
+                if ok.sum() >= 2:
+                    dist += movement_stats(pts[ok], dt).distance_m
+        all_pts = np.concatenate([local_pos[t] for t, s in sides.items() if s == side]) \
+            if any(s == side for s in sides.values()) else np.zeros((0, 2))
+        team_stats[side] = {
+            # Pourcentage (0-100), None si moins de 40 % du temps attribué
+            # (events.possession_share : « non mesurable » plutôt que faux).
+            "possession": share_a if side == "A" else share_b,
+            "possession_confidence": share_conf,
+            "passes": sum(1 for e in team_events if e["type"] == "pass"),
+            "passes_failed": sum(1 for e in team_events if e["type"] == "pass_failed"),
+            "shots": sum(1 for e in team_events if e["type"] == "shot"),
+            "goals": sum(1 for e in team_events if e["type"] == "goal"),
+            "xg": round(sum(e.get("xg") or 0.0 for e in team_events if e["type"] == "shot"), 2),
+            "distance_m": round(dist, 1) if mf is not None else None,
+            "heatmap": _heat(all_pts, mf.length_m, mf.width_m) if mf is not None else None,
+            "confidence": base_conf,
+            "source": "auto",
+        }
+
+    players: list[dict[str, Any]] = []
+    for tid, (team, conf) in teams.items():
+        seconds = presence.get(tid, 0) * dt
+        if seconds < PLAYER_MIN_SECONDS:
+            continue
+        pts = local_pos.get(tid, np.zeros((0, 2)))
+        ok = np.all(np.isfinite(pts), axis=1)
+        mv = movement_stats(pts[ok], dt) if ok.sum() >= 2 else None
+        mine = [e for e in events if e.get("track_id") == tid]
+        players.append({
+            "track_id": tid, "name": (names or {}).get(tid, f"Piste {tid}"),
+            "team": team, "team_confidence": conf, "team_source": team_source.get(tid),
+            "seconds": round(seconds, 1),
+            "distance_m": round(mv.distance_m, 1) if mv else None,
+            "top_speed_kmh": round(mv.top_speed_kmh, 1) if mv else None,
+            "sprints": mv.sprints if mv else None,
+            "passes": sum(1 for e in mine if e["type"] == "pass"),
+            "shots": sum(1 for e in mine if e["type"] == "shot"),
+            "goals": sum(1 for e in mine if e["type"] == "goal"),
+            "heatmap": _heat(pts, mf.length_m, mf.width_m) if mf is not None else None,
+            "confidence": round(min(base_conf, conf if team_source.get(tid) == "auto" else 1.0), 3),
+        })
+    players.sort(key=lambda p: (p["team"], -p["seconds"]))
+
+    # Images analysées, pour le lecteur (compact).
+    by_frame: dict[int, list[list[Any]]] = {}
+    for t in result.tracks:
+        team = teams.get(t.track_id, ("hors", 0.0))[0]
+        for i, (f, box) in enumerate(zip(t.frames, t.boxes)):
+            label = team if in_match(t, i) else "hors"
+            by_frame.setdefault(f, []).append(
+                [t.track_id, *(round(float(v), 1) for v in box), label])
+    timeline = []
+    for k, f in enumerate(frames_idx):
+        fc = calib.frames.get(f) if calib is not None else None
+        timeline.append({
+            "f": f, "t_ms": int(f / fps * 1000),
+            "boxes": by_frame.get(f, []),
+            "ball": ball_px.get(f),
+            "ball_m": _round_xy(ball_m[k]),
+            "xy": {str(t): _round_xy(p[k]) for t, p in players_m.items()
+                   if np.all(np.isfinite(p[k]))},
+            "carrier": int(carrier[k]) if k < len(carrier) else NO_CARRIER,
+            "calibrated": bool(fc.calibrated) if fc is not None else False,
+        })
+
+    template = []
+    if venue_map is not None and mf is not None:
+        from ..calibration import marking_segments
+        for x1, y1, x2, y2 in marking_segments(venue_map):
+            a, b = mf.to_local(np.array([[x1, y1], [x2, y2]]))
+            if np.all(np.isfinite(a)) and np.all(np.isfinite(b)):
+                template.append([round(float(a[0]), 2), round(float(a[1]), 2),
+                                 round(float(b[0]), 2), round(float(b[1]), 2)])
+
+    return {
+        "version": 1,
+        "meta": {"fps": fps, "step_fps": step_fps, "width": width, "height": height,
+                 "length_m": mf.length_m if mf else None,
+                 "width_m": mf.width_m if mf else None},
+        "quality": quality,
+        "teams": {str(t): {"team": g, "confidence": c, "source": team_source.get(t)}
+                  for t, (g, c) in teams.items()},
+        "team_stats": team_stats,
+        "players": players,
+        "events": events,
+        "possession": [{"start_ms": int(s.start_ms + t0_ms), "end_ms": int(s.end_ms + t0_ms),
+                        "side": s.side, "confidence": round(float(s.confidence), 3)}
+                       for s in segments],
+        "timeline": timeline,
+        "template_local": template,
+    }

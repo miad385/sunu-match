@@ -1,0 +1,163 @@
+"""Studio local (C10, D-33) : repère du match, équipes, assemblage des stats."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from eav.studio.analysis import (
+    build_studio,
+    cluster_teams,
+    match_frame,
+    orient_teams,
+    torso_feature,
+)
+
+LOUE_SNBOYS = [(33.75, 52.75), (67.5, 52.75), (67.5, 105.5), (33.75, 105.5)]
+
+
+def test_repere_du_match_snboys() -> None:
+    """Le quart sud-est : la longueur suit y (buts au nord et au sud)."""
+    mf = match_frame(LOUE_SNBOYS)
+    assert mf is not None
+    assert mf.length_m == pytest.approx(52.75)
+    assert mf.width_m == pytest.approx(33.75)
+    local = mf.to_local(np.array([[33.75, 52.75], [67.5, 105.5], [50.0, 80.0]]))
+    assert local[0] == pytest.approx([0.0, 0.0])
+    assert local[1] == pytest.approx([52.75, 33.75])
+    assert local[2] == pytest.approx([27.25, 16.25])
+
+
+def test_repere_sans_polygone() -> None:
+    assert match_frame([]) is None
+
+
+def test_couleur_du_torse_ignore_le_vert_et_la_tete() -> None:
+    """Une chasuble rouge sur fond de pelouse : la couleur mesurée est rouge,
+    et le haut de la boîte (tête) n'entre pas dans la mesure."""
+    import cv2
+
+    img = np.zeros((200, 200, 3), dtype=np.uint8)
+    img[:] = (40, 140, 40)                 # pelouse (BGR)
+    img[40:80, 80:120] = (255, 255, 255)   # tête et haut de boîte : blanc
+    img[84:150, 80:120] = (30, 30, 220)    # torse rouge
+    f = torso_feature(img, (80, 40, 120, 200))
+    assert f is not None
+    red = cv2.cvtColor(np.uint8([[[30, 30, 220]]]), cv2.COLOR_BGR2LAB)[0, 0].astype(float)
+    assert np.allclose(f, red, atol=8), (f, red)
+
+
+def test_equipes_par_couleur() -> None:
+    """6 chasubles jaunes, 6 vertes, 1 arbitre noir : deux équipes et
+    « autres » ; l'équipe proche de x = 0 devient A."""
+    import cv2
+
+    def lab(bgr: tuple[int, int, int]) -> np.ndarray:
+        return cv2.cvtColor(np.uint8([[bgr]]), cv2.COLOR_BGR2LAB)[0, 0].astype(float)
+
+    rng = np.random.default_rng(3)
+    feats: dict[int, np.ndarray] = {}
+    for t in range(6):
+        feats[t] = lab((30, 220, 230)) + rng.normal(0, 3, 3)       # jaune
+    for t in range(6, 12):
+        feats[t] = lab((60, 160, 30)) + rng.normal(0, 3, 3)        # vert
+    feats[12] = lab((20, 20, 20))                                  # noir
+    groups = cluster_teams(feats, {t: 100.0 for t in range(12)} | {12: 30.0})
+    jaunes = {groups[t][0] for t in range(6)}
+    verts = {groups[t][0] for t in range(6, 12)}
+    assert len(jaunes) == 1 and len(verts) == 1 and jaunes != verts
+    assert groups[12][0] == "autres"
+    mean_x = {t: 10.0 for t in range(6)} | {t: 40.0 for t in range(6, 12)}
+    oriented = orient_teams(groups, mean_x)
+    assert {oriented[t][0] for t in range(6)} == {"A"}
+    assert {oriented[t][0] for t in range(6, 12)} == {"B"}
+
+
+def test_trop_peu_de_pistes_pour_les_equipes() -> None:
+    groups = cluster_teams({1: np.zeros(3), 2: np.ones(3)})
+    assert {g for g, _c in groups.values()} == {"inconnu"}
+
+
+def _faux_resultat() -> SimpleNamespace:
+    """Deux équipes de 3 pistes et un ballon qui passe d'un joueur à l'autre
+    de la même équipe : une passe doit apparaître."""
+    n = 60
+    frames = list(range(0, n * 5, 5))           # analysé 1 image sur 5 (25 → 5 i/s)
+    from eav.calibration import CalibrationResult, FrameCalibration, MembershipResult
+
+    class Proj:
+        """Projection identité image → repère du grand terrain (mètres)."""
+
+        def image_to_ground(self, px: np.ndarray) -> np.ndarray:
+            return np.asarray(px, dtype=np.float64).reshape(-1, 2)
+
+        def ground_to_image(self, pts: np.ndarray) -> np.ndarray:
+            return np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+
+    calib = CalibrationResult(
+        frames={f: FrameCalibration(f, Proj(), 0.9, 1.0, True, "lignes") for f in frames},
+        method="landmarks", calibrated_rate=1.0)
+    membership = MembershipResult()
+    tracks = []
+    # Repère du grand terrain : le quart sud-est de SN Boys.
+    starts = {1: (40.0, 60.0), 2: (45.0, 62.0), 3: (50.0, 64.0),
+              4: (40.0, 95.0), 5: (45.0, 97.0), 6: (50.0, 99.0)}
+    for tid, (x, y) in starts.items():
+        pos = np.array([[x + 0.05 * k, y] for k in range(n)])
+        tracks.append(SimpleNamespace(track_id=tid, frames=frames,
+                                      boxes=[(0.0, 0.0, 10.0, 30.0)] * n))
+        membership.in_match[tid] = [True] * n
+        membership.positions_m[tid] = pos
+    # Ballon : chez la piste 1 (40, 60) puis chez la piste 2 (45, 62).
+    balls = []
+    for k, f in enumerate(frames):
+        bx, by = (40.0 + 0.05 * k, 60.0) if k < 30 else (45.0 + 0.05 * k, 62.0)
+        balls.append(SimpleNamespace(frame=f, conf=0.9, x1=bx - 0.1, y1=by - 0.2,
+                                     x2=bx + 0.1, y2=by))
+    return SimpleNamespace(tracks=tracks, ball_detections=balls,
+                           calibration=calib, membership=membership)
+
+
+def test_studio_de_bout_en_bout_sur_un_faux_match() -> None:
+    result = _faux_resultat()
+    vm = SimpleNamespace(pitch_polygon_m=LOUE_SNBOYS, length_m=105.5, width_m=67.5,
+                         marking_template="full_11", custom_lines=[], pitch_lines=[])
+    feats = {t: np.array([60.0, 200.0, 180.0]) for t in (1, 2, 3)} | \
+            {t: np.array([60.0, 90.0, 160.0]) for t in (4, 5, 6)}
+    data = build_studio(result, proxy=None, venue_map=vm, fps=25.0, step_fps=5.0,
+                        width=1280, height=720, team_features=feats,
+                        audio_peaks_s=[3.0])
+    json.dumps(data)  # sérialisable tel quel
+    assert data["meta"]["length_m"] == pytest.approx(52.75)
+    assert data["quality"]["calibrated_rate"] == 1.0
+    teams = {int(k): v["team"] for k, v in data["teams"].items()}
+    assert teams[1] == teams[2] == teams[3]
+    assert teams[4] == teams[5] == teams[6] != teams[1]
+    # Les pistes 1-3 sont près de y = 60 (x local ~ 7 m) : elles défendent x = 0.
+    assert teams[1] == "A"
+    passes = [e for e in data["events"] if e["type"] == "pass"]
+    assert passes and passes[0]["side"] == "A" and passes[0]["track_id"] == 1
+    assert data["team_stats"]["A"]["passes"] >= 1
+    assert data["team_stats"]["A"]["possession"] is not None
+    assert any(e["type"] == "pic_sonore" for e in data["events"])
+    assert len(data["timeline"]) == 60 and data["timeline"][0]["xy"]
+    assert data["players"], "pistes de plus de 10 s attendues dans le tableau"
+    # Correction manuelle : priorité, confiance 1, source « validated ».
+    fixed = build_studio(result, proxy=None, venue_map=vm, fps=25.0, step_fps=5.0,
+                         width=1280, height=720, team_features=feats,
+                         team_overrides={4: "autres"})
+    assert fixed["teams"]["4"] == {"team": "autres", "confidence": 1.0, "source": "validated"}
+
+
+def test_studio_sans_terrain_loue_dit_non_mesurable() -> None:
+    result = _faux_resultat()
+    vm = SimpleNamespace(pitch_polygon_m=[], length_m=105.5, width_m=67.5,
+                         marking_template="full_11", custom_lines=[], pitch_lines=[])
+    data = build_studio(result, proxy=None, venue_map=vm, fps=25.0, step_fps=5.0,
+                        width=1280, height=720,
+                        team_features={t: np.array([60.0, 128.0 + t, 128.0]) for t in range(1, 7)})
+    assert data["team_stats"]["A"]["distance_m"] is None
+    assert any("non mesurables" in n for n in data["quality"]["notes"])

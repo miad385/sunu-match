@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUNU MATCH — Configuration du match</title>
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<header><div class="logo"></div><h1>SUNU MATCH — Studio</h1><span class="grow"></span>
+  <span class="muted" id="vname"></span></header>
+<main class="steps">
+
+<section class="step on" id="s1"><div class="card">
+  <h2>Le match</h2>
+  <div class="row">
+    <label for="format">Format</label><select id="format">
+      <option value="11x11">11 contre 11</option><option value="9x9">9 contre 9</option>
+      <option value="8x8">8 contre 8</option><option value="7x7">7 contre 7</option>
+      <option value="5x5">5 contre 5</option><option value="futsal">Futsal</option>
+      <option value="custom">Personnalisé</option>
+    </select>
+    <label id="customCount" hidden>Joueurs par équipe <input id="players" type="number" min="1" max="30"></label>
+  </div>
+  <label class="choice"><input type="radio" name="area" value="whole" checked> Le match occupe tout le terrain</label>
+  <label class="choice"><input type="radio" name="area" value="rental"> Une partie d’un grand terrain</label>
+  <h3>Caméra</h3>
+  <label class="choice reco"><input type="radio" name="cap" value="fixed_wide" checked>
+    Plan fixe, large et en hauteur — recommandé</label>
+  <label class="choice"><input type="radio" name="cap" value="broadcast"> Diffusion, panoramique et zoom</label>
+  <label class="choice"><input type="radio" name="cap" value="overhead"> Drone ou vue du dessus</label>
+  <label class="choice"><input type="radio" name="cap" value="handheld"> Caméra à la main</label>
+  <p class="muted" id="profileHelp"></p>
+  <p><button class="primary" onclick="go(2)" id="matchNext" disabled>Configurer le terrain</button></p>
+</div></section>
+
+<section class="step" id="s2"><div class="card">
+  <h2>2. Le terrain et ta position</h2>
+  <p class="muted" id="venueInfo"></p>
+  <div class="row noprint" id="venueForm">
+    <label>Longueur (m) <input id="L" type="number" value="105" step="0.1" min="10" max="130"></label>
+    <label>Largeur (m) <input id="W" type="number" value="68" step="0.1" min="5" max="100"></label>
+    <label>Lignes <select id="marking"><option value="full_11">Football 11</option>
+      <option value="full_9">Football 9</option><option value="full_7">Football 7</option>
+      <option value="full_5">Football 5</option><option value="futsal">Futsal</option>
+      <option value="none">Aucune</option><option value="custom" hidden>Complexe personnalisé</option></select></label>
+    <button id="zone" onclick="mode='zone'">Tracer le terrain loué (2 coins)</button>
+    <button id="spot" onclick="mode='spot'">Placer la caméra</button>
+    <label id="unknownSpot"><input type="checkbox" id="nospot"> Poste inconnu</label>
+  </div>
+  <canvas id="schema" width="420" height="640" style="max-width:100%;background:#14532d;border-radius:8px;margin-top:10px"></canvas>
+  <p class="muted">Repère : x de l'ouest (0) à l'est, y du nord (0) au sud. Terrain loué en bleu,
+    caméra en rouge.</p>
+  <p><button onclick="go(1)">Retour</button> <button class="primary" onclick="go(3)">Continuer</button></p>
+</div></section>
+
+<section class="step" id="s3"><div class="card">
+  <h2>3. Touche les repères sur l'image</h2>
+  <p class="muted" id="need"></p>
+  <div class="row">Instant : <input type="range" id="t" min="0" max="1000" value="0" style="flex:1">
+    <span id="tlabel">00:00</span> <button onclick="loadFrame()">Charger l'image</button></div>
+  <div class="row" style="margin:8px 0">Repère à toucher :
+    <select id="lmName"></select>
+    <button onclick="undo()">Annuler le dernier point</button>
+    <button onclick="preview()">Vérifier les lignes</button>
+    <span id="err" class="pill"></span></div>
+  <div class="grid2">
+    <div class="stage" id="stage"><img id="frame" alt=""><canvas id="over"></canvas></div>
+    <div><canvas id="mini" width="300" height="460" style="width:100%;background:#14532d;border-radius:8px"></canvas>
+      <p class="muted">Le repère choisi clignote sur le schéma. Instants déjà posés :</p>
+      <div id="groups" class="muted"></div></div>
+  </div>
+  <p><button onclick="go(2)">Retour</button>
+     <button class="primary" id="launch" onclick="launch()">Lancer l'analyse</button></p>
+</div></section>
+
+<section class="step" id="s4"><div class="card">
+  <h2>4. Analyse</h2>
+  <p id="status">Analyse en cours… La détection tourne sur la carte graphique : compte environ
+    1 minute de calcul par minute de vidéo.</p>
+</div></section>
+</main>
+<script>
+"use strict";
+var info = null, venue = null, mode = null, zoneClicks = [], landmarks = [], frameMs = 0;
+var schemaSegments = [];
+function profile() { return document.querySelector("input[name=cap]:checked").value; }
+function area() { return document.querySelector("input[name=area]:checked").value; }
+function dimensionsValid() { return $("L").checkValidity() && $("W").checkValidity() && +$("L").value >= 10 && +$("W").value >= 5; }
+
+async function updateGeometry() {
+  if (!venue || !dimensionsValid()) return;
+  const response = await fetch("/api/geometry", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(venue)});
+  if (!response.ok) throw new Error("Impossible de dessiner le terrain.");
+  const data = await response.json();
+  info.landmark_names = data.names;
+  schemaSegments = data.segments;
+  if (profile() === "overhead") {
+    info.landmark_names = Object.fromEntries(Object.entries(data.names).filter(([name]) => name.startsWith("corner_")));
+  }
+}
+
+function applyFormat() {
+  const format = $("format").value;
+  $("customCount").hidden = format !== "custom";
+  if (info.venue) return;
+  const [length, width, marking] = info.formats[format];
+  $("L").value = length; $("W").value = width; $("marking").value = marking;
+  $("L").min = format === "11x11" ? 90 : 10; $("L").max = format === "11x11" ? 120 : 130;
+  $("W").min = format === "11x11" ? 45 : 5; $("W").max = format === "11x11" ? 90 : 100;
+}
+$("format").addEventListener("change", applyFormat);
+document.querySelectorAll("input[name=cap]").forEach(input => input.addEventListener("change", () => {
+  $("profileHelp").textContent = info.profiles[profile()];
+}));
+["L", "W", "marking", "nospot"].forEach(id => $(id).addEventListener("change", () => {
+  buildVenue(); updateGeometry().then(drawSchema).catch(error => alert(error.message));
+}));
+
+var NAMES = { corner_nw: "coin nord-ouest", corner_ne: "coin nord-est", corner_se: "coin sud-est",
+  corner_sw: "coin sud-ouest", center: "point central", mid_west: "milieu ligne ouest",
+  mid_east: "milieu ligne est", penalty_north: "point de penalty nord", penalty_south: "point de penalty sud",
+  circle_north: "rond central (nord)", circle_south: "rond central (sud)",
+  circle_west: "rond central (ouest)", circle_east: "rond central (est)" };
+function label(k) { return NAMES[k] || k.replace("pitch_corner_", "coin du terrain loué n° "); }
+function $(id) { return document.getElementById(id); }
+
+async function go(n) {
+  if (n === 2 || n === 3) {
+    buildVenue();
+    if (!dimensionsValid()) { alert("Vérifie les dimensions du terrain."); return; }
+    if (n === 3 && !venueReady()) { alert("Trace le terrain loué (2 coins) avant de continuer."); return; }
+    try { await updateGeometry(); } catch (error) { alert(error.message); return; }
+  }
+  document.querySelectorAll(".step").forEach(function (s) { s.classList.remove("on"); });
+  $("s" + n).classList.add("on");
+  if (n === 2) drawSchema();
+  if (n === 3) enterLandmarks();
+}
+
+function venueReady() { return venue && venue.pitch_polygon_m && venue.pitch_polygon_m.length >= 4; }
+
+function buildVenue() {
+  const L = +$("L").value, W = +$("W").value;
+  venue = {...(venue || info.venue)};
+  venue.length_m = L; venue.width_m = W; venue.marking_template = $("marking").value;
+  $("zone").hidden = area() !== "rental" || Boolean(info.venue);
+  $("spot").hidden = profile() === "overhead" || Boolean(info.venue?.spot);
+  $("unknownSpot").hidden = profile() === "overhead";
+  if (area() === "whole") venue.pitch_polygon_m = [[0, 0], [W, 0], [W, L], [0, L]];
+  else if (!info.venue && zoneClicks.length === 2) {
+    const [a, b] = zoneClicks;
+    const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+    venue.pitch_polygon_m = x1 > x0 && y1 > y0 ? [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] : [];
+  } else if (!info.venue) venue.pitch_polygon_m = [];
+  if ($("nospot").checked || profile() === "overhead") delete venue.spot;
+}
+
+function schemaXf(cv) {
+  var L = venue ? venue.length_m : parseFloat($("L").value), W = venue ? venue.width_m : parseFloat($("W").value);
+  var s = Math.min((cv.width - 20) / W, (cv.height - 20) / L);
+  return { s: s, ox: 10, oy: 10, L: L, W: W };
+}
+
+function drawPitchSchema(cv, highlight) {
+  var ctx = cv.getContext("2d"), f = schemaXf(cv);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (const [x0, y0, x1, y1] of schemaSegments) {
+    ctx.moveTo(f.ox + x0 * f.s, f.oy + y0 * f.s);
+    ctx.lineTo(f.ox + x1 * f.s, f.oy + y1 * f.s);
+  }
+  ctx.stroke();
+  if (venue && venue.pitch_polygon_m) {
+    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 3; ctx.beginPath();
+    venue.pitch_polygon_m.forEach(function (p, i) {
+      var x = f.ox + p[0] * f.s, y = f.oy + p[1] * f.s; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    });
+    ctx.closePath(); ctx.stroke();
+  }
+  if (venue && venue.spot) {
+    ctx.fillStyle = "#ef4444"; ctx.beginPath();
+    ctx.arc(f.ox + venue.spot.x_m * f.s, f.oy + venue.spot.y_m * f.s, 6, 0, 7); ctx.fill();
+  }
+  if (highlight && info.landmark_names[highlight]) {
+    var p = info.landmark_names[highlight];
+    ctx.strokeStyle = "#facc15"; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.arc(f.ox + p[0] * f.s, f.oy + p[1] * f.s, 9, 0, 7); ctx.stroke();
+  }
+  return f;
+}
+
+function drawSchema() { drawPitchSchema($("schema")); }
+
+$("schema").addEventListener("click", function (ev) {
+  if (!mode || (mode === "spot" && profile() === "overhead") ||
+      (info.venue && (mode === "zone" || info.venue.spot))) return;
+  var cv = this, r = cv.getBoundingClientRect(), f = schemaXf(cv);
+  var x = ((ev.clientX - r.left) * cv.width / r.width - f.ox) / f.s;
+  var y = ((ev.clientY - r.top) * cv.height / r.height - f.oy) / f.s;
+  x = Math.max(0, Math.min(f.W, x)); y = Math.max(0, Math.min(f.L, y));
+  buildVenue();
+  if (mode === "spot") {
+    $("nospot").checked = false;
+    venue.spot = { x_m: Math.round(x * 10) / 10, y_m: Math.round(y * 10) / 10, height_m: 1.6 };
+  }
+  else { zoneClicks.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10]); if (zoneClicks.length > 2) zoneClicks = zoneClicks.slice(-2); buildVenue(); }
+  updateGeometry().then(drawSchema).catch(error => alert(error.message));
+});
+
+function needCount() { return venue && venue.spot && profile() !== "overhead" ? 3 : 4; }
+
+function enterLandmarks() {
+  var sel = $("lmName"); sel.innerHTML = "";
+  Object.keys(info.landmark_names).forEach(function (k) {
+    var o = document.createElement("option"); o.value = k; o.textContent = label(k); sel.appendChild(o);
+  });
+  $("need").textContent = "Il faut au moins " + needCount() + " repères par instant (" +
+    (venue.spot ? "poste de caméra connu" : "poste inconnu") + "), jamais 3 alignés. " +
+    info.profiles[profile()];
+  $("t").max = Math.max(0, info.duration_ms - 50);
+  if (!$("frame").src) loadFrame();
+  drawMini();
+}
+
+function drawMini() { drawPitchSchema($("mini"), $("lmName").value); }
+$("lmName").addEventListener("change", drawMini);
+$("t").addEventListener("input", function () { $("tlabel").textContent = StudioFmt(+this.value); });
+function StudioFmt(ms) { var s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
+
+function loadFrame() {
+  frameMs = +$("t").value;
+  $("frame").onload = function () { sizeOverlay(); drawOverlay(); };
+  $("frame").src = "/api/frame.jpg?t_ms=" + frameMs + "&_=" + Date.now();
+}
+
+function sizeOverlay() { var img = $("frame"), cv = $("over"); cv.width = img.naturalWidth; cv.height = img.naturalHeight; }
+function scale() { return info.width / $("frame").naturalWidth; }
+function frameIndex(ms) { return Math.round(ms / 1000 * info.fps); }
+function current() { var f = frameIndex(frameMs); return landmarks.filter(function (l) { return l.frame === f; }); }
+
+$("over").addEventListener("click", function (ev) {
+  var cv = this, r = cv.getBoundingClientRect(), k = scale();
+  var u = (ev.clientX - r.left) * cv.width / r.width * k, v = (ev.clientY - r.top) * cv.height / r.height * k;
+  var name = $("lmName").value, f = frameIndex(frameMs);
+  landmarks = landmarks.filter(function (l) { return !(l.frame === f && l.name === name); });
+  landmarks.push({ frame: f, t_ms: frameMs, name: name, image: [Math.round(u * 10) / 10, Math.round(v * 10) / 10],
+                   ground: info.landmark_names[name] });
+  var sel = $("lmName"); if (sel.selectedIndex < sel.options.length - 1) sel.selectedIndex += 1;
+  drawMini(); drawOverlay(); listGroups();
+});
+
+function undo() { var f = frameIndex(frameMs), cur = current(); if (!cur.length) return;
+  var last = cur[cur.length - 1]; landmarks = landmarks.filter(function (l) { return l !== last; });
+  drawOverlay(null); listGroups(); }
+
+function drawOverlay(prev) {
+  var cv = $("over"), ctx = cv.getContext("2d"), k = scale();
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (prev && prev.ok) {
+    ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 2;
+    prev.segments.forEach(function (s) { ctx.beginPath(); ctx.moveTo(s[0] / k, s[1] / k); ctx.lineTo(s[2] / k, s[3] / k); ctx.stroke(); });
+    if (prev.zone.length) { ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 3; ctx.beginPath();
+      prev.zone.forEach(function (p, i) { if (i) ctx.lineTo(p[0] / k, p[1] / k); else ctx.moveTo(p[0] / k, p[1] / k); });
+      ctx.closePath(); ctx.stroke(); }
+  }
+  var z = cv.width / Math.max(1, cv.getBoundingClientRect().width);  // taille constante à l'écran
+  current().forEach(function (l) {
+    ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(l.image[0] / k, l.image[1] / k, 6 * z, 0, 7); ctx.fill();
+    ctx.font = "bold " + Math.round(14 * z) + "px system-ui"; ctx.lineWidth = 3 * z; ctx.strokeStyle = "#000";
+    ctx.strokeText(label(l.name), l.image[0] / k + 9 * z, l.image[1] / k - 9 * z);
+    ctx.fillText(label(l.name), l.image[0] / k + 9 * z, l.image[1] / k - 9 * z);
+  });
+}
+
+function listGroups() {
+  var g = {}; landmarks.forEach(function (l) { g[l.t_ms] = (g[l.t_ms] || 0) + 1; });
+  $("groups").innerHTML = Object.keys(g).sort(function (a, b) { return a - b; }).map(function (t) {
+    var ok = g[t] >= needCount();
+    return "<div>" + StudioFmt(+t) + " : " + g[t] + " repère(s) " + (ok ? "✓" : "— il en manque") + "</div>";
+  }).join("") || "Aucun pour l'instant.";
+}
+
+function preview() {
+  var cur = current();
+  if (cur.length < needCount()) { $("err").textContent = "Il faut " + needCount() + " repères à cet instant."; return; }
+  fetch("/api/preview", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ venue: venue, landmarks: cur }) })
+    .then(function (r) { return r.json(); }).then(function (p) {
+      $("err").textContent = !p.ok ? p.message : p.error_px > 15
+        ? "Écart de " + p.error_px + " px : un repère est sans doute mal placé ou mal nommé. Annule-le et recommence."
+        : "Écart des repères : " + p.error_px + " px — vérifie que les lignes blanches tombent juste.";
+      drawOverlay(p);
+    });
+}
+
+function launch() {
+  var g = {}; landmarks.forEach(function (l) { g[l.frame] = (g[l.frame] || 0) + 1; });
+  var groups = Object.keys(g).filter(function (f) { return g[f] >= needCount(); });
+  if (!groups.length) { $("err").textContent = "Place au moins une série complète de repères."; return; }
+  if (["broadcast", "handheld"].includes(profile()) && groups.length < 2 && info.duration_ms > 1000) {
+    $("err").textContent = "Ajoute une série de repères à un autre instant."; return;
+  }
+  const usable = landmarks.filter(l => g[l.frame] >= needCount());
+  const selected = $("format").value;
+  const players = +$("players").value;
+  const format = selected === "custom" && players > 0 ? players + "x" + players : selected;
+  const body = { capture_profile: profile(), format, venue,
+    landmarks: usable.map(l => ({frame: l.frame, name: l.name, image: l.image, ground: l.ground})) };
+  $("launch").disabled = true;
+  fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(r => r.json()).then(p => {
+      if (!p.ok) throw new Error(p.message);
+      go(4); poll();
+    }).catch(error => { $("err").textContent = error.message; $("launch").disabled = false; });
+}
+
+function poll() {
+  fetch("/api/status").then(function (r) { return r.json(); }).then(function (s) {
+    $("status").textContent = s.message;
+    if (s.phase === "ready") { location.href = "/player.html"; return; }
+    if (s.phase !== "error") setTimeout(poll, 3000);
+  });
+}
+
+fetch("/api/setup").then(function (r) { return r.json(); }).then(function (d) {
+  info = d; $("vname").textContent = d.video_name || "";
+  const requested = (d.format || "").replace("v", "x");
+  if (requested in d.formats) $("format").value = requested;
+  applyFormat();
+  if (d.venue) {
+    venue = d.venue;
+    $("L").value = venue.length_m; $("W").value = venue.width_m;
+    $("marking").value = venue.marking_template;
+    $("L").readOnly = true; $("W").readOnly = true; $("marking").disabled = true;
+    $("L").min = 10; $("L").max = 130; $("W").min = 5; $("W").max = 100;
+    $("venueInfo").textContent = "Complexe enregistré. Choisis si le match occupe tout le terrain.";
+  }
+  $("profileHelp").textContent = d.profiles[profile()];
+  $("matchNext").disabled = false;
+}).catch(() => { $("profileHelp").textContent = "Configuration indisponible. Rouvre la vidéo depuis le Studio."; });
+</script>
+</body>
+</html>

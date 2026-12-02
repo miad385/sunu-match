@@ -11,7 +11,7 @@
 | Rôle | Qui | Responsabilité |
 |------|-----|----------------|
 | **Architecte-contrôleur** | Claude | Lit les rapports, **vérifie sur GitHub, jamais sur parole**, tient le registre des écarts, écrit le prompt du cycle suivant, arbitre. N'écrit pas le code de production pendant qu'un constructeur détient le bâton. |
-| **Constructeur** | Kimi **ou** GPT (interchangeables) | Exécute le prompt du cycle, s'autocontrôle, met à jour la passation, pousse, rend un rapport. |
+| **Constructeur** | Kimi, GPT, OpenCode **ou** Antigravity (interchangeables) | Exécute le prompt du cycle, s'autocontrôle, met à jour la passation, pousse, rend un rapport. |
 | **Décideur** | Miad | Transporte les prompts et les rapports, tranche les points d'arrêt. Seul à décider : dépenses, juridique, mise en production, données personnelles, réglages de sécurité. |
 
 ## 2. La règle du bâton : un seul constructeur à la fois
@@ -22,6 +22,10 @@ temps = deux versions du même fichier = travail perdu.
 - Le détenteur du bâton est écrit dans `PASSATION.md` (champ « Détenteur »).
 - On prend le bâton au **début** d'un cycle, on le rend à la **fin**, par un commit poussé.
 - **On ne change de constructeur qu'entre deux cycles, jamais au milieu.**
+- **Deux pistes peuvent avancer en parallèle (D-35)** : la piste locale dans
+  `C:\dev\sunu-match` (prompt `PROMPT-SUIVANT.md`) et la piste en ligne dans
+  le worktree `C:\dev\sunu-match-web` (prompt `PROMPT-WEB.md`). Un bâton par
+  piste, un constructeur par dossier, jamais deux dans le même dossier.
 - Si tu ouvres le dossier et que la passation désigne un autre détenteur avec un
   cycle « en cours » : **arrête-toi** et demande à Miad.
 

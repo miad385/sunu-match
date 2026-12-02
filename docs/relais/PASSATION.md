@@ -7,7 +7,34 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C10** | **Constructeur au choix de Miad** (OpenCode ou Claude) | C9 arrêté à J2 validé et à une partie de J3 (E-049). **C10 = studio d'analyse local + configuration guidée** (D-32, D-33), sur la branche `c10-studio` créée depuis `c9-carte-calibration`. La PR #7 (C9) reste en brouillon : elle sera fusionnée avec C10 | 02/12/2026, 15 h 45 |
+| C10 | Claude (constructeur) | **Terminé** : studio livré sur `c10-studio` (`96f8dda`), PR #8 en brouillon (base `c9-carte-calibration`), CI verte. Jamais essayé sur une vraie vidéo | 02/12/2026, 15 h 45 |
+| **C11** | **GPT (Codex)** | **En cours, J1 et J2 poussés. Reprise à J3** après confirmation d’une vidéo fixe ou arbitrage E-052. | 02/12/2026 |
+| C12 | **Antigravity** — à inscrire à la prise du bâton (piste en ligne, D-35, D-38) | **À prendre** : résultats d'analyse sur la fiche du match en ligne. Dossier `C:\dev\sunu-match-web` (worktree), branche `c12-web`, prompt `PROMPT-WEB.md` | 02/12/2026, 20 h 30 |
+
+## Plan C11
+
+**Point de reprise.** D-36 en place au commit `9ccb486`. `npm run test:local` donne 7 fichiers et 44 tests réussis. La reprise hors GPU donne `120 passed, 1 deselected in 81.16s (0:01:21)`. CUDA actif sur la RTX 4070 Laptop.
+
+- J1, `7f20ee8` : installateur Windows et bibliothèque locale, boîte de dialogue native, progression et annulation. L’installateur PowerShell a créé les deux raccourcis. Le lancement du raccourci du Bureau a affiché l’accueil dans Edge sur `127.0.0.1:48763`. Capture `docs/relais/captures/c11/01-accueil.png` (64 605 octets).
+- J2, `70c23d3` : écran Le match, formats et profils de caméra, traitement de la source jusqu’en 1080p, tuiles 2 × 2. Ruff et 25 tests ciblés verts.
+- `relais-check --full --sans-base` sur `70c23d3` : X1/X2 OK, X3 44 tests, X4 `126 passed, 14 warnings in 130.26s (0:02:10)`. D1 était orange à cet instant, le dernier commit portait le code. La CI GitHub sur ce SHA reste à vérifier.
+- J3 : le fichier fourni dure 5 967,249705 s en 640 × 360 à 25 i/s. Le mouvement mesuré atteint 34,7 px entre 30 et 31 s. Aucune mesure calibrée sur vidéo réelle à ce stade. Le pilotage Windows a été interrompu par Échap avant validation du sélecteur. Reprendre avec un autre fichier fixe ou la décision de Claude pour un essai sous le profil Diffusion.
+
+1. Valider l’environnement de départ, dont CUDA et les tests.
+2. J1 — Réutiliser le Studio existant pour l’installateur Windows, l’accueil, la gestion locale des analyses et la progression.
+3. J2 — Ajouter les formats, les profils de caméra, la détection à 1080p et les tuiles.
+4. J3 — Vérifier l’installation et les deux analyses réelles sur le GPU, puis documenter les mesures et les écarts.
+5. Clôturer sur `c10-studio` avec la passation, le journal, l’autocontrôle et la CI.
+
+## Studio local (C10) — lancement
+
+Dans `C:\dev\sunu-match`, après `git pull` sur `c10-studio` et `.\worker\.venv\Scripts\pip.exe install -e worker` :
+
+```
+.\worker\.venv\Scripts\python.exe -m eav.studio "CHEMIN\video.mp4" --venue-map data\venues\snboys.json --format 8x8
+```
+
+Sans `--venue-map`, la page de configuration demande les dimensions, le terrain loué (2 coins) et le poste. Sortie : dossier `<video>_sunu` à côté de la vidéo (`studio.json`, `player.html`, `rapport.html`, `configuration.json`, `equipes.json`). Rien n'entre dans Git (D-11).
 
 ## Point de reprise après J1
 

@@ -530,3 +530,70 @@ def test_feet_scale_refuse_la_pose_ciel() -> None:
     # Moins de 3 personnes utilisables : on ne juge pas (pas de faux refus).
     assert _feet_scale_ok(proj_vrai, boxes[:2], SPOT, IMG_H)
 
+
+
+def test_ancres_de_reperes_a_plusieurs_instants(world) -> None:
+    """C10 (D-32) : des repères posés à un instant APRÈS le début recalent la
+    caméra à cet instant, même après la coupure de plan (saut de lacet).
+    Mesuré par Claude le 02/12 : sans cette seconde ancre, l'image est dite
+    « calibrée » avec 7,6 à 9,7 m d'erreur au sol (E-050) ; avec elle, 0,72 m
+    à l'ancre puis ~2 m une seconde plus tard."""
+    cut_index = int(CUT_T * FPS) + 5          # juste après la coupure
+
+    def repere(index: int, gx: float, gy: float) -> dict:
+        proj = PoseProjection(world.poses[index], SPOT, IMG_W, IMG_H)
+        u, v = proj.ground_to_image(np.array([[gx, gy]]))[0]
+        return {"frame": index, "image": [float(u), float(v)], "ground": [gx, gy]}
+
+    sol = ((40.0, 78.0), (45.0, 85.0), (45.0, 70.0), (38.0, 90.0))
+    ancres = [repere(0, gx, gy) for gx, gy in sol]
+    visibles = []
+    for gx, gy in sol + ((50.0, 80.0), (42.0, 95.0), (55.0, 75.0)):
+        lm = repere(cut_index, gx, gy)
+        if np.all(np.isfinite(lm["image"])) and 0 <= lm["image"][0] < IMG_W \
+                and 0 <= lm["image"][1] < IMG_H:
+            visibles.append(lm)
+    assert len(visibles) >= 3, "pas assez de repères visibles après la coupure"
+    ancres += visibles[:4]
+
+    calibrator = Calibrator(VM, width=IMG_W, height=IMG_H, fps=FPS, landmarks=ancres)
+    cap = cv2.VideoCapture(str(world.video))
+    index = 0
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        if index % 5 == 0 or index == cut_index:
+            calibrator.add_frame(index, frame, ())
+        index += 1
+    cap.release()
+    result = calibrator.finish()
+    fc = result.frames[cut_index]
+    assert fc.calibrated and fc.source in ("reperes", "lignes")
+
+    def ecart_median(i: int) -> float:
+        f = result.frames[i]
+        g = []
+        for (cx, y2), in_match, ground in world.membership.get(i, []):
+            if in_match and f.projection is not None:
+                est = f.projection.image_to_ground(np.array([[cx, y2]]))[0]
+                if np.all(np.isfinite(est)):
+                    g.append(float(np.hypot(est[0] - ground[0], est[1] - ground[1])))
+        return float(np.median(g)) if g else float("inf")
+
+    assert ecart_median(cut_index) < 1.0, ecart_median(cut_index)
+
+    # La seconde qui suit : même seuil que le test de pose global (2,5 m).
+    gaps = []
+    for i in range(cut_index, min(cut_index + int(FPS), index)):
+        f = result.frames.get(i)
+        if f is None or not f.calibrated or f.projection is None:
+            continue
+        for (cx, y2), in_match, ground in world.membership.get(i, []):
+            if not in_match:
+                continue
+            est = f.projection.image_to_ground(np.array([[cx, y2]]))[0]
+            if np.all(np.isfinite(est)):
+                gaps.append(float(np.hypot(est[0] - ground[0], est[1] - ground[1])))
+    assert gaps, "aucune image calibrée après l'ancre"
+    assert float(np.median(gaps)) < 2.5, np.median(gaps)

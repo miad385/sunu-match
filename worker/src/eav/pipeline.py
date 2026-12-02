@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import tempfile
 import traceback
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -71,6 +72,7 @@ def run_ingest(
     out_dir: str | Path,
     pitch: PitchProfile,
     with_hls: bool = True,
+    on_progress: Callable[[float, str], None] | None = None,
 ) -> PipelineResult:
     """Étapes 1 et 2 sans GPU : recollage, proxy, HLS, vignettes, audio, stabilité.
 
@@ -133,16 +135,19 @@ def run_ingest(
                            confidence=round(max(0.3, 1.0 - shake), 2),
                            metrics={"shake_index": round(shake, 3)})
 
-    _stage(result, "ingest.concat", _concat)
-    if "master" not in state:
-        result.status = "failed"
-        return result
-    _stage(result, "ingest.proxy", _proxy)
+    stages = [("concat", _concat, "Lecture de la vidéo"), ("proxy", _proxy, "Création de l’aperçu")]
     if with_hls:
-        _stage(result, "ingest.hls", _hls)
-    _stage(result, "ingest.thumbs", _thumbs)
-    _stage(result, "ingest.audio", _audio)
-    _stage(result, "ingest.shake", _shake)
+        stages.append(("hls", _hls, "Préparation du flux vidéo"))
+    stages.extend([("thumbs", _thumbs, "Création des vignettes"),
+                   ("audio", _audio, "Lecture de la piste sonore"),
+                   ("shake", _shake, "Mesure de la stabilité")])
+    for index, (name, action, message) in enumerate(stages):
+        if on_progress is not None:
+            on_progress(index / len(stages), message)
+        _stage(result, f"ingest.{name}", action)
+        if index == 0 and "master" not in state:
+            result.status = "failed"
+            return result
 
     confidences = [s.confidence for s in result.stages if s.confidence is not None]
     result.confidence = float(sum(confidences) / len(confidences)) if confidences else 0.0

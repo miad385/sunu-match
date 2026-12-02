@@ -225,3 +225,16 @@ faux positifs des panoramiques brutaux avec saut d'exposition). La réponse
 Extrait de contrôle annoté : `data/out/snboys/detect-c8c/controle-c8.mp4`
 (60 s) et trois extraits (`extrait-c8-debut.mp4`, `extrait-c8-milieu.mp4`,
 `extrait-c8-panoramique.mp4`) — local uniquement, jamais dans Git ni en ligne.
+
+## C11 — qualification de la vidéo tactique locale
+
+`ffprobe` sur le fichier fourni par Miad donne **5 967,249705 s**, **640 × 360** et **25 i/s**. Le flux optique a été mesuré sur les points cohérents de la partie haute de l’image, entre deux images à une seconde d’intervalle.
+
+| Intervalle | Déplacement médian | Points cohérents |
+|---|---:|---:|
+| 30 à 31 s | 34,7 px | 203 |
+| 120 à 121 s | 5,3 px | 300 |
+| 224 à 225 s | 0,3 px | 300 |
+| 360 à 361 s | 13,2 px | 300 |
+
+Le plan change de cadrage. La comparaison officielle « avant / après tuiles » en plan fixe large et les mesures de calibration et de statistiques restent à produire à J3. Le fichier et les images intermédiaires sont restés en local.

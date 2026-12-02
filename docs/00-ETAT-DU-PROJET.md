@@ -1,4 +1,6 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
+
+**Studio local, cycle C11.** Le mode CI local D-36, le lanceur Windows et l’écran « Le match » sont sur `c10-studio`. L’accueil Edge est vérifié. Les essais GPU sur les vidéos réelles reprennent à J3. Voir la [passation C11](relais/PASSATION.md#plan-c11).
 **Dernière mise à jour :** 02/12/2026 (Dakar) · **Dépôt :** `miad385/sunu-match` · **Branche :** `c8-terrain-v2`
 
 > Ce fichier détaille l’avancement. Pour reprendre un cycle, lire d’abord
