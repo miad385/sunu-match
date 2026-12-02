@@ -243,7 +243,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-30. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-31. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.

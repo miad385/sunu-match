@@ -11,6 +11,16 @@ contrôle sur GitHub. Miad décide et juge à l'œil. Tu exécutes toi-même les
 tests de bout en bout (D-20). Ce cycle est LE cœur de la plateforme : prends
 le temps de bien faire, et mesure tout.
 
+══ ARBITRAGE DU 02/12, 09 h 50 (à lire en premier si tu reprends) ══
+Ton arrêt avant J1 était juste. E-048 est tranché par D-31, inscrit comme
+amendement 1 d'ADR-006 :
+- poste inconnu : 4 repères obligatoires ;
+- poste connu : 3 repères, puis vérification ; un 4ᵉ si la pose est douteuse ;
+- une seule ligne visible : correction perpendiculaire seulement.
+Partout où ce prompt dit « 3 repères », applique cette règle.
+Reprise : sur c9-carte-calibration, dernier commit attendu « relais: D-31 +
+reprise C9 », au jalon J1.
+
 ══ CONTEXTE EN 12 LIGNES ══
 SUNU MATCH : PWA d'analyse de matchs de foot amateur, pour le Sénégal et
 l'Afrique de l'Ouest.
@@ -64,7 +74,7 @@ propre et ARRÊTE-TOI : un jalon fini vaut mieux que quatre à moitié faits.
 1. git fetch origin. Dernier commit de origin/main attendu :
    « relais: ADR-006 + prompt C9 », écrit par Claude. Sinon : ARRÊTE-TOI.
 2. git checkout main, git pull --ff-only, puis git checkout -b c9-carte-calibration.
-3. Lis RELAIS.md, PASSATION.md, ADR-006, DECISIONS.md (D-01 à D-30,
+3. Lis RELAIS.md, PASSATION.md, ADR-006, DECISIONS.md (D-01 à D-31,
    acquises) et ECARTS.md (ouverts, dont E-035, E-044, E-046, E-047).
 4. Plan (30 lignes au plus) dans « relais: reprise du cycle C9 », avec les
    jalons. Dis AVANT de coder si un point d'ADR-006 te semble faux ou
