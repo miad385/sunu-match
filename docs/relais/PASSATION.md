@@ -8,7 +8,8 @@
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
 | C10 | Claude (constructeur) | **Terminé** : studio livré sur `c10-studio` (`96f8dda`), PR #8 en brouillon (base `c9-carte-calibration`), CI verte. Jamais essayé sur une vraie vidéo | 02/12/2026, 15 h 45 |
-| **C11** | **Antigravity (Gemini)** — à inscrire à la prise du bâton | **À prendre** : application locale « SUNU MATCH Studio » (D-34) + essais réels sur la carte graphique (D-20). Prompt : `PROMPT-SUIVANT.md`. PR #7 et #8 restent en brouillon | 02/12/2026, 16 h 15 |
+| **C11** | **GPT (Codex)** — à inscrire à la prise du bâton | **À prendre** : logiciel complet « SUNU MATCH Studio » en local, tous formats et toutes caméras (D-34, D-35), plus essais réels sur la carte graphique (D-20). Dossier `C:\dev\sunu-match`, branche `c10-studio`. Prompt : `PROMPT-SUIVANT.md`. Antigravity n'a rien poussé (erreur de capacité) | 02/12/2026, 16 h 50 |
+| C12 | Libre (2ᵉ piste, D-35) | Plateforme en ligne : même moteur et même `studio.json` sur la fiche du match. Dossier séparé `C:\dev\sunu-match-web`. Prompt à écrire par Claude | — |
 
 ## Studio local (C10) — lancement
 
