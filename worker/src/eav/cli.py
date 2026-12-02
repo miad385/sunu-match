@@ -15,10 +15,21 @@ import logging
 import math
 import sys
 from pathlib import Path
+from typing import Any
 
 from .config import PitchProfile
 from .pipeline import run_ingest
 
+
+def _json_arg(value: str) -> Any:
+    """Valeur JSON d'une option : texte JSON en ligne, OU chemin d'un fichier
+    .json existant. Le fichier est lu en « utf-8-sig » : PowerShell 5.1
+    (Windows) ajoute un BOM aux fichiers UTF-8, et il supprime les guillemets
+    du JSON passé en ligne à un programme natif — d'où le fichier."""
+    path = Path(value)
+    if path.suffix.lower() == ".json" and path.is_file():
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    return json.loads(value)
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="eav", description="Worker d'analyse SUNU MATCH")
@@ -53,11 +64,11 @@ def main(argv: list[str] | None = None) -> int:
                           '"side_lines": [{"points": [[x, y], …], "side": "left"}], '
                           '"snap": true, "reference_ms": 25000, "capture_profile": "handheld"}')
     det.add_argument("--venue-map", default=None,
-                     help='carte du complexe (C9), JSON : {"length_m": 105.5, "width_m": 67.5, '
+                     help='carte du complexe (C9) : fichier .json, ou JSON en ligne : {"length_m": 105.5, "width_m": 67.5, '
                           '"marking_template": "full_11", "pitch_polygon_m": [[x, y], …], '
                           '"spot": {"x_m": …, "y_m": …, "height_m": 1.6}}')
     det.add_argument("--landmarks", default=None,
-                     help='repères manuels (C9, D-31), JSON : '
+                     help='repères manuels (C9, D-31) : fichier .json, ou JSON en ligne : '
                           '[{"image": [u, v], "ground": [x, y]}, …] (≥ 3 avec poste connu, ≥ 4 sinon)')
     det.add_argument("--sensors", default=None,
                      help="chemin du sensors.json de l'enregistrement (gyroscope, GPS)")
@@ -111,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.pitch_spec is not None:
             from .detect_worker import PitchSpec
             try:
-                raw = json.loads(args.pitch_spec)
+                raw = _json_arg(args.pitch_spec)
                 pitch = PitchSpec(
                     strategy=raw.get("strategy", "none"),
                     polygon=[tuple(p) for p in raw["polygon"]] if raw.get("polygon") else None,
@@ -132,19 +143,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.venue_map is not None:
             from .calibration import VenueMap
             try:
-                venue_map = VenueMap.from_json(json.loads(args.venue_map))
+                venue_map = VenueMap.from_json(_json_arg(args.venue_map))
             except (KeyError, TypeError, ValueError) as exc:
                 parser.error(f"--venue-map : {exc}")
         landmarks = None
         if args.landmarks is not None:
             try:
-                landmarks = list(json.loads(args.landmarks))
+                landmarks = list(_json_arg(args.landmarks))
             except (TypeError, ValueError) as exc:
                 parser.error(f"--landmarks : {exc}")
         sensors = None
         if args.sensors is not None:
             try:
-                sensors = json.loads(Path(args.sensors).read_text(encoding="utf-8"))
+                sensors = json.loads(Path(args.sensors).read_text(encoding="utf-8-sig"))
             except (OSError, ValueError) as exc:
                 parser.error(f"--sensors : {exc}")
         try:
