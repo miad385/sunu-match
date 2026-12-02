@@ -293,10 +293,9 @@ AVENANT C11 — J4 « REPRISE APRÈS PAUSE OU ARRÊT » ET J3 ARBITRÉ (D-37)
 Départ : git pull --ff-only sur c10-studio. Le commit « relais: avenant C11 J4 + prompt C12 (D-37, D-38) » doit être présent.
 Contrôle de Claude sur 0f68e7c : J1 et J2 VALIDÉS (125 tests worker et 44 tests JS repassés par Claude, serveur sur 127.0.0.1, suppression vers la Corbeille).
 
-══ E-053 À VÉRIFIER EN PREMIER ══
-GitHub Actions ne s'est plus déclenché depuis 38e621f : aucune exécution pour e454ea6, 9ccb486, 7f20ee8, 70c23d3 ni 0f68e7c.
-Ouvre l'onglet Actions du dépôt dans le navigateur et dis ce que tu y vois (exécutions en attente, workflow désactivé, alerte).
-Ne modifie pas le workflow sans le signaler. Si un commit vide relance la CI, c'est permis : `git commit --allow-empty -m "ci: relance"`.
+══ E-053 (atténué) ══
+La CI ne s'était plus déclenchée entre 38e621f et 0f68e7c. Elle est repartie sur a7202e1 et elle est VERTE : elle couvre tout ton code de J1 et J2.
+À chaque push, vérifie qu'une exécution apparaît. Si aucune n'apparaît, un commit vide la relance : `git commit --allow-empty -m "ci: relance"`.
 
 ══ E-052 ARBITRÉ (D-37) ══
 - La vidéo tactique fournie (640 × 360, 99 min 27 s, caméra qui bouge) est testée sous le profil b) « Diffusion », et non en plan fixe.
