@@ -346,7 +346,9 @@ def run_detect(
         if pitch_estimator is not None:
             pitch_estimator.add_frame(index, frame)
         if far_estimator is not None:
-            far_estimator.add_frame(index, frame)
+            # Les segments blancs déjà calculés par le mesureur (même largeur
+            # de travail) sont réutilisés : un Hough de moins par image.
+            far_estimator.add_frame(index, frame, white_segments=measurer.last_segments)
         while control_targets and index >= control_targets[0] and len(control_frames) < 3:
             control_frames[control_targets.pop(0)] = frame.copy()
         batch.append(frame)

@@ -632,21 +632,32 @@ class FarLineTrack:
 
 
 class FarLineEstimator:
-    """Suit la ligne de fond image par image : propagation + raccrochage.
+    """Suit la ligne de fond image par image : chaînage + raccrochage (D-23).
 
-    Même squelette que PitchMotionEstimator (transitions LK, ré-ancrage ORB
-    sur la référence), avec deux différences (D-23) :
+    Contrairement au suivi de contour de C7 (composition depuis l'image de
+    référence), la ligne n'a besoin que de sa POSITION courante : on la
+    propage d'image en image par la transformation affine estimée entre
+    images consécutives, en repartant à chaque fois de la dernière position
+    RACCROCHÉE — la dérive ne s'accumule donc jamais au-delà de quelques
+    images (mesure SN Boys du 02/12 : la composition depuis la référence
+    laissait 42 % des images raccrochées ; le chaînage colle à la ligne
+    blanche dès qu'elle est visible).
 
-    - si snap=True, la position composée est REMPLACÉE par la vraie ligne
-      blanche quand elle est retrouvée dans la bande de ±40 px : la dérive
-      de propagation ne survit pas au raccrochage ;
-    - une image restée plus de `max_unsnapped_frames` sans raccrochage entre
-      dans `unreliable` (confiance basse, pas de filtre) — dégradation
-      gracieuse, jamais d'exclusion à tort ;
-    - aux coupures de plan (`shot_cuts`), la propagation repart à zéro : le
-      plan ne reprend la ligne de l'utilisateur que si une de ses images clés
-      se ré-ancre directement sur la référence ; sinon tout le plan est
-      marqué non fiable et signalé (cuts_without_anchor).
+    Fiabilité (dégradation gracieuse, jamais d'exclusion à tort) :
+
+    - image non raccrochée depuis plus de `max_unsnapped_frames` →
+      `unreliable`, le filtre n'y est pas appliqué ; dès qu'une image se
+      raccroche à nouveau, les suivantes redeviennent fiables ;
+    - coupure de plan (`shot_cuts`) : la continuité n'est plus garantie, la
+      ligne doit SE RE-PROUVER — les images qui suivent la coupure sont
+      `unreliable` jusqu'au prochain raccrochage. Une fausse coupure
+      (panoramique brutal, le détecteur est volontairement simple) ne coûte
+      alors qu'une image ou deux ; un vrai changement de décor sans ligne
+      blanche laisse tout le plan non fiable, et c'est signalé
+      (`cuts_without_anchor`) ;
+    - snap=False (terrain sans lignes) : pas de raccrochage possible, la
+      propagation seule s'applique jusqu'à la première coupure — au-delà,
+      rien ne peut prouver la continuité, tout est non fiable.
     """
 
     def __init__(
@@ -659,7 +670,6 @@ class FarLineEstimator:
         snap: bool = True,
         shot_cuts: Sequence[int] = (),
         max_unsnapped_frames: int = 30,
-        keyframe_every: int = KEYFRAME_EVERY,
     ) -> None:
         if not is_valid_far_line(list(far_line)):
             raise ValueError("ligne de fond invalide : au moins 2 points [x, y] entre 0 et 1")
@@ -670,50 +680,41 @@ class FarLineEstimator:
         self.snap = snap
         self.shot_cuts = set(shot_cuts)
         self.max_unsnapped_frames = max(1, max_unsnapped_frames)
-        self.keyframe_every = max(1, keyframe_every)
         self.scale = min(1.0, MOTION_MAX_WIDTH / max(1, width))
         self._small_size = (max(1, round(width * self.scale)), max(1, round(height * self.scale)))
-        self._orb = None
         self._indices: list[int] = []
         self._deltas: dict[int, np.ndarray | None] = {}
-        self._keypoints: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._segments: dict[int, list[tuple[float, float, float, float]]] = {}
         self._prev_gray: np.ndarray | None = None
         self._prev_index = -1
 
-    def _orb_extract(self, gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Points et descripteurs ORB de l'image réduite (création paresseuse)."""
-        import cv2
+    def add_frame(
+        self,
+        index: int,
+        frame_bgr: np.ndarray,
+        *,
+        white_segments: list[tuple[float, float, float, float]] | None = None,
+    ) -> None:
+        """Enregistre une image analysée : transition et segments blancs.
 
-        if self._orb is None:
-            self._orb = cv2.ORB_create(nfeatures=500)
-        keypoints, desc = self._orb.detectAndCompute(gray, None)
-        if desc is None or not keypoints:
-            return np.zeros((0, 2), dtype=np.float32), np.zeros((0, 32), dtype=np.uint8)
-        pts = np.array([kp.pt for kp in keypoints], dtype=np.float32)
-        return pts, desc
-
-    def add_frame(self, index: int, frame_bgr: np.ndarray) -> None:
-        """Enregistre une image analysée : transition, ancre, segments blancs."""
+        `white_segments` permet à l'appelant de fournir les segments déjà
+        calculés (même largeur de travail, 640 px) — la détection les mesure
+        une seule fois par image pour le profil ET pour le suivi.
+        """
         import cv2
 
         small = cv2.resize(frame_bgr, self._small_size, interpolation=cv2.INTER_AREA)
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-        count = len(self._indices)
         self._indices.append(index)
-        nearest = min(self._indices, key=lambda i: abs(i - self.reference_frame))
-        if count % self.keyframe_every == 0 or index == nearest:
-            self._keypoints[index] = self._orb_extract(gray)
         if self.snap:
-            from .capture import white_line_segments
+            if white_segments is None:
+                from .capture import white_line_segments
 
-            # Segments cherchés sur l'image réduite puis ramenés en pleine
-            # résolution (la bande de ±40 px est pleine image).
-            segs = white_line_segments(small, 0.25 * self._small_size[0])
-            if segs:
+                white_segments = white_line_segments(small, 0.25 * self._small_size[0])
+            if white_segments:
                 inv = 1.0 / self.scale
                 self._segments[index] = [
-                    (x1 * inv, y1 * inv, x2 * inv, y2 * inv) for x1, y1, x2, y2 in segs
+                    (x1 * inv, y1 * inv, x2 * inv, y2 * inv) for x1, y1, x2, y2 in white_segments
                 ]
         if self._prev_gray is not None:
             small_t = estimate_pair_transform(self._prev_gray, gray)
@@ -722,113 +723,86 @@ class FarLineEstimator:
             )
         self._prev_gray, self._prev_index = gray, index
 
-    def _direct_anchors(self, anchor: int) -> dict[int, np.ndarray]:
-        """Transformations directes référence → image clé (caméra déjà vue)."""
-        ref = self._keypoints.get(anchor)
-        if ref is None or len(ref[0]) < 12:
-            return {}
-        out: dict[int, np.ndarray] = {}
-        for index, (pts, desc) in self._keypoints.items():
-            if index == anchor:
-                continue
-            small = match_reference_affine(ref[0], ref[1], pts, desc,
-                                           frame_width=self._small_size[0])
-            if small is not None:
-                out[index] = _to_full_resolution(small, self.scale)
-        return out
+    def _walk(
+        self,
+        seq: list[int],
+        base: np.ndarray,
+        result: FarLineTrack,
+        *,
+        start: int | None = None,
+        backward: bool = False,
+    ) -> None:
+        """Propage la ligne le long de `seq` en partant de la dernière
+        position prouvée, et juge la fiabilité de chaque image.
 
-    def _shot_of(self, index: int) -> int:
-        """Numéro de plan : 0, puis +1 à chaque coupure atteinte."""
-        return sum(1 for c in self.shot_cuts if index >= c)
-
-    def _walk(self, ordered: list[int], anchor: int,
-              directs: dict[int, np.ndarray],
-              transforms: dict[int, np.ndarray], *,
-              backward: bool = False) -> None:
-        """Compose depuis l'ancre dans un sens, sans sortir du plan courant."""
-        anchor_shot = self._shot_of(anchor)
-        for prev, cur in itertools.pairwise(ordered):
-            if self._shot_of(cur) != anchor_shot:
-                break  # la propagation ne franchit jamais une coupure
-            delta = self._deltas.get(cur) if backward else self._deltas.get(prev)
-            step = (np.eye(3) if delta is None
-                    else (np.linalg.inv(_as_homogeneous(delta)) if backward
-                          else _as_homogeneous(delta)))
-            transforms[cur] = step @ transforms[prev]
-            if cur in directs:
-                transforms[cur] = _as_homogeneous(directs[cur])
+        `start` est l'image depuis laquelle on propage (l'ancre) : la
+        transition start → seq[0] est appliquée comme les autres. En marche
+        arrière, `_deltas[cur]` est la transformation cur → image suivante :
+        on l'inverse. Une coupure est « franchie » quand la transition
+        qu'on traverse en est une (en arrière : la coupure est sur l'image
+        la plus proche de l'ancre, déjà traitée).
+        """
+        position = base.copy()
+        unsnapped_run = 0
+        proof_needed = False        # après une coupure : la ligne doit se re-prouver
+        unproven_cuts = 0           # coupures franchies sans re-preuve pour l'instant
+        prev = start
+        for cur in seq:
+            if prev is not None:
+                # Transformation entre l'image précédente et celle-ci ; sans
+                # estimation, la position est gelée (la dérive ne court pas).
+                delta = self._deltas.get(cur if backward else prev)
+                if delta is not None:
+                    step = np.linalg.inv(_as_homogeneous(delta)) if backward else _as_homogeneous(delta)
+                    ones = np.ones((len(position), 1))
+                    position = (step @ np.hstack([position, ones]).T).T[:, :2]
+                crossed_cut = (prev in self.shot_cuts) if backward else (cur in self.shot_cuts)
+                if crossed_cut:
+                    if proof_needed:
+                        unproven_cuts += 1  # la coupure précédente n'a jamais été re-prouvée
+                    proof_needed = True
+                    if not self.snap:
+                        # Sans raccrochage possible, la preuve est impossible.
+                        unsnapped_run = self.max_unsnapped_frames + 1
+            snapped_line = None
+            if self.snap:
+                snapped_line = snap_line_to_white(
+                    position.astype(np.float32), self._segments.get(cur, []))
+            if snapped_line is not None:
+                position = snapped_line.astype(np.float64)
+                unsnapped_run = 0
+                proof_needed = False
+                result.snapped += 1
+            else:
+                unsnapped_run += 1
+                if proof_needed or unsnapped_run > self.max_unsnapped_frames:
+                    result.unreliable.add(cur)
+            result.lines_px[cur] = position.astype(np.float32)
+            result.frames += 1
+            prev = cur
+        if proof_needed:
+            unproven_cuts += 1  # la dernière coupure franchie n'a jamais été re-prouvée
+        result.cuts_without_anchor += unproven_cuts
 
     def finish(self) -> FarLineTrack:
-        """Compose, raccroche et juge la fiabilité image par image."""
+        """Chaîne la ligne depuis l'image de référence, dans les deux sens."""
         result = FarLineTrack()
         if not self._indices:
             return result
         ordered = sorted(self._indices)
         anchor = min(ordered, key=lambda i: abs(i - self.reference_frame))
-        directs = self._direct_anchors(anchor)
-        transforms: dict[int, np.ndarray] = {anchor: np.eye(3)}
-        after = [i for i in ordered if i >= anchor]
-        before = [i for i in reversed(ordered) if i <= anchor]
-        self._walk(after, anchor, directs, transforms)
-        self._walk(before, anchor, directs, transforms, backward=True)
-
-        # Plans sans l'ancre (coupures) : reprise seulement si une image clé
-        # du plan se ré-ancre directement sur la référence ; sinon, pas de
-        # filtre sur tout le plan et c'est signalé.
-        shots: dict[int, list[int]] = {}
-        for i in ordered:
-            shots.setdefault(self._shot_of(i), []).append(i)
-        anchor_shot = self._shot_of(anchor)
-        for shot, members in shots.items():
-            if shot == anchor_shot:
-                continue
-            anchored = None
-            for i in members:
-                if i in transforms:
-                    anchored = i
-                    break
-                if i in directs:
-                    transforms[i] = _as_homogeneous(directs[i])
-                    anchored = i
-                    break
-            if anchored is None:
-                result.cuts_without_anchor += 1
-                result.unreliable.update(members)
-                continue
-            fwd = [i for i in members if i >= anchored]
-            bwd = [i for i in reversed(members) if i <= anchored]
-            self._walk(fwd, anchored, directs, transforms)
-            self._walk(bwd, anchored, directs, transforms, backward=True)
-
         base = to_pixels(self.far_line, self.width, self.height).astype(np.float64)
-        unsnapped_run = 0
-        for index in ordered:
-            if index in result.unreliable:
-                result.frames += 1
-                continue
-            transform = transforms.get(index)
-            if transform is None:
-                result.unreliable.add(index)
-                result.frames += 1
-                continue
-            ones = np.ones((len(base), 1))
-            moved = (transform @ np.hstack([base, ones]).T).T[:, :2]
-            line_px = moved.astype(np.float32)
-            snapped = False
-            if self.snap:
-                replaced = snap_line_to_white(line_px, self._segments.get(index, []))
-                if replaced is not None:
-                    line_px = replaced
-                    snapped = True
-            if snapped:
-                result.snapped += 1
-                unsnapped_run = 0
-            elif self.snap:
-                unsnapped_run += 1
-                if unsnapped_run > self.max_unsnapped_frames:
-                    result.unreliable.add(index)
-            result.lines_px[index] = line_px
-            result.frames += 1
+        # L'image de référence elle-même passe par le raccrochage : la ligne
+        # tracée au doigt y est remplacée par la vraie ligne blanche si elle
+        # est retrouvée dans la bande (raccord exact, D-23).
+        self._walk([anchor], base, result)
+        anchored = result.lines_px[anchor].astype(np.float64)
+        after = [i for i in ordered if i > anchor]
+        before = [i for i in reversed(ordered) if i < anchor]
+        self._walk(after, anchored, result, start=anchor)
+        self._walk(before, anchored, result, start=anchor, backward=True)
+        # Coupure qui n'a jamais été re-prouvée avant la coupure suivante :
+        # comptée une fois par sens de parcours dans _walk (fin de séquence).
         return result
 
 

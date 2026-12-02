@@ -371,3 +371,69 @@ def test_contour_fixe_sans_derive(synthetic_video: Path, tmp_path: Path) -> None
     # « dessous » (y=160, hors contour) : un seul compté.
     assert result.summary["players_per_frame"]["median"] == 1.0
     assert result.summary["pitch_frames_unfiltered"] == 0
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# 9. Leçons SN Boys du 02/12 : fausses coupures et dérive (E-043).
+# ────────────────────────────────────────────────────────────────────────────
+
+def test_les_coupures_ne_contredisent_plus_la_reponse() -> None:
+    """Le détecteur de coupures se trompe sur les panoramiques brutaux
+    (44 fausses alertes sur une prise continue) : il ne peut PAS passer
+    outre la réponse de l'utilisateur. Seul le mouvement le peut."""
+    metrics = CaptureMetrics(frames=30, translation_median_px=25.0,
+                             translation_p90_px=60.0, lines_ratio=0.9,
+                             shot_cuts=[3, 11, 19], motion_pairs=25)
+    profile, overridden, _ = resolve_profile("handheld", "multi_cam", metrics)
+    assert (profile, overridden) == ("handheld", False)
+
+
+def test_fausse_coupure_recuperee_au_raccrochage() -> None:
+    """Une « coupure » signalée au milieu d'une prise continue (panoramique
+    brutal) ne coûte qu'une image non fiable : la ligne se re-prouve au
+    raccrochage suivant, au lieu de laisser tout le plan sans filtre."""
+    estimator = FarLineEstimator(FAR_LINE, 0, width=W, height=H, snap=True,
+                                 shot_cuts={6})
+    base = _scene()
+    for i in range(12):
+        estimator.add_frame(i, _shift(base, dx=2 * i, dy=0.5 * i))
+    track = estimator.finish()
+    assert track.snap_rate >= 0.9
+    # Seules les images entre la coupure et le premier raccrochage sont
+    # marquées : jamais tout le plan.
+    assert len(track.unreliable) <= 2
+    assert track.cuts_without_anchor == 0
+
+
+def test_vraie_coupure_sans_ligne_plan_non_fiable() -> None:
+    """Un vrai changement de décor sans ligne blanche : les images qui
+    suivent la coupure restent non fiables tant que rien ne se raccroche,
+    et la coupure est comptée comme jamais re-prouvée."""
+    estimator = FarLineEstimator(FAR_LINE, 0, width=W, height=H, snap=True,
+                                 shot_cuts={6})
+    for i in range(6):
+        estimator.add_frame(i, _shift(_scene(seed=7), dx=2 * i, dy=0))
+    for i in range(6, 12):
+        estimator.add_frame(i, _scene(seed=123, with_line=False))
+    track = estimator.finish()
+    assert track.cuts_without_anchor == 1
+    assert {6, 7, 8, 9, 10, 11} <= track.unreliable
+    assert all(i not in track.unreliable for i in range(6))
+
+
+def test_derive_ne_s_accumule_pas_entre_raccrochages() -> None:
+    """Chaînage depuis la dernière position raccrochée : après 20 images
+    dont quelques-unes illisibles (estimation gelée), la ligne suit
+    toujours la ligne blanche réelle au lieu de dériver."""
+    estimator = FarLineEstimator(FAR_LINE, 0, width=W, height=H, snap=True)
+    base = _scene()
+    for i in range(20):
+        frame = _shift(base, dx=1.2 * i, dy=0.8 * i)
+        if i in (7, 13):  # images illisibles : estimation impossible
+            frame = np.zeros((H, W, 3), dtype=np.uint8)
+        estimator.add_frame(i, frame)
+    track = estimator.finish()
+    assert track.snap_rate >= 0.85
+    line = track.lines_px[19]
+    y_mid = float(np.polyval(np.polyfit(line[:, 0], line[:, 1], 1), W / 2))
+    assert abs(y_mid - (LINE_Y + 0.8 * 19)) <= 5.0

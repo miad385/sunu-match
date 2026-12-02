@@ -118,6 +118,10 @@ class CaptureMeasurer:
         self._cuts: list[int] = []
         self._frames = 0
         self._motion_pairs = 0
+        # Segments blancs de la DERNIÈRE image mesurée : le suivi de la
+        # ligne de fond les réutilise au lieu de les recalculer (même
+        # largeur de travail, 640 px) — un Hough de moins par image.
+        self.last_segments: list[tuple[float, float, float, float]] = []
 
     def add_frame(self, index: int, frame_bgr: np.ndarray) -> None:
         """Mesure une image échantillonnée (mêmes indices que la détection)."""
@@ -139,7 +143,8 @@ class CaptureMeasurer:
             if corr < SHOT_CORRELATION_THRESHOLD:
                 self._cuts.append(index)
 
-        if white_line_segments(small, LINE_MIN_LENGTH_RATIO * w):
+        self.last_segments = white_line_segments(small, LINE_MIN_LENGTH_RATIO * w)
+        if self.last_segments:
             self._lines += 1
         self._ground.append(ground_share(small))
         self._prev_gray, self._prev_hist, self._prev_index = gray, hist, index
@@ -195,19 +200,21 @@ def resolve_profile(
 ) -> tuple[str, bool, str | None]:
     """Arbitre entre la réponse de l'utilisateur et la mesure (D-25).
 
-    La réponse est prise, sauf contradiction nette — dans ce cas la mesure
-    gagne et c'est écrit (profile_overridden, raison). Contradictions
-    nettes : déclaré fixe alors que la caméra bouge beaucoup, déclaré « à la
-    main » alors que la caméra ne bouge pas, déclaré sans montage alors que
-    des coupures sont nettes. 'unknown' et None laissent la mesure proposer.
+    La réponse est prise, sauf contradiction nette sur une mesure ROBUSTE —
+    dans ce cas la mesure gagne et c'est écrit (profile_overridden, raison).
+    Seule la contradiction de mouvement est robuste : déclaré fixe alors que
+    la caméra bouge beaucoup, ou déclaré « à la main » alors qu'elle ne
+    bouge pas. Les coupures d'histogramme, elles, se trompent sur les
+    panoramiques brutaux avec saut d'exposition (mesure SN Boys du 02/12 :
+    44 fausses « coupures » sur une prise continue) : elles n'ont PAS le
+    droit de contredire la parole de l'utilisateur. 'unknown' et None
+    laissent la mesure proposer.
     Renvoie (profil retenu, profile_overridden, raison ou None).
     """
     if not declared or declared == "unknown":
         return proposed, False, None
     if declared == proposed:
         return declared, False, None
-    if metrics.shot_cuts and declared != "multi_cam":
-        return "multi_cam", True, "coupures de plan détectées malgré la réponse déclarée"
     if declared == "fixed_wide" and proposed == "handheld":
         return "handheld", True, "caméra en mouvement net alors que « plan fixe » était déclaré"
     if declared == "handheld" and proposed == "fixed_wide":
