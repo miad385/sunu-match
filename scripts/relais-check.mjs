@@ -7,6 +7,7 @@
  *
  *   node scripts/relais-check.mjs            contrôles rapides (≈ 5 s)
  *   node scripts/relais-check.mjs --full     + lint, build, tests JS, tests worker
+ *   node scripts/relais-check.mjs --full --sans-base  exclut les tests RLS distants
  *   node scripts/relais-check.mjs --update-lock
  *        verrouille les NOUVELLES migrations et enregistre les nouveaux plafonds
  *        de tests. Ne modifie JAMAIS l'empreinte d'une migration déjà verrouillée.
@@ -24,6 +25,7 @@ import { join, relative } from 'node:path'
 const ROOT = process.cwd()
 const ARGS = new Set(process.argv.slice(2))
 const FULL = ARGS.has('--full')
+const WITHOUT_DATABASE = ARGS.has('--sans-base')
 const UPDATE_LOCK = ARGS.has('--update-lock')
 const LOCK_PATH = join(ROOT, 'docs', 'relais', 'migrations.lock.json')
 const results = []
@@ -230,7 +232,8 @@ function run(code, title, cmd, cwd = ROOT, env = {}) {
 if (FULL) {
   run('X1', 'Lint', 'npm run lint')
   run('X2', 'Build', 'npm run build')
-  run('X3', 'Tests JS (dont RLS contre la base réelle)', 'npm test')
+  if (WITHOUT_DATABASE) run('X3', 'Tests JS (mode CI local, sans base)', 'npm run test:local')
+  else run('X3', 'Tests JS (dont RLS contre la base réelle)', 'npm test')
   const py = process.platform === 'win32' ? 'python' : 'python3'
   run('X4', 'Tests worker', `${py} -m pytest -q`, join(ROOT, 'worker'), {
     PYTHONPATH: ['src', '.'].join(process.platform === 'win32' ? ';' : ':'),

@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "lint": "eslint src --ext ts,tsx",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:local": "vitest run --exclude \"tests/rls*.spec.ts\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",
