@@ -102,7 +102,7 @@ local publie l’aperçu MP4 et les pics pour les membres autorisés à lire
 le match. L’essai synthétique a pris 8,78 s de calcul pour 2 min 10 s de
 vidéo. Voir `docs/bench.md` et `docs/worker/LANCER-LE-WORKER.md`.
 
-### Worker d'analyse — **84 tests verts** (+ 1 test « gpu » local, désélectionné en CI)
+### Worker d'analyse — **88 tests verts** (+ 1 test « gpu » local, désélectionné en CI)
 `worker/` : ingestion, géométrie, événements, rendu. **Cycle C6** : le job
 `detect` tourne sur la carte NVIDIA locale (D-17, zéro dépense) — RF-DETR
 Base (Apache 2.0), classes COCO brutes (1 = personne, 37 = ballon), suivi
