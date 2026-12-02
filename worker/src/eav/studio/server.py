@@ -264,13 +264,14 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                     return
                 if url.path == "/api/setup":
                     from ..calibration import VenueMap, landmark_points
+                    from .match import options
 
                     names = {}
                     if state.venue:
                         names = {k: [round(v[0], 2), round(v[1], 2)] for k, v in
                                  landmark_points(VenueMap.from_json(state.venue)).items()}
                     self._json({**state.info, "venue": state.venue, "landmark_names": names,
-                                "desktop": state.desktop})
+                                "desktop": state.desktop, **options()})
                     return
                 if url.path == "/api/status":
                     self._json({"phase": state.phase, "message": state.message, **state.progress})
@@ -309,6 +310,12 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                         self._json({"ok": True})
                         return
                 body = self._body()
+                if url.path == "/api/geometry":
+                    from ..calibration import VenueMap, landmark_points, marking_segments
+
+                    venue = VenueMap.from_json(body)
+                    self._json({"names": landmark_points(venue), "segments": marking_segments(venue)})
+                    return
                 if url.path == "/api/preview":
                     self._json(preview_segments(body["venue"], body["landmarks"],
                                                 state.info["width"], state.info["height"]))
@@ -318,6 +325,17 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                         if state.phase != "setup":
                             self._json({"ok": False, "message": "Analyse déjà lancée."}, 409)
                             return
+                        if state.desktop:
+                            from .match import validate_configuration
+
+                            groups = validate_configuration(body, state.info["duration_ms"])
+                            for series in groups:
+                                preview = preview_segments(body["venue"], series,
+                                                           state.info["width"], state.info["height"])
+                                if not preview["ok"] or preview["error_px"] >= 15:
+                                    hint = (" Ajoute un quatrième repère." if len(series) == 3 else
+                                            " Vérifie les repères de cet instant.")
+                                    raise ValueError("Le gabarit ne se recale pas assez précisément." + hint)
                         state.config = body
                         state.venue = body.get("venue") or state.venue
                         state.phase, state.message = "analysing", "Analyse en cours…"

@@ -105,34 +105,52 @@ def _sample_arc(cx: float, cy: float, r: float, a0: float, a1: float,
     return segs
 
 
-def marking_segments(vm: VenueMap) -> list[tuple[float, float, float, float]]:
-    """Toutes les lignes peintes du complexe, en segments (mètres, z = 0).
+def full_pitch_polygon(width_m: float, length_m: float) -> list[tuple[float, float]]:
+    """Retourne le périmètre du terrain entier dans le repère du complexe."""
+    return [(0.0, 0.0), (width_m, 0.0), (width_m, length_m), (0.0, length_m)]
 
-    Le gabarit est borné pour rester plausible sur un terrain réduit (un 7
-    contre 7 n'a pas une surface de 16,5 m — principe n° 2 : des paramètres,
-    jamais des constantes en dur non bornées).
-    """
+
+# Profondeur de surface, largeur, profondeur/largeur de la surface de but,
+# rayon du rond et distance du premier point de penalty, en mètres.
+MARKING_DIMENSIONS = {
+    "full_11": (16.5, 40.32, 5.5, 18.32, 9.15, 11.0),
+    "full_9": (13.0, 32.0, 4.5, 14.0, 8.0, 9.0),
+    "full_7": (10.0, 26.0, 3.5, 12.0, 6.0, 8.0),
+    "full_5": (6.0, 15.0, 2.5, 8.0, 4.0, 6.0),
+    "futsal": (6.0, 0.0, 0.0, 0.0, 3.0, 6.0),
+}
+
+
+def marking_segments(vm: VenueMap) -> list[tuple[float, float, float, float]]:
+    """Toutes les lignes peintes du complexe, en segments (mètres, z = 0)."""
     segs: list[tuple[float, float, float, float]] = []
-    W, L = vm.width_m, vm.length_m
-    if vm.marking_template in ("full_11", "full_7"):
-        box_d = min(16.5, L / 6.0)
-        box_w = min(40.32, W * 0.65)
-        goal_d = min(5.5, L / 18.0)
-        goal_w = min(18.32, W * 0.35)
-        r = min(9.15, L / 10.0, W / 4.0)
-        # Périmètre et ligne médiane.
-        segs += [(0, 0, W, 0), (W, 0, W, L), (W, L, 0, L), (0, L, 0, 0),
-                 (0, L / 2, W, L / 2)]
-        # Rond central.
-        segs += _sample_arc(W / 2, L / 2, r, 0, 360)
-        # Surfaces et surfaces de but, aux deux extrémités.
-        for y0, d in ((0.0, 1.0), (L, -1.0)):
-            x1, x2 = (W - box_w) / 2, (W + box_w) / 2
-            g1, g2 = (W - goal_w) / 2, (W + goal_w) / 2
-            segs += [(x1, y0, x1, y0 + d * box_d), (x1, y0 + d * box_d, x2, y0 + d * box_d),
-                     (x2, y0 + d * box_d, x2, y0),
-                     (g1, y0, g1, y0 + d * goal_d), (g1, y0 + d * goal_d, g2, y0 + d * goal_d),
-                     (g2, y0 + d * goal_d, g2, y0)]
+    width, length = vm.width_m, vm.length_m
+    dims = MARKING_DIMENSIONS.get(vm.marking_template)
+    if dims:
+        box_d, box_w, goal_d, goal_w, radius, _ = dims
+        segs += [(0, 0, width, 0), (width, 0, width, length), (width, length, 0, length),
+                 (0, length, 0, 0), (0, length / 2, width, length / 2)]
+        segs += _sample_arc(width / 2, length / 2, min(radius, length / 10, width / 4), 0, 360)
+        if vm.marking_template == "futsal":
+            # Deux quarts de cercle partent des montants de chaque but.
+            west, east = width / 2 - min(1.58, width / 8), width / 2 + min(1.58, width / 8)
+            arc = min(6.0, length / 3, west)
+            segs += _sample_arc(west, 0, arc, 90, 180) + _sample_arc(east, 0, arc, 0, 90)
+            segs += _sample_arc(west, length, arc, 180, 270) + _sample_arc(east, length, arc, 270, 360)
+            segs += [(west, arc, east, arc), (west, length - arc, east, length - arc)]
+            centre = width / 2
+            for distance in (min(6.0, length / 3), min(10.0, length / 3)):
+                for y in (distance, length - distance):
+                    segs += [(centre - 0.06, y, centre + 0.06, y)]
+        else:
+            box_d, box_w = min(box_d, length / 6), min(box_w, width * 0.65)
+            goal_d, goal_w = min(goal_d, length / 18), min(goal_w, width * 0.35)
+            for end, direction in ((0.0, 1.0), (length, -1.0)):
+                for depth, span in ((box_d, box_w), (goal_d, goal_w)):
+                    left, right = (width - span) / 2, (width + span) / 2
+                    inner = end + direction * depth
+                    segs += [(left, end, left, inner), (left, inner, right, inner),
+                             (right, inner, right, end)]
     for entry in list(vm.custom_lines) + list(vm.pitch_lines):
         if entry.get("type") == "segment":
             a, b = entry["start"], entry["end"]
@@ -145,23 +163,24 @@ def marking_segments(vm: VenueMap) -> list[tuple[float, float, float, float]]:
 
 
 def landmark_points(vm: VenueMap) -> dict[str, tuple[float, float]]:
-    """Points remarquables NOMMÉS, en mètres — proposés par la tâche des
-    repères (J4) : coins, médiane, points de penalty, rond central, coins du
-    terrain loué et buts."""
-    W, L = vm.width_m, vm.length_m
-    r = min(9.15, L / 10.0, W / 4.0)
-    pen = min(11.0, L / 9.0)
-    pts: dict[str, tuple[float, float]] = {
-        "corner_nw": (0.0, 0.0), "corner_ne": (W, 0.0),
-        "corner_se": (W, L), "corner_sw": (0.0, L),
-        "center": (W / 2, L / 2),
-        "mid_west": (0.0, L / 2), "mid_east": (W, L / 2),
-        "penalty_north": (W / 2, pen), "penalty_south": (W / 2, L - pen),
-        "circle_north": (W / 2, L / 2 - r), "circle_south": (W / 2, L / 2 + r),
-        "circle_west": (W / 2 - r, L / 2), "circle_east": (W / 2 + r, L / 2),
-    }
-    for i, (x, y) in enumerate(vm.pitch_polygon_m, start=1):
-        pts[f"pitch_corner_{i}"] = (x, y)
+    """Repères visibles du gabarit, en mètres, et coins de la zone de jeu."""
+    width, length = vm.width_m, vm.length_m
+    pts = dict(zip(("corner_nw", "corner_ne", "corner_se", "corner_sw"),
+                   full_pitch_polygon(width, length)))
+    dims = MARKING_DIMENSIONS.get(vm.marking_template)
+    if dims:
+        radius = min(dims[4], length / 10, width / 4)
+        penalty = min(dims[5], length / (3 if vm.marking_template == "futsal" else 9))
+        pts.update(center=(width / 2, length / 2), mid_west=(0.0, length / 2), mid_east=(width, length / 2),
+                   penalty_north=(width / 2, penalty), penalty_south=(width / 2, length - penalty),
+                   circle_north=(width / 2, length / 2 - radius), circle_south=(width / 2, length / 2 + radius),
+                   circle_west=(width / 2 - radius, length / 2), circle_east=(width / 2 + radius, length / 2))
+        if vm.marking_template == "futsal":
+            second = min(10.0, length / 3)
+            pts.update(second_penalty_north=(width / 2, second),
+                       second_penalty_south=(width / 2, length - second))
+    for i, point in enumerate(vm.pitch_polygon_m, start=1):
+        pts[f"pitch_corner_{i}"] = point
     return pts
 
 
@@ -1098,15 +1117,20 @@ def expected_from_format(match_format: str | None) -> tuple[int, int] | None:
     """Format « 8x8 » → (16, 18) : les deux équipes, arbitre compris (§ 5)."""
     if not match_format:
         return None
-    txt = match_format.lower().replace("v", "x").strip()
+    txt = "".join(match_format.lower().split()).replace("v", "x").replace("×", "x")
+    if txt == "futsal":
+        return 10, 12
     parts = txt.split("x")
     if len(parts) != 2:
         return None
     try:
-        n = int(parts[0]) + int(parts[1])
+        teams = [int(part) for part in parts]
     except ValueError:
         return None
-    return (n, n + 2)
+    if min(teams) < 1:
+        return None
+    players = sum(teams)
+    return players, players + 2
 
 
 def assign_membership(

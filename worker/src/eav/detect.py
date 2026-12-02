@@ -11,7 +11,7 @@ donc par une inférence en fenêtre glissante, en pleine résolution locale.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -137,6 +137,105 @@ def sliding_windows(width: int, height: int, tile: int = 640, overlap: float = 0
             x2, y2 = min(x + tile, width), min(y + tile, height)
             boxes.append((max(0, x2 - tile), max(0, y2 - tile), x2, y2))
     return boxes
+
+
+def overlapping_quadrants(width: int, height: int) -> list[tuple[int, int, int, int]]:
+    """Quatre tuiles avec 15 % de recouvrement dans chaque direction."""
+    tile_w, tile_h = round(width / 1.85), round(height / 1.85)
+    return [(x, y, x + tile_w, y + tile_h)
+            for y in (0, height - tile_h) for x in (0, width - tile_w)]
+
+
+def suppress_overlaps(detections: list[Detection], threshold: float = 0.45) -> list[Detection]:
+    """Garde la meilleure boîte de chaque groupe de doublons de même classe."""
+    if not detections:
+        return []
+    ordered = sorted(detections, key=lambda det: -det.conf)
+    boxes = np.asarray([(d.x1, d.y1, d.x2, d.y2) for d in ordered])
+    areas = np.prod(np.maximum(0, boxes[:, 2:] - boxes[:, :2]), axis=1)
+    groups = np.asarray([(d.frame, d.cls) for d in ordered])
+    remaining = np.arange(len(ordered))
+    kept = []
+    while remaining.size:
+        best = remaining[0]
+        kept.append(ordered[best])
+        rest = remaining[1:]
+        lo = np.maximum(boxes[rest, :2], boxes[best, :2])
+        hi = np.minimum(boxes[rest, 2:], boxes[best, 2:])
+        intersection = np.prod(np.maximum(0, hi - lo), axis=1)
+        iou = intersection / np.maximum(areas[rest] + areas[best] - intersection, 1e-9)
+        same = np.all(groups[rest] == groups[best], axis=1)
+        remaining = rest[~(same & (iou > threshold))]
+    return kept
+
+
+def scale_detection(detection: Detection, sx: float, sy: float, x: int = 0, y: int = 0) -> Detection:
+    """Ramène une boîte de la tuile ou de la source aux pixels du lecteur."""
+    return replace(detection, x1=(detection.x1 + x) * sx, x2=(detection.x2 + x) * sx,
+                   y1=(detection.y1 + y) * sy, y2=(detection.y2 + y) * sy)
+
+
+class SourceDetector(Detector):
+    """Détecte sur l’original jusqu’à 1080p et rend les boîtes dans le repère de l’aperçu."""
+
+    def __init__(self, detector: Detector, video: Path, proxy_fps: float, *, tiled: bool = True) -> None:
+        import cv2
+
+        self.detector = detector
+        self.tiled = tiled
+        self.proxy_fps = proxy_fps
+        self.capture = cv2.VideoCapture(str(video))
+        self.source_fps = self.capture.get(cv2.CAP_PROP_FPS) or proxy_fps
+        self.next_index = 0
+        self.source = None
+        if not self.capture.isOpened():
+            self.close()
+            raise RuntimeError("La vidéo d’origine est illisible.")
+
+    def close(self) -> None:
+        """Libère la vidéo d’origine même si l’analyse est interrompue."""
+        self.capture.release()
+
+    def _original(self, index: int, fallback: np.ndarray) -> np.ndarray:
+        import cv2
+
+        target = round(index * self.source_fps / self.proxy_fps)
+        if target < self.next_index - 1 or target > self.next_index + 30:
+            self.capture.set(cv2.CAP_PROP_POS_FRAMES, target)
+            self.next_index = target
+        while self.next_index <= target:
+            ok, frame = self.capture.read()
+            self.next_index += 1
+            self.source = frame if ok else None
+            if not ok:
+                return fallback
+        frame = self.source if self.source is not None else fallback
+        height, width = frame.shape[:2]
+        factor = min(1.0, 1080 / height, 1920 / width)
+        if factor < 1:
+            frame = cv2.resize(frame, (round(width * factor), round(height * factor)),
+                               interpolation=cv2.INTER_AREA)
+        return frame
+
+    def infer_batch(
+        self, frames: list[np.ndarray], indices: list[int] | None = None, start_index: int = 0,
+    ) -> list[Detection]:
+        """Cherche aussi le ballon dans chaque tuile lorsque les joueurs sont petits."""
+        actual = indices if indices is not None else list(range(start_index, start_index + len(frames)))
+        out = []
+        for proxy, index in zip(frames, actual):
+            frame = self._original(index, proxy)
+            height, width = frame.shape[:2]
+            full = self.detector.infer_batch([frame], [index])
+            player_heights = [d.y2 - d.y1 for d in full if d.cls == "player"]
+            if self.tiled and (not player_heights or np.median(player_heights) < 40):
+                for left, top, right, bottom in overlapping_quadrants(width, height):
+                    tile = frame[top:bottom, left:right]
+                    full.extend(scale_detection(d, 1, 1, left, top)
+                                for d in self.detector.infer_batch([tile], [index]))
+                full = suppress_overlaps(full)
+            out.extend(scale_detection(d, proxy.shape[1] / width, proxy.shape[0] / height) for d in full)
+        return out
 
 
 def detections_to_table(dets: list[Detection]) -> object:

@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.request
 import webbrowser
+from contextlib import closing
 from datetime import datetime
 from http.server import ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
@@ -276,7 +277,10 @@ class StudioApp:
                 state.message = message
 
             progress(0, "Chargement du détecteur local")
-            run_analysis(state, peaks, detector=local_detector(), progress=progress)
+            from ..detect import SourceDetector
+
+            with closing(SourceDetector(local_detector(), video, state.info["fps"])) as detector:
+                run_analysis(state, peaks, detector=detector, progress=progress)
             results = read_json(folder / "studio.json")
             manifest.update(phase="ready", format=results["meta"]["format"],
                             indicative=bool(results["quality"]["indicative"]))

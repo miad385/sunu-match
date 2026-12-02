@@ -152,3 +152,81 @@ def test_application_bibliotheque_locale(tmp_path: Path, monkeypatch: pytest.Mon
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_gabarits_et_formats() -> None:
+    """Chaque préréglage donne un gabarit borné et les points du futsal sont à 6 et 10 m."""
+    from eav.calibration import (
+        VenueMap,
+        expected_from_format,
+        full_pitch_polygon,
+        landmark_points,
+        marking_segments,
+    )
+    from eav.studio.match import FORMATS
+
+    for fmt, expected in [("11x11", 22), ("9x9", 18), ("8x8", 16), ("7x7", 14), ("5x5", 10), ("futsal", 10)]:
+        length, width, template = FORMATS[fmt]
+        venue = VenueMap(length, width, template, pitch_polygon_m=full_pitch_polygon(width, length))
+        assert venue.pitch_polygon_m == [(0, 0), (width, 0), (width, length), (0, length)]
+        assert expected_from_format(fmt) == (expected, expected + 2)
+        segments = marking_segments(venue)
+        assert len(segments) > 30
+        assert all(0 <= x <= width and 0 <= y <= length for s in segments for x, y in (s[:2], s[2:]))
+    futsal = landmark_points(VenueMap(40, 20, "futsal"))
+    assert futsal["penalty_north"] == (10, 6) and futsal["second_penalty_north"] == (10, 10)
+    assert marking_segments(VenueMap(50, 30, FORMATS["custom"][2])) == []
+    assert expected_from_format("6 × 6") == (12, 14) and expected_from_format("custom") is None
+
+
+def test_profils_de_camera_et_reperes() -> None:
+    """Poste connu, inconnu, drone et caméra mobile appliquent les règles de D-31."""
+    from eav.studio.match import required_landmark_count, validate_configuration
+
+    assert [required_landmark_count("fixed_wide", seen) for seen in (True, False)] == [3, 4]
+    assert required_landmark_count("overhead", True) == 4
+    venue = {**VENUE, "spot": {"x_m": 2, "y_m": 5, "height_m": 3}}
+    names = ["corner_nw", "corner_ne", "corner_se", "corner_sw"]
+    series = [{"frame": 0, "name": name} for name in names]
+    fixed = {"capture_profile": "fixed_wide", "venue": venue, "landmarks": series[:3]}
+    assert validate_configuration(fixed, 10_000) == [series[:3]]
+    for profile in ("handheld", "broadcast"):
+        with pytest.raises(ValueError, match="deuxième"):
+            validate_configuration({**fixed, "capture_profile": profile}, 10_000)
+        assert len(validate_configuration({**fixed, "capture_profile": profile,
+                  "landmarks": series + [{**point, "frame": 20} for point in series]}, 10_000)) == 2
+    drone = {**fixed, "capture_profile": "overhead", "landmarks": series}
+    assert validate_configuration(drone, 10_000) == [series]
+    assert "spot" not in drone["venue"]
+
+
+def test_tuiles_source_et_echelle_de_l_apercu(tmp_path: Path) -> None:
+    """Le détecteur voit l’original et les quatre quarts, le lecteur reçoit ses pixels."""
+    from eav.detect import Detection, SourceDetector, overlapping_quadrants, suppress_overlaps
+
+    source = tmp_path / "source.mp4"
+    writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*"mp4v"), 20, (320, 180))
+    writer.write(np.zeros((180, 320, 3), dtype=np.uint8))
+    writer.release()
+
+    class FakeSource:
+        def __init__(self):
+            self.shapes = []
+
+        def infer_batch(self, frames, indices):
+            self.shapes.append(frames[0].shape[:2])
+            return [Detection(indices[0], "player", 0.9, 10, 8, 32, 28),
+                    Detection(indices[0], "ball", 0.8, 40, 30, 48, 38)]
+
+    model = FakeSource()
+    detector = SourceDetector(model, source, 20)
+    try:
+        found = detector.infer_batch([np.zeros((90, 160, 3), dtype=np.uint8)], [0])
+    finally:
+        detector.close()
+    assert model.shapes == [(180, 320), *[(97, 173)] * 4]
+    assert overlapping_quadrants(320, 180)[-1] == (147, 83, 320, 180)
+    assert len(found) == 8
+    assert any(d.cls == "ball" and d.x1 == 93.5 and d.y1 == 56.5 for d in found)
+    same_box = [Detection(0, "ball", 0.9, 1, 1, 10, 10), Detection(0, "ball", 0.6, 2, 1, 10, 10)]
+    assert suppress_overlaps(same_box) == same_box[:1]

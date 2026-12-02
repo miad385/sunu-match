@@ -12,31 +12,41 @@
 <main class="steps">
 
 <section class="step on" id="s1"><div class="card">
-  <h2>1. Comment as-tu filmé ?</h2>
+  <h2>Le match</h2>
+  <div class="row">
+    <label for="format">Format</label><select id="format">
+      <option value="11x11">11 contre 11</option><option value="9x9">9 contre 9</option>
+      <option value="8x8">8 contre 8</option><option value="7x7">7 contre 7</option>
+      <option value="5x5">5 contre 5</option><option value="futsal">Futsal</option>
+      <option value="custom">Personnalisé</option>
+    </select>
+    <label id="customCount" hidden>Joueurs par équipe <input id="players" type="number" min="1" max="30"></label>
+  </div>
+  <label class="choice"><input type="radio" name="area" value="whole" checked> Le match occupe tout le terrain</label>
+  <label class="choice"><input type="radio" name="area" value="rental"> Une partie d’un grand terrain</label>
+  <h3>Caméra</h3>
   <label class="choice reco"><input type="radio" name="cap" value="fixed_wide" checked>
-    <b>Plan fixe et en hauteur</b> (trépied, tribune, toit) — <span class="pill">recommandé</span><br>
-    <span class="muted">La caméra ne bouge pas : 3 repères suffisent pour toute la vidéo, et les
-    statistiques sont les plus fiables.</span></label>
-  <label class="choice"><input type="radio" name="cap" value="handheld">
-    <b>À la main, en suivant le jeu</b><br>
-    <span class="muted">Possible, mais il faudra poser des repères à plusieurs instants (toutes les
-    20 à 30 secondes environ). Les chiffres seront marqués « indicatifs ».</span></label>
-  <label class="choice"><input type="radio" name="cap" value="closed">
-    <b>Terrain fermé</b> (city, futsal)</label>
-  <div class="row" style="margin-top:10px">Format du match :
-    <input id="format" placeholder="8x8" size="6"></div>
-  <p><button class="primary" onclick="go(2)">Continuer</button></p>
+    Plan fixe, large et en hauteur — recommandé</label>
+  <label class="choice"><input type="radio" name="cap" value="broadcast"> Diffusion, panoramique et zoom</label>
+  <label class="choice"><input type="radio" name="cap" value="overhead"> Drone ou vue du dessus</label>
+  <label class="choice"><input type="radio" name="cap" value="handheld"> Caméra à la main</label>
+  <p class="muted" id="profileHelp"></p>
+  <p><button class="primary" onclick="go(2)" id="matchNext" disabled>Configurer le terrain</button></p>
 </div></section>
 
 <section class="step" id="s2"><div class="card">
   <h2>2. Le terrain et ta position</h2>
   <p class="muted" id="venueInfo"></p>
   <div class="row noprint" id="venueForm">
-    Grand terrain : longueur <input id="L" size="5" value="105"> m × largeur
-    <input id="W" size="5" value="68"> m
-    <button onclick="mode='zone'">Tracer le terrain loué (2 coins)</button>
-    <button onclick="mode='spot'">Placer la caméra</button>
-    <label><input type="checkbox" id="nospot"> Je ne sais pas d'où c'était filmé</label>
+    <label>Longueur (m) <input id="L" type="number" value="105" step="0.1" min="10" max="130"></label>
+    <label>Largeur (m) <input id="W" type="number" value="68" step="0.1" min="5" max="100"></label>
+    <label>Lignes <select id="marking"><option value="full_11">Football 11</option>
+      <option value="full_9">Football 9</option><option value="full_7">Football 7</option>
+      <option value="full_5">Football 5</option><option value="futsal">Futsal</option>
+      <option value="none">Aucune</option><option value="custom" hidden>Complexe personnalisé</option></select></label>
+    <button id="zone" onclick="mode='zone'">Tracer le terrain loué (2 coins)</button>
+    <button id="spot" onclick="mode='spot'">Placer la caméra</button>
+    <label id="unknownSpot"><input type="checkbox" id="nospot"> Poste inconnu</label>
   </div>
   <canvas id="schema" width="420" height="640" style="max-width:100%;background:#14532d;border-radius:8px;margin-top:10px"></canvas>
   <p class="muted">Repère : x de l'ouest (0) à l'est, y du nord (0) au sud. Terrain loué en bleu,
@@ -72,7 +82,41 @@
 </main>
 <script>
 "use strict";
-var info = null, venue = null, mode = "zone", zoneClicks = [], landmarks = [], frameMs = 0;
+var info = null, venue = null, mode = null, zoneClicks = [], landmarks = [], frameMs = 0;
+var schemaSegments = [];
+function profile() { return document.querySelector("input[name=cap]:checked").value; }
+function area() { return document.querySelector("input[name=area]:checked").value; }
+function dimensionsValid() { return $("L").checkValidity() && $("W").checkValidity() && +$("L").value >= 10 && +$("W").value >= 5; }
+
+async function updateGeometry() {
+  if (!venue || !dimensionsValid()) return;
+  const response = await fetch("/api/geometry", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(venue)});
+  if (!response.ok) throw new Error("Impossible de dessiner le terrain.");
+  const data = await response.json();
+  info.landmark_names = data.names;
+  schemaSegments = data.segments;
+  if (profile() === "overhead") {
+    info.landmark_names = Object.fromEntries(Object.entries(data.names).filter(([name]) => name.startsWith("corner_")));
+  }
+}
+
+function applyFormat() {
+  const format = $("format").value;
+  $("customCount").hidden = format !== "custom";
+  if (info.venue) return;
+  const [length, width, marking] = info.formats[format];
+  $("L").value = length; $("W").value = width; $("marking").value = marking;
+  $("L").min = format === "11x11" ? 90 : 10; $("L").max = format === "11x11" ? 120 : 130;
+  $("W").min = format === "11x11" ? 45 : 5; $("W").max = format === "11x11" ? 90 : 100;
+}
+$("format").addEventListener("change", applyFormat);
+document.querySelectorAll("input[name=cap]").forEach(input => input.addEventListener("change", () => {
+  $("profileHelp").textContent = info.profiles[profile()];
+}));
+["L", "W", "marking", "nospot"].forEach(id => $(id).addEventListener("change", () => {
+  buildVenue(); updateGeometry().then(drawSchema).catch(error => alert(error.message));
+}));
+
 var NAMES = { corner_nw: "coin nord-ouest", corner_ne: "coin nord-est", corner_se: "coin sud-est",
   corner_sw: "coin sud-ouest", center: "point central", mid_west: "milieu ligne ouest",
   mid_east: "milieu ligne est", penalty_north: "point de penalty nord", penalty_south: "point de penalty sud",
@@ -81,8 +125,13 @@ var NAMES = { corner_nw: "coin nord-ouest", corner_ne: "coin nord-est", corner_s
 function label(k) { return NAMES[k] || k.replace("pitch_corner_", "coin du terrain loué n° "); }
 function $(id) { return document.getElementById(id); }
 
-function go(n) {
-  if (n === 3 && !venueReady()) { alert("Trace le terrain loué (2 coins) avant de continuer."); return; }
+async function go(n) {
+  if (n === 2 || n === 3) {
+    buildVenue();
+    if (!dimensionsValid()) { alert("Vérifie les dimensions du terrain."); return; }
+    if (n === 3 && !venueReady()) { alert("Trace le terrain loué (2 coins) avant de continuer."); return; }
+    try { await updateGeometry(); } catch (error) { alert(error.message); return; }
+  }
   document.querySelectorAll(".step").forEach(function (s) { s.classList.remove("on"); });
   $("s" + n).classList.add("on");
   if (n === 2) drawSchema();
@@ -92,15 +141,19 @@ function go(n) {
 function venueReady() { return venue && venue.pitch_polygon_m && venue.pitch_polygon_m.length >= 4; }
 
 function buildVenue() {
-  var L = parseFloat($("L").value), W = parseFloat($("W").value);
-  venue = venue || {};
-  venue.length_m = L; venue.width_m = W; venue.marking_template = venue.marking_template || "full_11";
-  if (zoneClicks.length === 2) {
-    var a = zoneClicks[0], b = zoneClicks[1];
-    var x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
-    venue.pitch_polygon_m = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-  }
-  if ($("nospot").checked) delete venue.spot;
+  const L = +$("L").value, W = +$("W").value;
+  venue = {...(venue || info.venue)};
+  venue.length_m = L; venue.width_m = W; venue.marking_template = $("marking").value;
+  $("zone").hidden = area() !== "rental" || Boolean(info.venue);
+  $("spot").hidden = profile() === "overhead" || Boolean(info.venue?.spot);
+  $("unknownSpot").hidden = profile() === "overhead";
+  if (area() === "whole") venue.pitch_polygon_m = [[0, 0], [W, 0], [W, L], [0, L]];
+  else if (!info.venue && zoneClicks.length === 2) {
+    const [a, b] = zoneClicks;
+    const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+    venue.pitch_polygon_m = x1 > x0 && y1 > y0 ? [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] : [];
+  } else if (!info.venue) venue.pitch_polygon_m = [];
+  if ($("nospot").checked || profile() === "overhead") delete venue.spot;
 }
 
 function schemaXf(cv) {
@@ -113,12 +166,12 @@ function drawPitchSchema(cv, highlight) {
   var ctx = cv.getContext("2d"), f = schemaXf(cv);
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
-  ctx.strokeRect(f.ox, f.oy, f.W * f.s, f.L * f.s);
-  ctx.beginPath(); ctx.moveTo(f.ox, f.oy + f.L / 2 * f.s); ctx.lineTo(f.ox + f.W * f.s, f.oy + f.L / 2 * f.s); ctx.stroke();
-  ctx.beginPath(); ctx.arc(f.ox + f.W / 2 * f.s, f.oy + f.L / 2 * f.s, 9.15 * f.s, 0, 7); ctx.stroke();
-  var bw = 40.32 * f.s, bd = 16.5 * f.s;
-  ctx.strokeRect(f.ox + (f.W * f.s - bw) / 2, f.oy, bw, bd);
-  ctx.strokeRect(f.ox + (f.W * f.s - bw) / 2, f.oy + f.L * f.s - bd, bw, bd);
+  ctx.beginPath();
+  for (const [x0, y0, x1, y1] of schemaSegments) {
+    ctx.moveTo(f.ox + x0 * f.s, f.oy + y0 * f.s);
+    ctx.lineTo(f.ox + x1 * f.s, f.oy + y1 * f.s);
+  }
+  ctx.stroke();
   if (venue && venue.pitch_polygon_m) {
     ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 3; ctx.beginPath();
     venue.pitch_polygon_m.forEach(function (p, i) {
@@ -138,45 +191,35 @@ function drawPitchSchema(cv, highlight) {
   return f;
 }
 
-function drawSchema() { if (!info.venue) buildVenue(); drawPitchSchema($("schema")); }
+function drawSchema() { drawPitchSchema($("schema")); }
 
 $("schema").addEventListener("click", function (ev) {
-  if (info.venue) return;  // carte fournie : non modifiable ici
+  if (!mode || (mode === "spot" && profile() === "overhead") ||
+      (info.venue && (mode === "zone" || info.venue.spot))) return;
   var cv = this, r = cv.getBoundingClientRect(), f = schemaXf(cv);
   var x = ((ev.clientX - r.left) * cv.width / r.width - f.ox) / f.s;
   var y = ((ev.clientY - r.top) * cv.height / r.height - f.oy) / f.s;
   x = Math.max(0, Math.min(f.W, x)); y = Math.max(0, Math.min(f.L, y));
   buildVenue();
-  if (mode === "spot") { venue.spot = { x_m: Math.round(x * 10) / 10, y_m: Math.round(y * 10) / 10, height_m: 1.6 }; }
+  if (mode === "spot") {
+    $("nospot").checked = false;
+    venue.spot = { x_m: Math.round(x * 10) / 10, y_m: Math.round(y * 10) / 10, height_m: 1.6 };
+  }
   else { zoneClicks.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10]); if (zoneClicks.length > 2) zoneClicks = zoneClicks.slice(-2); buildVenue(); }
-  refreshNames(); drawSchema();
+  updateGeometry().then(drawSchema).catch(error => alert(error.message));
 });
 
-function refreshNames() {
-  // Noms des repères : ceux du serveur pour une carte fournie, sinon recalculés ici.
-  if (info.venue) return;
-  var W = venue.width_m, L = venue.length_m, r = Math.min(9.15, L / 10, W / 4), pen = Math.min(11, L / 9);
-  var n = { corner_nw: [0, 0], corner_ne: [W, 0], corner_se: [W, L], corner_sw: [0, L], center: [W / 2, L / 2],
-    mid_west: [0, L / 2], mid_east: [W, L / 2], penalty_north: [W / 2, pen], penalty_south: [W / 2, L - pen],
-    circle_north: [W / 2, L / 2 - r], circle_south: [W / 2, L / 2 + r], circle_west: [W / 2 - r, L / 2],
-    circle_east: [W / 2 + r, L / 2] };
-  (venue.pitch_polygon_m || []).forEach(function (p, i) { n["pitch_corner_" + (i + 1)] = p; });
-  info.landmark_names = n;
-}
-
-function needCount() { return venue && venue.spot ? 3 : 4; }
+function needCount() { return venue && venue.spot && profile() !== "overhead" ? 3 : 4; }
 
 function enterLandmarks() {
-  refreshNames();
   var sel = $("lmName"); sel.innerHTML = "";
   Object.keys(info.landmark_names).forEach(function (k) {
     var o = document.createElement("option"); o.value = k; o.textContent = label(k); sel.appendChild(o);
   });
   $("need").textContent = "Il faut au moins " + needCount() + " repères par instant (" +
     (venue.spot ? "poste de caméra connu" : "poste inconnu") + "), jamais 3 alignés. " +
-    ($("s1").querySelector("input[name=cap]:checked").value === "handheld"
-      ? "Caméra à la main : pose des repères à plusieurs instants, toutes les 20 à 30 s." : "");
-  $("t").max = info.duration_ms;
+    info.profiles[profile()];
+  $("t").max = Math.max(0, info.duration_ms - 50);
   if (!$("frame").src) loadFrame();
   drawMini();
 }
@@ -255,14 +298,22 @@ function preview() {
 function launch() {
   var g = {}; landmarks.forEach(function (l) { g[l.frame] = (g[l.frame] || 0) + 1; });
   var groups = Object.keys(g).filter(function (f) { return g[f] >= needCount(); });
-  if (!groups.length && !confirm("Aucun instant n'a assez de repères : l'analyse tentera le recalage automatique, peu fiable avec une caméra à la main. Continuer ?")) return;
-  var usable = landmarks.filter(function (l) { return g[l.frame] >= needCount(); });
-  var body = { capture_profile: document.querySelector("input[name=cap]:checked").value,
-    format: $("format").value || info.format || null, venue: venue,
-    landmarks: usable.map(function (l) { return { frame: l.frame, name: l.name, image: l.image, ground: l.ground }; }) };
+  if (!groups.length) { $("err").textContent = "Place au moins une série complète de repères."; return; }
+  if (["broadcast", "handheld"].includes(profile()) && groups.length < 2 && info.duration_ms > 1000) {
+    $("err").textContent = "Ajoute une série de repères à un autre instant."; return;
+  }
+  const usable = landmarks.filter(l => g[l.frame] >= needCount());
+  const selected = $("format").value;
+  const players = +$("players").value;
+  const format = selected === "custom" && players > 0 ? players + "x" + players : selected;
+  const body = { capture_profile: profile(), format, venue,
+    landmarks: usable.map(l => ({frame: l.frame, name: l.name, image: l.image, ground: l.ground})) };
   $("launch").disabled = true;
   fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-    .then(function (r) { return r.json(); }).then(function (p) { if (!p.ok) { alert(p.message); return; } go(4); poll(); });
+    .then(r => r.json()).then(p => {
+      if (!p.ok) throw new Error(p.message);
+      go(4); poll();
+    }).catch(error => { $("err").textContent = error.message; $("launch").disabled = false; });
 }
 
 function poll() {
@@ -275,13 +326,20 @@ function poll() {
 
 fetch("/api/setup").then(function (r) { return r.json(); }).then(function (d) {
   info = d; $("vname").textContent = d.video_name || "";
-  if (d.format) $("format").value = d.format;
+  const requested = (d.format || "").replace("v", "x");
+  if (requested in d.formats) $("format").value = requested;
+  applyFormat();
   if (d.venue) {
-    venue = d.venue; $("venueForm").style.display = "none";
-    $("venueInfo").textContent = "Carte du complexe chargée : " + venue.length_m + " × " + venue.width_m +
-      " m, terrain loué et poste de caméra déjà définis.";
-  } else { $("venueInfo").textContent = "Indique les dimensions, trace le terrain loué en touchant 2 coins opposés, puis place la caméra."; buildVenue(); }
-});
+    venue = d.venue;
+    $("L").value = venue.length_m; $("W").value = venue.width_m;
+    $("marking").value = venue.marking_template;
+    $("L").readOnly = true; $("W").readOnly = true; $("marking").disabled = true;
+    $("L").min = 10; $("L").max = 130; $("W").min = 5; $("W").max = 100;
+    $("venueInfo").textContent = "Complexe enregistré. Choisis si le match occupe tout le terrain.";
+  }
+  $("profileHelp").textContent = d.profiles[profile()];
+  $("matchNext").disabled = false;
+}).catch(() => { $("profileHelp").textContent = "Configuration indisponible. Rouvre la vidéo depuis le Studio."; });
 </script>
 </body>
 </html>
