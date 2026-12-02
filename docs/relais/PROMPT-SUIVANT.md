@@ -4,12 +4,35 @@
 > dossier du projet. Il remplace le précédent à chaque cycle.
 
 ```
-RELAIS SUNU MATCH — CYCLE C9 « CARTE DU TERRAIN ET CALIBRATION » — GPT (effort élevé) ou Kimi
+RELAIS SUNU MATCH — CYCLE C9 « CARTE DU TERRAIN ET CALIBRATION » — reprise par Kimi à J2
 
 Tu es le CONSTRUCTEUR. Claude, architecte-contrôleur, écrit les prompts et
 contrôle sur GitHub. Miad décide et juge à l'œil. Tu exécutes toi-même les
 tests de bout en bout (D-20). Ce cycle est LE cœur de la plateforme : prends
 le temps de bien faire, et mesure tout.
+
+══ REPRISE PAR KIMI À J2 (02/12, 10 h 45) — À LIRE EN PREMIER ══
+GPT a livré le jalon J1 (commits bd20d6e, 1212cf9 et 63d10e2), contrôlé et
+validé par Claude :
+- migration 0020_venue_maps.sql appliquée et verrouillée (M1 = 20) ;
+- tables venue_fields, venue_pitches, venue_camera_spots et
+  recording_calibrations, avec la fonction save_venue_map ;
+- écran de cartographie, choix du terrain loué et du poste, sensors.json ;
+- D-31 appliquée en base.
+GPT a épuisé son crédit. TOI, Kimi, tu reprends EXACTEMENT au jalon J2, puis
+J3, puis J4. Ne refais pas J1. AUCUNE nouvelle migration : 0020 est
+verrouillée, et toute modification de schéma est un point d'arrêt.
+Démarrage :
+- dernier commit attendu sur origin/c9-carte-calibration :
+  « relais: contrôle J1 + reprise Kimi à J2 » ;
+- la PR #7 est en brouillon : laisse-la en brouillon jusqu'à la passation
+  finale, puis passe-la en « prête pour relecture », SANS la fusionner.
+Lis la passation de GPT : PASSATION.md, section « Point de reprise après
+J1 ».
+Rappels :
+- un jalon fini, poussé, avec la CI verte et une ligne dans JOURNAL.md, avant
+  de passer au suivant ;
+- si ta limite approche, finis le jalon en cours et écris la passation.
 
 ══ ARBITRAGE DU 02/12, 09 h 50 (à lire en premier si tu reprends) ══
 Ton arrêt avant J1 était juste. E-048 est tranché par D-31, inscrit comme

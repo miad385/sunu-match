@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C9** | **GPT** | **J1 livré, reprise à J2** sur `c9-carte-calibration`, après arbitrage D-31 (`69e868c`). | 02/12/2026 |
+| **C9** | **Kimi (reprise à J2)** | J1 livré par GPT et **validé par Claude** (02/12, 10 h 45). GPT a épuisé son crédit. Kimi reprend à **J2** (calibration du worker sur vidéo synthétique), puis J3 et J4, selon `docs/relais/PROMPT-SUIVANT.md` (encadré « REPRISE PAR KIMI ») | 02/12/2026, 10 h 45 |
 
 ## Point de reprise après J1
 
