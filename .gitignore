@@ -19,3 +19,5 @@ data/
 supabase/.temp/
 *.egg-info/
 scripts/.e2e-c7.json
+scripts/.e2e-c8.json
+.tmp/

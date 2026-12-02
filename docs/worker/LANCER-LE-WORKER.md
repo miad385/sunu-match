@@ -76,3 +76,31 @@ ne compte que les personnes dont les pieds sont dans le contour (le ballon
 est gardé avec une marge de 5 %), le contour suit les mouvements de caméra,
 et le résumé l'indique (`pitch_calibrated`, `persons_excluded_offpitch`).
 Sans délimitation, la confiance est plafonnée à 0,5.
+
+## C8 — Profils de captation et stratégies de délimitation
+
+Aucune installation nouvelle. Le worker lit la réponse « Comment as-tu
+filmé ? » (`recordings.capture_profile`) au démarrage de chaque détection :
+il suffit de relancer une détection depuis la fiche pour qu'elle en tienne
+compte. Le résumé (`summary.json`) indique le profil mesuré, le profil
+retenu et, si la mesure a contredit la réponse, la raison
+(`profile_proposed`, `capture_profile`, `profile_overridden`).
+
+Trois stratégies de délimitation, choisies sur la fiche du match :
+
+- **contour complet** (`polygon`) : plan fixe, inchangé depuis C7 ;
+- **ligne du fond** (`far_line`) : caméra qui suit le jeu — la ligne est
+  raccrochée à la ligne blanche quand elle est visible et propagée par le
+  mouvement sinon ; les images sans ancre ne sont pas filtrées (le résumé
+  les compte dans `unreliable_frames`) ;
+- **rien à délimiter** (`none`) : enceinte fermée, tout le monde compte.
+
+Pour mesurer un clip local avec une délimitation donnée :
+
+```powershell
+.\worker\.venv\Scripts\python.exe -m eav.cli detect --video <clip.mp4> --out <dossier> --pitch-spec <delimitation.json>
+```
+
+Le diagnostic d'un suivi de ligne (raccrochage, coupures, dérive) s'écrit
+en JSON à côté du résumé (`cuts_ignored_motion`, `cuts_without_anchor`,
+`lines_snap_rate`).

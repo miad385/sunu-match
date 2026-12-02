@@ -62,6 +62,15 @@ export interface DetectSummary {
   model_license?: string
   gpu_seconds?: number
   vram_max_mb?: number | null
+  // C8 (D-25) : stratégie d'appartenance au match et mesures de captation.
+  strategy?: 'polygon' | 'far_line' | 'none'
+  capture_profile?: string
+  profile_proposed?: string
+  profile_overridden?: boolean
+  profile_override_reason?: string | null
+  lines_snap_rate?: number | null
+  foreground_excluded?: number
+  shot_cuts?: number[]
 }
 
 /** Lit le résumé JSON brut du worker ; null si la forme est inattendue. */
@@ -82,5 +91,71 @@ export function parseDetectSummary(raw: unknown): DetectSummary | null {
     model_license: typeof r.model_license === 'string' ? r.model_license : undefined,
     gpu_seconds: num(r.gpu_seconds),
     vram_max_mb: typeof r.vram_max_mb === 'number' ? r.vram_max_mb : null,
+    strategy: r.strategy === 'polygon' || r.strategy === 'far_line' || r.strategy === 'none'
+      ? r.strategy : undefined,
+    capture_profile: typeof r.capture_profile === 'string' ? r.capture_profile : undefined,
+    profile_proposed: typeof r.profile_proposed === 'string' ? r.profile_proposed : undefined,
+    profile_overridden: r.profile_overridden === true,
+    profile_override_reason: typeof r.profile_override_reason === 'string' ? r.profile_override_reason : null,
+    lines_snap_rate: typeof r.lines_snap_rate === 'number' ? r.lines_snap_rate : null,
+    foreground_excluded: num(r.foreground_excluded),
+    shot_cuts: Array.isArray(r.shot_cuts) ? r.shot_cuts.filter((c): c is number => typeof c === 'number') : [],
   }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// C8 (E-041) — statuts honnêtes : un job en attente n'est PAS « en cours ».
+// ────────────────────────────────────────────────────────────────────────────
+
+/** Texte de statut d'un job de détection, sans jamais mentir sur l'attente. */
+export function detectStatusText(status: 'queued' | 'running' | 'failed' | 'done' | string): string | undefined {
+  if (status === 'queued') {
+    return 'En attente du moteur d’analyse — lance le worker GPU sur ton PC'
+  }
+  if (status === 'running') {
+    return 'Détection en cours'
+  }
+  if (status === 'failed') {
+    return 'La détection a été interrompue. L’aperçu reste disponible — tu peux la relancer.'
+  }
+  return undefined
+}
+
+/**
+ * Stratégie déduite du profil proposé par le moteur — miroir exact de
+ * `strategy_for_profile` côté worker (capture.py). null si rien à proposer.
+ * `declared` est la réponse de l'utilisateur (recordings.capture_profile) :
+ * comme `resolve_profile` côté worker, « terrain fermé » est une propriété
+ * du lieu, non mesurable à l'image — la réponse fait foi, même si le
+ * résumé téléchargé vient d'une détection antérieure à la réponse.
+ */
+export function proposedStrategyFor(
+  profileProposed: string | undefined,
+  declared?: string | null,
+): 'polygon' | 'far_line' | 'none' | null {
+  if (declared === 'closed') return 'none'
+  if (profileProposed === 'fixed_wide') return 'polygon'
+  if (profileProposed === 'handheld' || profileProposed === 'multi_cam') return 'far_line'
+  if (profileProposed === 'closed') return 'none'
+  return null
+}
+
+/**
+ * Proposition de stratégie lisible, à partir du profil mesuré par le
+ * worker. La réponse « terrain fermé » (declared) l'emporte sur la mesure,
+ * comme `resolve_profile` côté worker.
+ */
+export function proposedStrategyLabel(
+  summary: Pick<DetectSummary, 'profile_proposed' | 'strategy'>,
+  declared?: string | null,
+): string | null {
+  const reasonByProfile: Record<string, string> = {
+    fixed_wide: 'contour fermé — la caméra est fixe et le terrain entier est visible',
+    handheld: 'ligne du fond — la caméra bouge et des lignes blanches sont visibles',
+    closed: 'rien à délimiter — enceinte fermée, personne hors du jeu à l’image',
+    multi_cam: 'ligne du fond par plan — des coupures de plan ont été détectées',
+  }
+  const proposed = declared === 'closed' ? 'closed' : summary.profile_proposed
+  if (!proposed || proposed === 'unknown' || !(proposed in reasonByProfile)) return null
+  return `Nous proposons : ${reasonByProfile[proposed]}.`
 }

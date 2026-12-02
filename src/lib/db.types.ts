@@ -1404,24 +1404,42 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string | null
-          polygon: NonNullable<Json>
+          far_line: Json | null
+          match_side: string
+          polygon: Json | null
+          proposed_by: string
           recording_id: string
           reference_ms: number
+          side_lines: Json | null
+          snap: boolean
+          strategy: string
         }
         ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
-          polygon: NonNullable<Json>
+          far_line?: Json | null
+          match_side?: string
+          polygon?: Json | null
+          proposed_by?: string
           recording_id: string
           reference_ms: number
+          side_lines?: Json | null
+          snap?: boolean
+          strategy?: string
         }
         Update: {
           created_at?: string
           created_by?: string | null
-          polygon?: NonNullable<Json>
+          far_line?: Json | null
+          match_side?: string
+          polygon?: Json | null
+          proposed_by?: string
           recording_id?: string
           reference_ms?: number
+          side_lines?: Json | null
+          snap?: boolean
+          strategy?: string
         }
         Relationships: [
           {
@@ -1926,6 +1944,7 @@ export type Database = {
       recordings: {
         Row: {
           bytes: number | null
+          capture_profile: string | null
           created_at: string
           device_label: string | null
           duration_ms: number | null
@@ -1946,6 +1965,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           bytes?: number | null
+          capture_profile?: string | null
           created_at?: string
           device_label?: string | null
           duration_ms?: number | null
@@ -1965,6 +1985,7 @@ export type Database = {
         }
         Update: {
           bytes?: number | null
+          capture_profile?: string | null
           created_at?: string
           device_label?: string | null
           duration_ms?: number | null
@@ -2472,7 +2493,9 @@ export type Database = {
       is_org_member: { Args: { p_org: string }; Returns: boolean }
       is_super_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_team_member: { Args: { p_team: string }; Returns: boolean }
+      is_valid_pitch_line: { Args: { p: Json }; Returns: boolean }
       is_valid_pitch_polygon: { Args: { p: Json }; Returns: boolean }
+      is_valid_pitch_side_lines: { Args: { p: Json }; Returns: boolean }
       match_by_code: {
         Args: { p_code: string }
         Returns: {

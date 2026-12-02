@@ -5,8 +5,9 @@
  */
 import { describe, test, expect } from 'vitest'
 import {
-  addPoint, removeLastPoint, clearPoints, canValidatePolygon,
-  isValidPolygon, toNormalized, toSvgPoints, MIN_POLYGON_POINTS,
+  addPoint, removeLastPoint, clearPoints, canValidateLine, canValidatePolygon,
+  isValidFarLine, isValidPolygon, lateralMatchSide, orderLinePoints, orderPolygonPoints,
+  toNormalized, toSvgPoints, MIN_LINE_POINTS, MIN_POLYGON_POINTS,
   type NormPoint,
 } from '../src/lib/pitchPolygon'
 
@@ -64,5 +65,63 @@ describe('D-21 · normalisation et chargement', () => {
 
   test('toSvgPoints produit une chaîne de points pour le viewBox 0-100', () => {
     expect(toSvgPoints([P(0, 0), P(1, 1)])).toBe('0.00,0.00 100.00,100.00')
+  })
+})
+
+describe('E-042 · le contour ne peut plus se croiser', () => {
+  test('des points touchés dans le désordre sont remis en ordre autour du centre', () => {
+    // Ordre de saisie en zigzag : le polygone brut se croiserait.
+    const messy = [P(0.1, 0.1), P(0.9, 0.9), P(0.9, 0.1), P(0.1, 0.9)]
+    const ordered = orderPolygonPoints(messy)
+    expect(ordered).toHaveLength(4)
+    // Chaque point consécutif est le suivant angulaire : jamais de diagonale.
+    const angles = ordered.map(([x, y]) => Math.atan2(y - 0.5, x - 0.5))
+    for (let i = 1; i < angles.length; i++) expect(angles[i]).toBeGreaterThan(angles[i - 1])
+  })
+
+  test('le tableau d’origine n’est pas modifié et les points sont conservés', () => {
+    const messy = [P(0.9, 0.5), P(0.1, 0.5), P(0.5, 0.1), P(0.5, 0.9), P(0.2, 0.2)]
+    const ordered = orderPolygonPoints(messy)
+    expect(messy[0]).toEqual([0.9, 0.5])
+    expect([...ordered].sort()).toEqual([...messy].sort())
+  })
+
+  test('moins de 3 points : rien à ordonner, copie renvoyée', () => {
+    const two = [P(0.8, 0.8), P(0.2, 0.2)]
+    const out = orderPolygonPoints(two)
+    expect(out).toEqual(two)
+    expect(out).not.toBe(two)
+  })
+})
+
+describe('D-23 · ligne de fond', () => {
+  test('les points sont ordonnés de gauche à droite', () => {
+    expect(orderLinePoints([P(0.8, 0.4), P(0.2, 0.6), P(0.5, 0.5)]))
+      .toEqual([P(0.2, 0.6), P(0.5, 0.5), P(0.8, 0.4)])
+  })
+
+  test('2 points suffisent pour valider une ligne (4 pour un contour)', () => {
+    expect(MIN_LINE_POINTS).toBe(2)
+    expect(canValidateLine([P(0.1, 0.5)])).toBe(false)
+    expect(canValidateLine([P(0.1, 0.5), P(0.9, 0.5)])).toBe(true)
+  })
+
+  test('isValidFarLine accepte une ligne saine, refuse le reste', () => {
+    expect(isValidFarLine([P(0.1, 0.5), P(0.9, 0.5)])).toBe(true)
+    expect(isValidFarLine([P(0.1, 0.5)])).toBe(false)
+    expect(isValidFarLine([P(-0.1, 0.5), P(0.9, 0.5)])).toBe(false)
+    expect(isValidFarLine('ligne')).toBe(false)
+    expect(isValidFarLine(null)).toBe(false)
+  })
+
+  test('le côté du match est déduit de la position de la ligne de fond', () => {
+    // Convention partagée avec le worker : 'right' ⟺ produit vectoriel > 0,
+    // la ligne étant orientée de son premier vers son dernier point (axe y
+    // de l'image vers le bas). Limite à gauche de l'image, match à sa droite
+    // à l'image : produit vectoriel négatif → 'left'.
+    const far = [P(0.2, 0.2), P(0.8, 0.2)]
+    expect(lateralMatchSide([P(0.2, 0.2), P(0.1, 0.9)], far)).toBe('left')
+    // Symétrique : limite à droite de l'image → produit vectoriel positif.
+    expect(lateralMatchSide([P(0.8, 0.2), P(0.9, 0.9)], far)).toBe('right')
   })
 })

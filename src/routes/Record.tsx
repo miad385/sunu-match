@@ -5,6 +5,8 @@ import { useApp } from '../store'
 import { SegmentedRecorder, detectPlatform, type RecorderState } from '../lib/capture'
 import { enqueueSegment, listQueue, processQueue, type QueueItem } from '../lib/upload'
 import { fileSizeError } from '../lib/upload-limit'
+import { CaptureProfileQuestion } from '../components/CaptureProfileQuestion'
+import { profileUpdateOrNull, type CaptureProfile } from '../lib/pitchPolygon'
 
 const CHECKLIST = [
   'Téléphone branché ou batterie au-dessus de 80 %',
@@ -140,6 +142,8 @@ export default function Record() {
     try {
       const tooLarge = fileSizeError(file.size)
       const rid = tooLarge ? crypto.randomUUID() : await createRecording('phone_upload')
+      // D-25 : la question « Comment as-tu filmé ? » s'affiche aussi après un import.
+      if (!tooLarge) setRecordingId(rid)
       await enqueueSegment({
         id: `${rid}-0`,
         matchId: matchId!,
@@ -161,6 +165,13 @@ export default function Record() {
     } finally {
       setImporting(false)
     }
+  }
+
+  /** D-25 : le choix du profil est enregistré sans jamais bloquer l'envoi. */
+  async function chooseProfile(profile: CaptureProfile) {
+    const update = profileUpdateOrNull(profile)
+    if (!update || !recordingId) return
+    await supabase.from('recordings').update(update).eq('id', recordingId)
   }
 
   const mmss = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
@@ -228,6 +239,11 @@ export default function Record() {
             className="input"
           />
         </div>
+      )}
+
+      {/* D-25 : question facultative, un geste, dès qu'une vidéo existe. */}
+      {recordingId && (
+        <CaptureProfileQuestion onChoose={(p) => { void chooseProfile(p) }} />
       )}
 
       {(pending > 0 || failures.length > 0) && (

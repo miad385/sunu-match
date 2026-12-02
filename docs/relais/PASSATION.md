@@ -7,7 +7,64 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C8** | **Kimi ou GPT** | **À DÉMARRER — version 2** : la règle « qui fait partie du match » devient une stratégie par enregistrement, selon le profil de captation (D-25 : plan fixe, à la main, sans lignes, enceinte fermée, plusieurs caméras), proposée par la mesure et contrôlée par l'humain dans l'application ; plus les statuts honnêtes (E-041) et le ballon (E-039). Exécuter `docs/relais/PROMPT-SUIVANT.md` (C8 v2) sur `c8-terrain-v2`, à partir de `main` | 01/12/2026, 23 h 20 |
+| **C8** | **Miad (jugement)** | **CLÔTURÉ par Kimi, VALIDÉ techniquement par Claude** (02/12, 08 h 05), objectif SN Boys non atteint (E-044). Miad : (1) regarde `data\out\snboys\detect-c8c\controle-c8.mp4` et les 3 extraits ; (2) dit si la vidéo SN Boys est une seule prise ou un montage (E-045) ; (3) fusionne la PR #6 s'il le veut. Ensuite : prompt C9 (E-044, D-22, E-035). **Aucun constructeur ne démarre de cycle avant ce prompt** | 02/12/2026, 08 h 05 |
+
+## État prouvé de C8
+
+- Migration `0019_capture_profiles.sql` appliquée et verrouillée (M1 = 19) :
+  `recordings.capture_profile` (5 valeurs, la réponse de l'utilisateur) ;
+  `pitch_calibrations` étendue **sans casser C7** (strategy polygon/far_line/
+  none, far_line, match_side, side_lines, snap, proposed_by). Tests RLS verts
+  (un joueur ne peut pas écrire ; far_line d'un point refusée ; contours C7
+  lisibles ; capture_profile contraint).
+- Question « Comment as-tu filmé ? » en un geste, facultative, à la captation
+  comme à l'import ; proposition de stratégie sur la fiche (« Nous proposons :
+  … ») ; tracé adapté (contour ordonné automatiquement — E-042 ; ligne du
+  fond ordonnée de gauche à droite, limite latérale facultative) ; statuts
+  honnêtes (E-041 : « En attente du moteur d'analyse » ≠ « Détection en
+  cours ») ; 3 images de contrôle avec « C'est bon » / « Corriger ».
+- Worker : mesures de captation (mouvement, lignes blanches, coupures, sol) →
+  profil proposé ; `resolve_profile` (la réponse fait foi, contradictions de
+  mouvement seulement) ; stratégies polygon/far_line/none ; ligne du fond
+  raccrochée à la ligne blanche (D-23), propagée par chaînage affine,
+  fausses coupures démenties par le mouvement LK ; ballon jugé sur sa
+  trajectoire (E-039) ; images de contrôle par convention de chemin
+  (`control-N.jpg`, pas de colonne ni de kind nouveau).
+- Mesure SN Boys (locale) : ballon 32,3 % → **48,2 %** ; **snap 12,8 % et
+  77,1 % d'images sans filtre — cibles E-043 non atteintes, expliquées**
+  (ligne du fond hors champ la plupart du temps à ce cadrage, 64 % d'échecs
+  « angle refusé » ; le filtre ne tranche qu'ancré). Tableau C6/C7/C8 et
+  lecture honnête dans `docs/bench.md`.
+- E2E (D-20, comptes `@seed.sunu-match.test`) : **5/5** avec captures dans
+  `docs/relais/captures/c8/` — import « À la main » → proposition ligne du
+  fond → tracé → re-détection → 3 images ; clip fixe sans réponse → contour
+  proposé ; « Terrain fermé » → « rien à délimiter » en un geste
+  (`proposed_by: auto`) ; worker arrêté → texte d'attente ; match C7 au
+  contour polygon relu sans erreur. Deux défauts trouvés et corrigés par
+  l'E2E : proposition « terrain fermé » contredite par un résumé antérieur à
+  la réponse (la réponse fait foi, miroir de `resolve_profile`), et proxy de
+  fixture en mpeg4 illisible par le navigateur (transcodé H.264 comme
+  `make_proxy`).
+- 84 tests worker verts (1 gpu désélectionné), 132 vitest, ruff propre.
+
+## Plan C8 (exécuté par Kimi)
+
+1. Migration 0019 (seule autorisée) : `capture_profile` + évolution de
+   `pitch_calibrations` sans casser C7 ; tests RLS d'abord, push, `--update-lock`.
+2. Interface : question de profil en un geste ; proposition « Nous proposons :
+   … » ; tracé adapté par stratégie (ordre automatique) ; statuts honnêtes ;
+   images de contrôle avec jugement humain. Tests vitest.
+3. Worker : mesures de captation et proposition de profil ; stratégies
+   polygon/far_line/none ; ligne raccrochée (D-23) avec chaînage affine et
+   coupures démenties par le mouvement ; ballon par trajectoire ; images de
+   contrôle JPEG. Tests pytest sans GPU.
+4. Mesure SN Boys locale : tableau C6/C7/C8 dans bench.md, controle-c8.mp4 +
+   3 extraits, diagnostics (far_line, coupures, dérive) versionnés en JSON.
+5. Tests de bout en bout par moi (D-20) sur la préview : les 5 scénarios du
+   prompt, captures < 300 Ko.
+6. Autocontrôle --full vert, CI verte (ligne pytest), ECARTS E-039/E-041/
+   E-042/E-043, passation, PR non fusionnée, préview c8-<sha> (jamais --prod).
+
 
 ## État prouvé de C7
 
