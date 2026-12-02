@@ -9,7 +9,7 @@
 |-------|-----------|--------|--------|
 | C10 | Claude (constructeur) | **Terminé** : studio livré sur `c10-studio` (`96f8dda`), PR #8 en brouillon (base `c9-carte-calibration`), CI verte. Jamais essayé sur une vraie vidéo | 02/12/2026, 15 h 45 |
 | **C11** | **GPT (Codex)** | **En cours, J1 et J2 poussés. Reprise à J3** après confirmation d’une vidéo fixe ou arbitrage E-052. | 02/12/2026 |
-| C12 | Libre (2ᵉ piste, D-35) | Plateforme en ligne : même moteur et même `studio.json` sur la fiche du match. Dossier séparé `C:\dev\sunu-match-web`. Prompt à écrire par Claude | — |
+| C12 | **Antigravity** — à inscrire à la prise du bâton (piste en ligne, D-35, D-38) | **À prendre** : résultats d'analyse sur la fiche du match en ligne. Dossier `C:\dev\sunu-match-web` (worktree), branche `c12-web`, prompt `PROMPT-WEB.md` | 02/12/2026, 20 h 30 |
 
 ## Plan C11
 

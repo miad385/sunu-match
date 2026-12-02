@@ -280,3 +280,77 @@ Tests J2 :
      tactique ;
   2. regarder le lecteur 1 minute : cadres, couleurs, vue 2D justes ?
 ```
+
+## AVENANT C11 — J4 « reprise » et arbitrage d'E-052 (D-37)
+
+> Écrit par Claude après le rapport C11 du 02/12 (17 h 16, `0f68e7c`). À coller
+> au constructeur qui détient C11. Il s'ajoute au prompt ci-dessus ; tout le
+> reste (interdits, points d'arrêt, D-36, fin de cycle) reste valable.
+
+```
+AVENANT C11 — J4 « REPRISE APRÈS PAUSE OU ARRÊT » ET J3 ARBITRÉ (D-37)
+
+Départ : git pull --ff-only sur c10-studio. Le commit « relais: avenant C11 J4 + prompt C12 (D-37, D-38) » doit être présent.
+Contrôle de Claude sur 0f68e7c : J1 et J2 VALIDÉS (125 tests worker et 44 tests JS repassés par Claude, serveur sur 127.0.0.1, suppression vers la Corbeille).
+
+══ E-053 À VÉRIFIER EN PREMIER ══
+GitHub Actions ne s'est plus déclenché depuis 38e621f : aucune exécution pour e454ea6, 9ccb486, 7f20ee8, 70c23d3 ni 0f68e7c.
+Ouvre l'onglet Actions du dépôt dans le navigateur et dis ce que tu y vois (exécutions en attente, workflow désactivé, alerte).
+Ne modifie pas le workflow sans le signaler. Si un commit vide relance la CI, c'est permis : `git commit --allow-empty -m "ci: relance"`.
+
+══ E-052 ARBITRÉ (D-37) ══
+- La vidéo tactique fournie (640 × 360, 99 min 27 s, caméra qui bouge) est testée sous le profil b) « Diffusion », et non en plan fixe.
+- Pour les mesures J3 (gabarit, tuiles avant et après, lecteur, corrections, PDF), crée un extrait local de 10 min, hors Git :
+    ffmpeg -ss 600 -t 600 -i <vidéo> -c copy data\local\tactique-10min.mp4
+  Repères : au moins une série par plan, plus une toutes les 30 s environ.
+- La basse résolution est notée dans le rapport. Les chiffres concernés restent marqués « indicatif ».
+- La vidéo complète de 99 min sert à l'essai d'endurance et de reprise de J4.
+- Si Miad a une vidéo en 1080p, plan fixe et large, elle s'ajoute. Ce n'est pas bloquant.
+
+══ J4 — REPRENDRE APRÈS UNE PAUSE OU UN ARRÊT IMMÉDIAT (demande de Miad) ══
+But : une analyse de 1 h 40 ne repart JAMAIS de zéro, quelle que soit la cause de l'arrêt : bouton Pause ou Arrêter, fenêtre fermée, plantage, coupure de courant, redémarrage de Windows.
+
+1. L'analyse tourne dans un PROCESSUS ENFANT (multiprocessing), pas dans le serveur.
+   - Le serveur et l'accueil restent vivants si l'analyse plante.
+   - « Arrêter » peut tuer l'analyse tout de suite sans fermer l'application.
+2. TRONÇONS :
+   - le travail long (détection sur la carte graphique) est découpé en tronçons d'environ 30 s de vidéo ;
+   - chaque tronçon terminé est écrit de façon ATOMIQUE (fichier temporaire, puis renommage) dans analyses\<…>\reprise\ : boîtes, scores, ballon et calibration par image ;
+   - un tronçon incomplet ou illisible est ignoré, puis refait.
+   - Le suivi, l'appartenance et les statistiques sont recalculés à partir des tronçons : c'est rapide et déterministe.
+   - Si le découpage oblige à toucher run_detect, ajoute des paramètres facultatifs sans changer son comportement par défaut. Les tests existants doivent rester verts.
+3. ÉTAT :
+   - analyses\<…>\etat.json contient : phase, tronçons faits, empreinte de la vidéo (taille, date, durée), empreinte de la configuration (configuration.json et version du moteur).
+   - Si une empreinte a changé, la reprise est REFUSÉE. On propose alors « Recommencer ».
+   - L'étape de préparation (aperçu FFmpeg) écrit dans un fichier temporaire puis le renomme. Interrompue, elle recommence proprement.
+4. BOUTONS :
+   - Pause : termine le tronçon en cours, puis attend. La mémoire de la carte graphique est libérée (torch.cuda.empty_cache).
+   - Reprendre.
+   - Arrêter : immédiat, on perd au plus le tronçon en cours.
+   - La progression affiche « reprise à 43 % » et recalcule le temps restant.
+5. AU LANCEMENT : une section « Analyses interrompues » propose Reprendre, Recommencer ou Supprimer. Supprimer envoie à la Corbeille, après confirmation.
+6. VEILLE : Windows ne se met pas en veille pendant une analyse (SetThreadExecutionState, avec ctypes de la bibliothèque standard). L'état normal revient à la pause, à l'arrêt ou à la fin.
+7. TESTS (pytest, détecteur simulé, sans carte graphique) :
+   - interruption après k tronçons (exception, puis processus tué), puis reprise : studio.json est IDENTIQUE à celui d'une analyse sans interruption (hors horodatages) ;
+   - tronçon tronqué : il est refait ;
+   - empreinte changée : reprise refusée ;
+   - pause et reprise par l'API ;
+   - veille (appel simulé).
+8. ESSAI RÉEL (D-20), sur la vidéo complète de 99 min :
+   - lance l'analyse ;
+   - Pause pendant 1 min, puis Reprendre ;
+   - vers 50 %, tue le processus d'analyse (Stop-Process) ;
+   - ferme puis relance l'application, et clique Reprendre ;
+   - mène l'analyse jusqu'au bout.
+   Relève : durée totale, temps perdu à chaque interruption, tronçons refaits, et égalité des résultats avec une courte analyse témoin sans interruption (sur l'extrait de 10 min).
+   Mets les chiffres dans docs/bench.md.
+
+Fin de cycle inchangée :
+- `node scripts/relais-check.mjs --full --sans-base` ;
+- CI verte sur le dernier commit (voir E-053) ;
+- passation ;
+- rapport.
+« À TESTER PAR MIAD », 2 actions au plus :
+1. lancer une analyse, cliquer Pause, fermer la fenêtre, relancer, cliquer Reprendre ;
+2. regarder le lecteur de l'extrait tactique 1 minute.
+```

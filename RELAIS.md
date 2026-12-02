@@ -22,6 +22,10 @@ temps = deux versions du même fichier = travail perdu.
 - Le détenteur du bâton est écrit dans `PASSATION.md` (champ « Détenteur »).
 - On prend le bâton au **début** d'un cycle, on le rend à la **fin**, par un commit poussé.
 - **On ne change de constructeur qu'entre deux cycles, jamais au milieu.**
+- **Deux pistes peuvent avancer en parallèle (D-35)** : la piste locale dans
+  `C:\dev\sunu-match` (prompt `PROMPT-SUIVANT.md`) et la piste en ligne dans
+  le worktree `C:\dev\sunu-match-web` (prompt `PROMPT-WEB.md`). Un bâton par
+  piste, un constructeur par dossier, jamais deux dans le même dossier.
 - Si tu ouvres le dossier et que la passation désigne un autre détenteur avec un
   cycle « en cours » : **arrête-toi** et demande à Miad.
 
