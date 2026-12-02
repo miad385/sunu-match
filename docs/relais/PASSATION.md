@@ -7,7 +7,17 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C10** | **Constructeur au choix de Miad** (OpenCode ou Claude) | C9 arrêté à J2 validé et à une partie de J3 (E-049). **C10 = studio d'analyse local + configuration guidée** (D-32, D-33), sur la branche `c10-studio` créée depuis `c9-carte-calibration`. La PR #7 (C9) reste en brouillon : elle sera fusionnée avec C10 | 02/12/2026, 15 h 45 |
+| **C10** | **Claude (constructeur)** | Studio livré sur `c10-studio` (`96f8dda`) : **en attente du test de Miad** sur SN Boys et sur sa vidéo tactique (plan fixe). La PR #7 (C9) reste en brouillon : elle sera fusionnée avec C10 | 02/12/2026, 15 h 45 |
+
+## Studio local (C10) — lancement
+
+Dans `C:\dev\sunu-match`, après `git pull` sur `c10-studio` et `.\worker\.venv\Scripts\pip.exe install -e worker` :
+
+```
+.\worker\.venv\Scripts\python.exe -m eav.studio "CHEMIN\video.mp4" --venue-map data\venues\snboys.json --format 8x8
+```
+
+Sans `--venue-map`, la page de configuration demande les dimensions, le terrain loué (2 coins) et le poste. Sortie : dossier `<video>_sunu` à côté de la vidéo (`studio.json`, `player.html`, `rapport.html`, `configuration.json`, `equipes.json`). Rien n'entre dans Git (D-11).
 
 ## Point de reprise après J1
 
