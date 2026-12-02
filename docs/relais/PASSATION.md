@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C9** | **Kimi (reprise à J2)** | J1 livré par GPT et **validé par Claude** (02/12, 10 h 45). GPT a épuisé son crédit. Kimi reprend à **J2** (calibration du worker sur vidéo synthétique), puis J3 et J4, selon `docs/relais/PROMPT-SUIVANT.md` (encadré « REPRISE PAR KIMI ») | 02/12/2026, 10 h 45 |
+| **C10** | **Constructeur au choix de Miad** (OpenCode ou Claude) | C9 arrêté à J2 validé et à une partie de J3 (E-049). **C10 = studio d'analyse local + configuration guidée** (D-32, D-33), sur la branche `c10-studio` créée depuis `c9-carte-calibration`. La PR #7 (C9) reste en brouillon : elle sera fusionnée avec C10 | 02/12/2026, 15 h 45 |
 
 ## Point de reprise après J1
 
@@ -251,7 +251,7 @@
 - Les parcours caméra de 2 min 30 et import trop volumineux restent à exercer depuis la prévisualisation.
 
 ## Décisions acquises
-Voir `docs/relais/DECISIONS.md`, D-01 à D-31. **Ne pas les rediscuter.**
+Voir `docs/relais/DECISIONS.md`, D-01 à D-33. **Ne pas les rediscuter.**
 
 ## Retours des tests de Miad (01/12, 01 h 45)
 - Connexion Google, bandeau admin, invitation et création de match : fonctionnent.
