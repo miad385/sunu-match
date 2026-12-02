@@ -18,3 +18,12 @@
   .label { @apply mb-1 block text-sm text-white/60; }
   .input { @apply w-full rounded-xl border border-line bg-night px-4 py-3 text-white outline-none focus:border-pitch; }
 }
+
+/* C12 : rapport de match imprimable (fond blanc, cartes sans ombre, pas de navigation). */
+@media print {
+  body { background: #fff !important; color: #111 !important; }
+  header, .print\:hidden { display: none !important; }
+  .report .card { background: #fff !important; border-color: #ccc !important; break-inside: avoid; color: #111 !important; }
+  .report .text-white\/50, .report .text-white\/55, .report .text-white\/60, .report .text-white\/70 { color: #444 !important; }
+}
+

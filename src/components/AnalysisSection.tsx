@@ -1,0 +1,282 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { supabase } from '../lib/supabase'
+import {
+  calibLabel, EVENT_NAMES, fmtTime, fmtValue, frameAt, statsAt, teamColor,
+  type AnalysisMeta, type Side, type TimelineRow,
+} from '../lib/analysis'
+import { useAnalysis } from '../lib/useAnalysis'
+import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
+
+/** Bandeau QUALITÉ, toujours en tête (principe n° 1 : dire ce qu'on sait). */
+export function QualityBanner({ meta }: { meta: AnalysisMeta }) {
+  const q = meta.quality
+  return (
+    <div className={q.indicative
+      ? 'rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100'
+      : 'rounded-xl border border-pitch/40 bg-pitch/10 px-3 py-2 text-sm text-white/90'}>
+      <b>{q.indicative ? 'Chiffres indicatifs.' : 'Données fiables.'}</b>{' '}
+      Recalage sur {Math.round((q.calibrated_rate || 0) * 100)} % des images ({calibLabel(q.calibration_method)}),
+      pistes de {q.track_median_frames} images en médiane. {q.notes.join(' ')}
+    </div>
+  )
+}
+
+function drawOverlay(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null, showOut: boolean) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  if (canvas.width !== meta.meta.width) canvas.width = meta.meta.width
+  if (canvas.height !== meta.meta.height) canvas.height = meta.meta.height
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  if (!row) return
+  const z = canvas.width / Math.max(1, canvas.getBoundingClientRect().width)
+  for (const [tid, x1, y1, x2, y2, label] of row.b ?? []) {
+    if (label === 'hors' && !showOut) continue
+    ctx.strokeStyle = teamColor(label)
+    ctx.lineWidth = (label === 'hors' ? 1 : 2.5) * z
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1)
+    if (label !== 'hors') {
+      ctx.fillStyle = teamColor(label)
+      ctx.font = `bold ${Math.round(13 * z)}px system-ui`
+      ctx.fillText(`#${tid}`, x1, y1 - 4 * z)
+    }
+  }
+  if (row.o) {
+    const [a, b, c, d] = row.o
+    ctx.strokeStyle = '#f97316'
+    ctx.lineWidth = 3 * z
+    ctx.beginPath(); ctx.arc((a + c) / 2, (b + d) / 2, 8 * z, 0, 7); ctx.stroke()
+  }
+}
+
+function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null, heat: '' | Side) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const xf = drawPitch2D(ctx, meta, canvas.width, canvas.height)
+  if (heat && meta.team_stats[heat]) {
+    drawHeat(ctx, meta.team_stats[heat]?.heatmap, canvas.width, canvas.height, teamColor(heat))
+  }
+  if (!xf || !row) return
+  for (const [tid, [x, y]] of Object.entries(row.p ?? {})) {
+    ctx.fillStyle = teamColor(meta.teams[tid]?.team)
+    ctx.beginPath(); ctx.arc(xf.tx(x), xf.ty(y), 7, 0, 7); ctx.fill()
+    if (row.k === Number(tid)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke() }
+  }
+  if (row.om) {
+    ctx.fillStyle = '#f97316'
+    ctx.beginPath(); ctx.arc(xf.tx(row.om[0]), xf.ty(row.om[1]), 5, 0, 7); ctx.fill()
+  }
+}
+
+/**
+ * Section « Analyse » de la fiche du match (C12, D-38) : lecteur avec
+ * surimpressions, statistiques en direct, radar 2D, frise et correction des
+ * équipes. Sans résultats publiés, la fiche garde l'aperçu simple (`fallback`).
+ */
+export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, version, fallback }: {
+  matchId: string
+  recordingId: string
+  proxyUri: string
+  canWrite: boolean
+  version: unknown
+  fallback: ReactNode
+}) {
+  const [reload, setReload] = useState(0)
+  const { state, meta, rowsAt } = useAnalysis(matchId, recordingId, `${String(version)}:${reload}`)
+  const video = useRef<HTMLVideoElement>(null)
+  const overlay = useRef<HTMLCanvasElement>(null)
+  const radar = useRef<HTMLCanvasElement>(null)
+  const [src, setSrc] = useState<string | null>(null)
+  const [nowS, setNowS] = useState(0)
+  const [showOut, setShowOut] = useState(true)
+  const [heat, setHeat] = useState<'' | Side>('')
+  const [changes, setChanges] = useState<Record<string, string>>({})
+  const [teamMsg, setTeamMsg] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (state !== 'ready') return
+    let active = true
+    const prefix = `${matchId}/${recordingId}`
+    if (proxyUri !== `proxies/${prefix}/proxy.mp4`) return
+    void supabase.storage.from('proxies').createSignedUrl(`${prefix}/proxy.mp4`, 3_600)
+      .then(({ data }) => { if (active && data?.signedUrl) setSrc(data.signedUrl) })
+    return () => { active = false }
+  }, [state, matchId, recordingId, proxyUri])
+
+  useEffect(() => {
+    if (!meta) return
+    let raf = 0
+    let lastS = -1
+    const tick = () => {
+      const t = (video.current?.currentTime ?? 0) * 1000
+      const rows = rowsAt(t)
+      const k = frameAt(rows, t)
+      const row = k >= 0 && t - rows[k].t < 600 ? rows[k] : null
+      if (overlay.current) drawOverlay(overlay.current, meta, row, showOut)
+      if (radar.current) drawRadar(radar.current, meta, row, heat)
+      const s = Math.floor(t / 1000)
+      if (s !== lastS) { lastS = s; setNowS(s) }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [meta, rowsAt, showOut, heat])
+
+  if (state === 'loading') return <p className="text-sm text-white/60">Chargement de l’analyse…</p>
+  if (state === 'absent' || !meta) return <>{fallback}</>
+
+  const live = statsAt(meta.events, meta.possession, meta.timeline.first_ms, nowS * 1000)
+  const seek = (tMs: number) => {
+    if (!video.current) return
+    video.current.currentTime = Math.max(0, tMs / 1000 - 2)
+    void video.current.play().catch(() => undefined)
+  }
+
+  const saveTeams = async () => {
+    if (!Object.keys(changes).length) { setTeamMsg('Aucune correction.'); return }
+    setSaving(true)
+    setTeamMsg('Enregistrement…')
+    const { data: jobId, error } = await supabase.rpc('set_team_overrides', {
+      p_recording_id: recordingId, p_overrides: changes,
+    })
+    if (error || typeof jobId !== 'number') {
+      setSaving(false)
+      setTeamMsg('Correction refusée. Seuls les responsables du match peuvent corriger les équipes.')
+      return
+    }
+    setTeamMsg('Recalcul des statistiques sur le poste d’analyse…')
+    const poll = async (): Promise<void> => {
+      const { data } = await supabase.from('jobs').select('status').eq('id', jobId).maybeSingle()
+      if (data?.status === 'done') {
+        setSaving(false); setChanges({}); setTeamMsg('Statistiques recalculées.'); setReload((n) => n + 1)
+        return
+      }
+      if (data?.status === 'failed') {
+        setSaving(false); setTeamMsg('Le recalcul a échoué. Les corrections sont gardées.')
+        return
+      }
+      window.setTimeout(() => { void poll() }, 4_000)
+    }
+    void poll()
+  }
+
+  const row = (label: string, a: string, b: string) => (
+    <tr key={label} className="border-t border-line">
+      <td className="py-1 text-white/70">{label}</td>
+      <td className="py-1 text-right tabular-nums">{a}</td>
+      <td className="py-1 text-right tabular-nums">{b}</td>
+    </tr>
+  )
+
+  return (
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">Analyse du match</h2>
+        <Link to={`/match/${matchId}/rapport`} className="text-sm text-pitch underline underline-offset-2">
+          Rapport imprimable
+        </Link>
+      </div>
+      <QualityBanner meta={meta} />
+
+      <div className="relative overflow-hidden rounded-2xl border border-line bg-black">
+        {src
+          ? <video ref={video} src={src} controls playsInline preload="metadata" className="block w-full" />
+          : <div className="aspect-video" />}
+        <canvas ref={overlay} className="pointer-events-none absolute inset-0 h-full w-full" />
+      </div>
+      <label className="flex items-center gap-2 text-xs text-white/60">
+        <input type="checkbox" checked={showOut} onChange={(e) => setShowOut(e.target.checked)} />
+        Personnes hors du match (gris)
+      </label>
+
+      <div className="card">
+        <div className="flex items-center justify-between text-sm text-white/60">
+          <span>En direct</span><span className="tabular-nums">{fmtTime(nowS * 1000)}</span>
+        </div>
+        <div className="my-1 flex justify-around text-3xl font-extrabold tabular-nums">
+          <span style={{ color: teamColor('A') }}>{live.A.goals}</span>
+          <span className="text-white/30">–</span>
+          <span style={{ color: teamColor('B') }}>{live.B.goals}</span>
+        </div>
+        <table className="w-full text-sm">
+          <thead><tr className="text-white/50"><th /><th className="text-right">A</th><th className="text-right">B</th></tr></thead>
+          <tbody>
+            {row('Possession', fmtValue(live.possession.A, '%'), fmtValue(live.possession.B, '%'))}
+            {row('Passes réussies', String(live.A.passes), String(live.B.passes))}
+            {row('Passes perdues', String(live.A.passes_failed), String(live.B.passes_failed))}
+            {row('Tirs', String(live.A.shots), String(live.B.shots))}
+            {row('xG (estimation)', String(live.A.xg), String(live.B.xg))}
+          </tbody>
+        </table>
+        <p className="mt-1 text-[11px] text-white/45">Chiffres cumulés jusqu’à l’instant lu.</p>
+      </div>
+
+      <div className="card space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold">Vue 2D</h3>
+          <select className="rounded-lg bg-night px-2 py-1 text-sm" value={heat}
+            onChange={(e) => setHeat(e.target.value as '' | Side)}>
+            <option value="">Sans carte de chaleur</option>
+            <option value="A">Chaleur équipe A</option>
+            <option value="B">Chaleur équipe B</option>
+          </select>
+        </div>
+        <canvas ref={radar} width={900} height={560} className="w-full rounded-xl" />
+      </div>
+
+      <div className="card space-y-1">
+        <h3 className="font-semibold">Frise des événements</h3>
+        <div className="max-h-64 overflow-auto text-sm">
+          {meta.events.length === 0 && <p className="text-white/50">Aucun événement détecté.</p>}
+          {meta.events.map((e, i) => (
+            <button key={i} type="button" onClick={() => seek(e.t_ms)}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-white/5">
+              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: e.side ? teamColor(e.side) : '#9ca3af' }} />
+              <span className="tabular-nums text-white/60">{fmtTime(e.t_ms)}</span>
+              <span>{EVENT_NAMES[e.type] ?? e.type}{e.track_id !== null ? ` (#${e.track_id})` : ''}</span>
+              <span className="ml-auto rounded-full bg-white/10 px-2 text-[11px] text-white/60">
+                {Math.round(e.confidence * 100)} %
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {canWrite && meta.players.length > 0 && (
+        <div className="card space-y-2">
+          <h3 className="font-semibold">Équipes à valider</h3>
+          <p className="text-xs text-white/55">
+            Équipes devinées à la couleur des maillots. Corrige une piste si besoin : les statistiques sont recalculées.
+          </p>
+          <div className="max-h-64 overflow-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-white/50"><th className="text-left">Piste</th><th className="text-left">Équipe</th><th className="text-right">Temps</th><th className="text-right">Confiance</th></tr></thead>
+              <tbody>
+                {meta.players.map((p) => (
+                  <tr key={p.track_id} className="border-t border-line">
+                    <td className="py-1">#{p.track_id}</td>
+                    <td className="py-1">
+                      <select className="rounded bg-night px-1" value={changes[p.track_id] ?? p.team}
+                        onChange={(e) => setChanges({ ...changes, [p.track_id]: e.target.value })}>
+                        {!['A', 'B', 'autres'].includes(p.team) && <option value={p.team} disabled>{p.team}</option>}
+                        <option value="A">A</option><option value="B">B</option><option value="autres">autres</option>
+                      </select>
+                      {p.team_source === 'validated' && <span className="ml-1 text-pitch">✓</span>}
+                    </td>
+                    <td className="py-1 text-right tabular-nums">{fmtTime(p.seconds * 1000)}</td>
+                    <td className="py-1 text-right tabular-nums">{Math.round(p.team_confidence * 100)} %</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button type="button" className="btn-primary w-full" disabled={saving} onClick={() => { void saveTeams() }}>
+            Enregistrer les corrections
+          </button>
+          {teamMsg && <p className="text-xs text-white/60">{teamMsg}</p>}
+        </div>
+      )}
+    </section>
+  )
+}

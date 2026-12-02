@@ -5,6 +5,7 @@ import { useApp } from '../store'
 import { StatValue } from '../components/StatValue'
 import { RawMatchVideo } from '../components/RawMatchVideo'
 import { ProxyMatchVideo } from '../components/ProxyMatchVideo'
+import { AnalysisSection } from '../components/AnalysisSection'
 import { PitchRadar, type RadarPoint } from '../components/PitchRadar'
 import { describeScore, detectStatusText, goalsConfidence, parseDetectSummary, proposedStrategyFor, proposedStrategyLabel, type DetectSummary } from '../lib/scoreDisplay'
 import { isValidFarLine, isValidPolygon, type CalibrationStrategy } from '../lib/pitchPolygon'
@@ -375,8 +376,15 @@ export default function MatchPage() {
       </section>
 
       {recording?.proxy_uri ? (
-        <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri}`}
-          matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri} fallback={rawVideo} />
+        // C12 : avec des résultats d'analyse publiés, le lecteur d'analyse
+        // remplace l'aperçu simple (qui reste le repli, sans écran vide).
+        <AnalysisSection key={`${recording.id}:${profileId ?? ''}`}
+          matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri}
+          canWrite={canWrite} version={detectJob?.status ?? ''}
+          fallback={
+            <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri}`}
+              matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri} fallback={rawVideo} />
+          } />
       ) : legacyHls ? (
         <video id="match-video" controls playsInline className="w-full rounded-2xl border border-line bg-black" />
       ) : rawVideo}
