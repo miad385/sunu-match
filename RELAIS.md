@@ -11,7 +11,7 @@
 | Rôle | Qui | Responsabilité |
 |------|-----|----------------|
 | **Architecte-contrôleur** | Claude | Lit les rapports, **vérifie sur GitHub, jamais sur parole**, tient le registre des écarts, écrit le prompt du cycle suivant, arbitre. N'écrit pas le code de production pendant qu'un constructeur détient le bâton. |
-| **Constructeur** | Kimi **ou** GPT (interchangeables) | Exécute le prompt du cycle, s'autocontrôle, met à jour la passation, pousse, rend un rapport. |
+| **Constructeur** | Kimi, GPT, OpenCode **ou** Antigravity (interchangeables) | Exécute le prompt du cycle, s'autocontrôle, met à jour la passation, pousse, rend un rapport. |
 | **Décideur** | Miad | Transporte les prompts et les rapports, tranche les points d'arrêt. Seul à décider : dépenses, juridique, mise en production, données personnelles, réglages de sécurité. |
 
 ## 2. La règle du bâton : un seul constructeur à la fois

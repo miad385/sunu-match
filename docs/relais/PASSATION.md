@@ -7,7 +7,8 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C10** | **Claude (constructeur)** | Studio livré sur `c10-studio` (`96f8dda`) : **en attente du test de Miad** sur SN Boys et sur sa vidéo tactique (plan fixe). La PR #7 (C9) reste en brouillon : elle sera fusionnée avec C10 | 02/12/2026, 15 h 45 |
+| C10 | Claude (constructeur) | **Terminé** : studio livré sur `c10-studio` (`96f8dda`), PR #8 en brouillon (base `c9-carte-calibration`), CI verte. Jamais essayé sur une vraie vidéo | 02/12/2026, 15 h 45 |
+| **C11** | **Antigravity (Gemini)** — à inscrire à la prise du bâton | **À prendre** : application locale « SUNU MATCH Studio » (D-34) + essais réels sur la carte graphique (D-20). Prompt : `PROMPT-SUIVANT.md`. PR #7 et #8 restent en brouillon | 02/12/2026, 16 h 15 |
 
 ## Studio local (C10) — lancement
 
