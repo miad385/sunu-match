@@ -1,7 +1,11 @@
 # PROMPT DU PROCHAIN CYCLE — à coller tel quel au constructeur (Kimi ou GPT)
 
-> Écrit par Claude. Il fonctionne avec n'importe quel constructeur qui a accès au
-> dossier du projet. Il remplace le précédent à chaque cycle.
+> **ÉTAT AU 02/12, 08 h 05 : AUCUN CYCLE À LANCER.** C8 est clôturé par Kimi et
+> validé techniquement par Claude. On attend le jugement de Miad. Claude écrira
+> ensuite le prompt C9. Un constructeur qui lit ce fichier dans cet état **ne
+> fait rien** et le dit.
+>
+> Le prompt C8 v2, exécuté, est conservé ci-dessous pour mémoire.
 
 ```
 RELAIS SUNU MATCH — CYCLE C8 v2 « TOUTES LES FAÇONS DE FILMER » — Kimi ou GPT

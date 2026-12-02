@@ -7,7 +7,7 @@
 ## Détenteur
 | Cycle | Détenteur | Statut | Depuis |
 |-------|-----------|--------|--------|
-| **C8** | **Claude** | **TERMINÉ par Kimi — À CONTRÔLER** : stratégies de délimitation par profil de captation (D-25), statuts honnêtes (E-041), ballon par trajectoire (E-039). PR `c8-terrain-v2` → `main`, non fusionnée. Préview `c8-<sha>` déployée. **Attente** : contrôle de Claude, puis jugement à l'œil de Miad (`controle-c8.mp4` + 3 extraits, 3 actions dans le rapport) | 02/12/2026 |
+| **C8** | **Miad (jugement)** | **CLÔTURÉ par Kimi, VALIDÉ techniquement par Claude** (02/12, 08 h 05), objectif SN Boys non atteint (E-044). Miad : (1) regarde `data\out\snboys\detect-c8c\controle-c8.mp4` et les 3 extraits ; (2) dit si la vidéo SN Boys est une seule prise ou un montage (E-045) ; (3) fusionne la PR #6 s'il le veut. Ensuite : prompt C9 (E-044, D-22, E-035). **Aucun constructeur ne démarre de cycle avant ce prompt** | 02/12/2026, 08 h 05 |
 
 ## État prouvé de C8
 
