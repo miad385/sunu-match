@@ -11,7 +11,7 @@
 **Piste en ligne, cycle C12 (branche `c12-web`).** Résultats d'analyse sur la fiche du match (lecteur, stats en direct, radar 2D, rapport, corrections d'équipe, repères en ligne). Migration 0021 écrite et vérifiée hors base, à appliquer par Miad (`scripts/c12-appliquer-0021.ps1`). Voir la [passation C12](relais/PASSATION.md#plan-c12--état-prouvé-et-suite-piste-en-ligne).
 
 **Studio local, cycle C11.** Le mode CI local D-36, le lanceur Windows et l’écran « Le match » sont sur `c10-studio`. L’accueil Edge est vérifié. Les essais GPU sur les vidéos réelles reprennent à J3. Voir la [passation C11](relais/PASSATION.md#plan-c11).
-**Dernière mise à jour :** 02/12/2026 (Dakar) · **Dépôt :** `miad385/sunu-match` · **Branche :** `c8-terrain-v2`
+**Dernière mise à jour** 04/12/2026 (Dakar) · **Dépôt** `miad385/sunu-match` · **Branche** `codex/alpha-terrain`
 
 > Ce fichier détaille l’avancement. Pour reprendre un cycle, lire d’abord
 > `RELAIS.md` puis `docs/relais/PASSATION.md`. Mettre cette page à jour en fin

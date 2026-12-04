@@ -110,11 +110,12 @@ def iter_frames(video: str | Path, stride: int = 1, max_frames: int | None = Non
     i = 0
     yielded = 0
     try:
-        while True:
-            ok, frame = cap.read()
-            if not ok:
-                break
+        while cap.grab():
             if i % stride == 0:
+                # Les images intermédiaires sont décodées par la vidéo, mais jamais converties en BGR.
+                ok, frame = cap.retrieve()
+                if not ok:
+                    break
                 yield i, frame
                 yielded += 1
                 if max_frames and yielded >= max_frames:

@@ -6,7 +6,7 @@
 
 ---
 
-**Relais actif du 04/12/2026.** Alpha terrain sur `codex/alpha-terrain`, basée sur `codex/accueil-netlify`. Voir [passation](docs/relais/PASSATION.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md). Le jalon de terrain est le premier rapport de match complet depuis le Bureau.
+**Relais actif du 04/12/2026.** Alpha terrain sur `codex/alpha-terrain`, basée sur `codex/accueil-netlify`. [PR #12](https://github.com/miad385/sunu-match/pull/12), [passation](docs/relais/PASSATION.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md). Le jalon de terrain est le premier rapport de match complet depuis le Bureau.
 
 ## 1. Qui fait quoi
 
