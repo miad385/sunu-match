@@ -1,5 +1,12 @@
 # PASSATION — le bâton du relais
 
+## 04/12/2026 — RunPod pour la plateforme Lovable
+
+**Détenteur pour la suite** Claude Cowork (contrôle, raccordement Lovable et validation). Lot moteur/file livré par Codex sur `codex/runpod-serverless`, base `origin/c12-web` à `7ef1d12`. Aucun changement de déploiement ni de base distante. Le moteur a tourné avec et sans autocast CUDA sur vidéo synthétique. 134 tests worker et assertions SQL sur base embarquée ont réussi. La facturation, le stockage et la sécurité du projet réel restent à vérifier.
+
+[ADR 007 et commandes de passation](../adr/007-runpod-serverless-alpha-lovable.md). RunPod MCP connecté par OAuth côté Codex. Après le contrôle sur GitHub et l'accord de Miad, mettre en service l'Alpha locale de test, raccorder le flux Lovable et lancer le benchmark RunPod après confirmation du dépôt de 10 $.
+
+
 > **Une IA qui reprend le projet lit d'abord `RELAIS.md`, puis ce fichier.**
 > Il est réécrit à la fin de chaque cycle par le constructeur, dans le dernier
 > commit du cycle : « relais: passation cycle Cn ».

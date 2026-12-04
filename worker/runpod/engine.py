@@ -1,0 +1,250 @@
+"""Moteur C12 partagé entre le GPU local et le worker RunPod."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from collections import defaultdict
+from dataclasses import asdict
+from functools import lru_cache
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from eav.calibration import VenueMap
+from eav.detect import Detection, Detector, scale_detection, sliding_windows, suppress_overlaps
+from eav.detect_worker import PitchSpec, run_detect
+from eav.geometry import project_to_pitch
+from eav.ingest import probe
+from eav.track import bytetrack_available, tracks_to_table
+
+
+@lru_cache(maxsize=1)
+def _model(weights):
+    from rfdetr import RFDETRBase
+
+    return RFDETRBase(pretrain_weights=weights) if weights else RFDETRBase()
+
+
+class BatchedDetector(Detector):
+    """Traite les champs et les tuiles RF-DETR par vrais lots CUDA."""
+
+    def __init__(self, options: dict, source: Path, fps: float):
+        super().__init__(weights=os.getenv("SUNU_RFDETR_WEIGHTS"), conf=0.3)
+        self.precision = options.get("precision", "fp16")
+        self.batch_size = max(1, min(16, int(options.get("batch_size", 4))))
+        self.tile_every = max(1, int(options.get("tile_every", 3)))
+        self.enable_tiles = options.get("tiles", False)
+        self.use_roi = options.get("roi", True)
+        self.corners = normalized_corners(options)
+        self.anchor = None
+        self.window = cv2.createHanningWindow((160, 90), cv2.CV_32F)
+        if self.corners is not None and options.get("camera") == "fixed":
+            cap = cv2.VideoCapture(str(source))
+            try:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, round(fps * options.get("reference_ms", 0) / 1000))
+                ok, image = cap.read()
+                if ok:
+                    self.anchor = thumbnail(image)
+            finally:
+                cap.release()
+        self.frames_seen = 0
+        self.anchored_frames = {}
+        self.tiles_sent = 0
+        self.roi_frames = 0
+        self.roi_fraction = 0.0
+        self.cuda_window_ms = 0.0
+        self.inference_wall_s = 0.0
+        self.sample = set(options.get("annotated_frames", []))
+        self.predictions = {}
+
+    def load(self):
+        """Réutilise les poids sur les invocations successives du même processus."""
+        self._model = _model(self.weights)
+
+    def _region(self, frame, index):
+        height, width = frame.shape[:2]
+        whole = (0, 0, width, height)
+        if self.anchor is None:
+            return whole, None
+        current = thumbnail(frame)
+        (dx, dy), response = cv2.phaseCorrelate(self.anchor.copy(), current, self.window)
+        if response < 0.35 or abs(dx) > 2.5 or abs(dy) > 2.5:
+            return whole, None
+        shift = (dx * width / 160, dy * height / 90)
+        self.anchored_frames[index] = shift
+        if not self.use_roi:
+            return whole, None
+        polygon = self.corners * [width, height] + shift
+        margin = round(max(width, height) * 0.055)
+        left, top = np.floor(polygon.min(axis=0)).astype(int) - margin
+        right, bottom = np.ceil(polygon.max(axis=0)).astype(int) + margin
+        region = (max(0, left), max(0, top), min(width, right), min(height, bottom))
+        if region[2] - region[0] < 64 or region[3] - region[1] < 64:
+            return whole, None
+        self.roi_frames += 1
+        self.roi_fraction += (region[2] - region[0]) * (region[3] - region[1]) / (width * height)
+        return region, polygon
+
+    def _predict(self, items):
+        import torch
+
+        for offset in range(0, len(items), self.batch_size):
+            yield from self._predict_chunk(items[offset:offset + self.batch_size], torch)
+
+    def _predict_chunk(self, items, torch):
+        images = [np.ascontiguousarray(image[:, :, ::-1]) for _, image in items]
+        start, finish = (torch.cuda.Event(enable_timing=True) for _ in range(2))
+        wall = time.monotonic()
+        start.record()
+        try:
+            with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16,
+                                                      enabled=self.precision == "fp16"):
+                predictions = self._model.predict(images, threshold=self.conf, include_source_image=False)
+        except torch.cuda.OutOfMemoryError:
+            if len(items) == 1:
+                raise
+        else:
+            finish.record()
+            finish.synchronize()
+            self.cuda_window_ms += start.elapsed_time(finish)
+            self.inference_wall_s += time.monotonic() - wall
+            for (slot, _), prediction in zip(items, predictions, strict=True):
+                for box, score, label in zip(prediction.xyxy, prediction.confidence, prediction.class_id):
+                    name = self.class_map.get(int(label))
+                    if name is not None and np.isfinite(box).all() and np.isfinite(score):
+                        yield slot, Detection(0, name, float(score), *map(float, box))
+            return
+        self.inference_wall_s += time.monotonic() - wall
+        torch.cuda.empty_cache()
+        middle = len(items) // 2
+        yield from self._predict_chunk(items[:middle], torch)
+        yield from self._predict_chunk(items[middle:], torch)
+
+    def infer_batch(self, frames, indices=None, start_index=0):
+        """Restaure les coordonnées d'origine et fusionne les tuiles par image et classe."""
+        self.load()
+        if indices is None:
+            indices = range(start_index, start_index + len(frames))
+        first_pass, tiles, found = [], [], defaultdict(list)
+        for index, frame in zip(indices, frames, strict=True):
+            (x0, y0, x1, y1), polygon = self._region(frame, index)
+            crop = frame[y0:y1, x0:x1]
+            first_pass.append(((index, x0, y0), crop))
+            if self.enable_tiles and self.frames_seen % self.tile_every == 0:
+                tiles.append((index, crop, x0, y0, polygon))
+            self.frames_seen += 1
+        for (index, x, y), d in self._predict(first_pass):
+            d.frame = index
+            found[index].append(scale_detection(d, 1, 1, x, y))
+        active = []
+        for index, crop, x0, y0, polygon in tiles:
+            first = found[index]
+            sizes = [d.y2 - d.y1 for d in first if d.cls == "player"]
+            if sizes and np.median(sizes) >= 40 and any(d.cls == "ball" for d in first):
+                continue
+            for left, top, right, bottom in dict.fromkeys(sliding_windows(crop.shape[1], crop.shape[0])):
+                if (left, top, right, bottom) == (0, 0, crop.shape[1], crop.shape[0]):
+                    continue
+                if polygon is not None:
+                    margin = 0.055 * max(frames[0].shape[:2])
+                    tile = np.float32([(x0 + left - margin, y0 + top - margin),
+                                       (x0 + right + margin, y0 + top - margin),
+                                       (x0 + right + margin, y0 + bottom + margin),
+                                       (x0 + left - margin, y0 + bottom + margin)])
+                    if cv2.intersectConvexConvex(polygon.astype(np.float32), tile)[0] <= 0:
+                        continue
+                active.append(((index, x0 + left, y0 + top), crop[top:bottom, left:right]))
+        self.tiles_sent += len(active)
+        for (index, x, y), d in self._predict(active):
+            d.frame = index
+            found[index].append(scale_detection(d, 1, 1, x, y))
+        output = []
+        for index in indices:
+            detections = suppress_overlaps(found[index])
+            if index in self.sample:
+                self.predictions[index] = [asdict(d) for d in detections]
+            output.extend(detections)
+        return output
+
+
+def thumbnail(frame):
+    """Réduit l'image au format utilisé pour contrôler le mouvement du cadre."""
+    return cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (160, 90)).astype(np.float32)
+
+
+def normalized_corners(options):
+    """Accepte quatre coins ordonnés TL, TR, BR, BL, exprimés entre zéro et un."""
+    corners = np.asarray(options.get("corners"), dtype=np.float32)
+    if (corners.shape != (4, 2) or not np.isfinite(corners).all()
+            or (corners < 0).any() or (corners > 1).any()):
+        return None
+    if not cv2.isContourConvex(corners) or cv2.contourArea(corners, oriented=True) < 0.01:
+        return None
+    return corners
+
+
+def project_fixed(result, detector, options, info):
+    """Projette en mètres les pistes d'images où le cadre fixe reste fiable."""
+    pitch = options.get("pitch", {})
+    length, width = float(pitch.get("length_m", 0)), float(pitch.get("width_m", 0))
+    if (result.membership is not None or detector.corners is None or not detector.anchored_frames
+            or not (0 < length <= 200 and 0 < width <= 200)):
+        return
+    corners = (detector.corners * [info.width, info.height]).astype(np.float32)
+    ground = np.float32([(0, 0), (length, 0), (length, width), (0, width)])
+    matrix = cv2.getPerspectiveTransform(corners, ground)
+    positions, confidences, sources = {}, {}, {}
+    for track in result.tracks:
+        points = np.asarray([((x1 + x2) / 2, y2) for x1, _, x2, y2 in track.boxes])
+        valid = np.array([frame in detector.anchored_frames for frame in track.frames], dtype=bool)
+        shifts = [detector.anchored_frames.get(frame, (0, 0)) for frame in track.frames]
+        projected = project_to_pitch(matrix, points - shifts)
+        projected[~valid] = np.nan
+        positions[track.track_id] = projected
+        confidences[track.track_id] = [0.6 if ok else 0.0 for ok in valid]
+        sources[track.track_id] = ["assisted" if ok else "auto" for ok in valid]
+    tracks_to_table(result.tracks, positions, sources=sources, confs=confidences).write_parquet(
+        result.tracks_path
+    )
+    result.summary["ground_projection"] = {"source": "assisted", "confidence": 0.6,
+                                            "frames": len(detector.anchored_frames)}
+
+
+def analyze(source: Path, output: Path, options: dict) -> dict:
+    """Exécute la détection, ByteTrack et le recalage C12 sur un fichier local."""
+    import torch
+
+    if not torch.cuda.is_available() or not bytetrack_available():
+        raise RuntimeError("CUDA et ByteTrack doivent être installés")
+    if options.get("precision", "fp16") not in ("fp16", "fp32"):
+        raise ValueError("Précision non prise en charge")
+    torch.set_float32_matmul_precision("highest")
+    torch.backends.cudnn.allow_tf32 = False
+    info = probe(source)
+    fps = float(info.fps or 25)
+    detector = BatchedDetector(options, source, fps)
+    track_started = time.monotonic()
+    polygon = detector.corners.tolist() if detector.corners is not None else None
+    pitch = PitchSpec(strategy="polygon", polygon=polygon, reference_ms=options.get("reference_ms", 0),
+                      fixed_camera=options.get("camera") == "fixed") if polygon else None
+    venue_map = VenueMap.from_json(options["venue_map"]) if options.get("venue_map") else None
+    result = run_detect(source, output, detector=detector, pitch=pitch,
+                        step_fps=max(1, min(15, float(options.get("sample_fps", 5)))),
+                        venue_map=venue_map, landmarks=options.get("landmarks"),
+                        match_format=options.get("match_format"))
+    project_fixed(result, detector, options, info)
+    if detector.sample:
+        (output / "predictions.json").write_text(json.dumps(detector.predictions), encoding="utf-8")
+    result.summary["inference"] = {
+        "precision": detector.precision, "cuda_window_s": detector.cuda_window_ms / 1000,
+        "inference_wall_s": detector.inference_wall_s, "analysis_wall_s": time.monotonic() - track_started,
+        "gpu": torch.cuda.get_device_name(), "vram_allocated_peak_bytes": torch.cuda.max_memory_allocated(),
+        "vram_reserved_peak_bytes": torch.cuda.max_memory_reserved(),
+        "sampled_frames": detector.frames_seen, "roi_frames": detector.roi_frames,
+        "mean_roi_area": detector.roi_fraction / detector.roi_frames if detector.roi_frames else None,
+        "active_tiles": detector.tiles_sent, "duration_s": info.duration_s,
+    }
+    result.summary_path.write_text(json.dumps(result.summary, allow_nan=False), encoding="utf-8")
+    return result.summary
