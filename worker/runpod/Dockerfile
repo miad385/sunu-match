@@ -1,4 +1,4 @@
-# Contexte : worker/ ou sa copie réduite. Les poids COCO validés restent hors Git.
+# Contexte : worker/. Le checkpoint COCO officiel est vérifié avant d’entrer dans l’image.
 FROM python:3.12-slim-bookworm
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     SUNU_RFDETR_WEIGHTS=/models/rf-detr-base.pth \
@@ -13,9 +13,9 @@ COPY src ./src
 RUN python -m pip install ".[infer]" "runpod==1.8.1" "supervision==0.32.0" \
     && python -m pip install --no-deps "trackers==2.7.0" \
     && python -c "from trackers import ByteTrackTracker; from rfdetr import RFDETRBase"
-COPY runpod/handler.py runpod/engine.py ./
-COPY runpod/rf-detr-base.pth /models/rf-detr-base.pth
-ARG SUNU_WEIGHTS_SHA256
-RUN test -n "$SUNU_WEIGHTS_SHA256" \
+ARG SUNU_WEIGHTS_SHA256=d8f70210e425a4a4234d547737f57500bcc4ac24a333b99e33d9d5a371e0b80f
+RUN mkdir -p /models \
+    && python -c 'import os; from urllib.request import urlretrieve; urlretrieve("https://repo.roboflow.com/rfdetr/rf-detr-base-coco.pth", os.environ["SUNU_RFDETR_WEIGHTS"])' \
     && echo "$SUNU_WEIGHTS_SHA256  $SUNU_RFDETR_WEIGHTS" | sha256sum -c -
+COPY runpod/handler.py runpod/engine.py ./
 CMD ["python", "-u", "handler.py"]
