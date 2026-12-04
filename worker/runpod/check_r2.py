@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import argparse
-from getpass import getpass
 import os
 import time
+from getpass import getpass
 from uuid import uuid4
 
-from botocore.exceptions import ClientError
 import httpx
-
+from botocore.exceptions import ClientError
 from dispatch import storage
 
 INPUT = "sunu-match-netlify-input"

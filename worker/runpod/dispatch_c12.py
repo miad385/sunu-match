@@ -7,11 +7,12 @@ import re
 import tempfile
 import time
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import httpx
-
+from botocore.exceptions import BotoCoreError, ClientError
 from dispatch import payload_for, run_remote, storage
+
 from eav.config import SETTINGS
 from eav.jobs import JobClient, LeaseRenewer
 from eav.local_worker import IngestStorage
@@ -119,10 +120,10 @@ def main():
                     try:
                         with LeaseRenewer(jobs, job.id, 240, 35):
                             process_recording(jobs, s3, media, job)
-                    except (ValueError, httpx.HTTPStatusError) as error:
+                    except (ValueError, BadZipFile, httpx.HTTPStatusError) as error:
                         print(f"Job {job.id} à vérifier ({type(error).__name__})", flush=True)
                         jobs.fail(job.id, "Analyse distante indisponible. L’aperçu reste disponible.")
-                    except Exception as error:
+                    except (OSError, BotoCoreError, ClientError, httpx.TransportError, KeyError, IndexError, TypeError) as error:
                         # Le bail expirera. Un travail distant identifié sera repris, jamais resoumis.
                         print(f"Job {job.id} interrompu ({type(error).__name__})", flush=True)
                 if args.once:
