@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
+import { listDrafts } from '../lib/fieldDraft'
 import type { Match } from '../lib/types'
 
 const STATUS_LABEL: Record<string, string> = {
@@ -16,7 +17,8 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 export default function Home() {
-  const { session } = useApp()
+  const { session, offlineOwnerId } = useApp()
+  const owner = session?.user.id ?? offlineOwnerId
   const [matches, setMatches] = useState<Match[]>([])
   const [credits, setCredits] = useState<number | null>(null)
 
@@ -34,7 +36,9 @@ export default function Home() {
     })()
   }, [session])
 
-  if (!session) return null
+  if (!owner) return null
+  const ids = new Set(matches.map((m) => m.id))
+  const drafts = listDrafts(owner).filter((d) => !ids.has(d.id))
 
   return (
     <div className="space-y-5">
@@ -47,7 +51,15 @@ export default function Home() {
         )}
       </div>
       <Link to="/match/nouveau" className="btn-primary w-full">Nouveau match</Link>
-      {matches.length === 0 ? (
+      {drafts.length > 0 && <section className="card space-y-2">
+        <h2 className="font-semibold">Sur cet appareil</h2>
+        {drafts.map((d) => <Link key={d.id} className="btn-ghost w-full justify-between"
+          to={d.saved ? `/match/${d.id}/filmer` : `/match/nouveau?brouillon=${d.id}`}>
+          <span>{d.teams[0].label} – {d.teams[1].label}</span>
+          <span className="text-xs text-white/65">{d.saved ? 'Captation' : 'Brouillon'}</span>
+        </Link>)}
+      </section>}
+      {matches.length === 0 && drafts.length === 0 ? (
         <p className="text-white/50">Aucun match pour l'instant. Crée le premier, ça prend moins d'une minute.</p>
       ) : (
         <ul className="space-y-2">
