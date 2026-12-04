@@ -1,5 +1,15 @@
 # PASSATION — le bâton du relais
 
+## 04/12/2026 — Alpha terrain Netlify et Studio PC
+
+Branche `codex/alpha-terrain`, base `codex/accueil-netlify`, PR #11 pour l’accueil. La [prévisualisation terrain](https://terrain-alpha--sunu-match.netlify.app) utilise la même PWA que l’Alpha. Le projet Lovable et ses ressources ne font plus partie du déploiement. Les tests d’un match complet se font dans le Studio sur le PC de Miad.
+
+**Code.** `NewMatch`, `Record`, `InstallPwa`, `fieldDraft`, `localCapture`, `uploadPolicy` et la file TUS afin de préparer et capturer une rencontre, reprendre les segments après une fermeture et limiter le réseau. `Admin` distingue le Studio PC du futur GPU distant. `ingest.py` écrit un proxy temporaire avant publication et le Studio évite une fausse durée restante durant cette phase.
+
+**Cloud.** Buckets R2 privés `sunu-match-netlify-input` et `sunu-match-netlify-output` créés. Le raccord `0022_runpod_queue.sql` et `dispatch_c12.py` utilisent la file C12. `worker/runpod/jobs.sql` appartient à la piste historique Lovable. L’endpoint indépendant, les identifiants R2 limités aux deux buckets et le déploiement de la migration distante sont à réaliser avant le benchmark. La PR inclut la procédure et les droits exacts dans [ADR 008](../adr/008-alpha-terrain-netlify-runpod.md). L’activation ou la facturation RunPod requiert l’accord budgétaire de Miad.
+
+**Validation.** 55 tests Vitest locaux, 134 tests worker hors GPU et assertions SQL de droits, déduplication et reprise dans Postgres local. Pour la réception, refaire le scénario de 60 à 90 secondes sur téléphone sans réseau, puis traiter un vrai match complet depuis « SUNU MATCH Studio Alpha » et consigner le rapport et les mesures dans ce fichier.
+
 ## 04/12/2026 — Prévisualisation Netlify de l’accueil PWA
 
 L’accueil issu de Lovable est intégré dans la PWA React/Vite sur `codex/accueil-netlify`, commit fonctionnel `e66ff7a`, PR #11 basée sur la PR #10. La navigation publique comporte l’accueil, les tarifs HT et la feuille de route. Les liens d’accès ouvrent la connexion du dépôt et les utilisateurs connectés retrouvent leur liste de matchs. Les polices sont servies par la PWA. Dans une copie fraîche, utiliser `scripts/stage-landing-media.ps1 -ExportDirectory "DOSSIER DE L’EXPORT ASSAINI"` avant de compiler pour restaurer les clips publics de démonstration.

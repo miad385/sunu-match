@@ -1,5 +1,7 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**04/12/2026 — Alpha terrain Netlify et Studio PC.** La branche `codex/alpha-terrain` apporte création guidée, installation PWA, segments persistants et contrôle des envois, console GPU et préparation d’aperçu atomique. La [prévisualisation terrain](https://terrain-alpha--sunu-match.netlify.app) sert à la recette mobile. La [recette et le relais RunPod](adr/008-alpha-terrain-netlify-runpod.md) détaillent la file C12, les ressources dédiées, puis les étapes à valider sur un match intégral. RunPod et l’offre Club restent en attente du benchmark réel.
+
 **04/12/2026 — Prévisualisation Netlify de l’accueil PWA.** Voir la [passation](relais/PASSATION.md) et la PR #11. Le premier match complet depuis le Bureau reste le jalon de l’Alpha.
 
 
