@@ -1,5 +1,8 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**04/12/2026 (Dakar) — Piste GPU Lovable.** Le lot `codex/runpod-serverless` ajoute RunPod Serverless, le pilote GPU local, la file asynchrone et le benchmark. RTX 4070 : essai synthétique FP16/FP32 avec ROI et tuiles réussi. SQL exercé dans PGlite et 134 tests worker réussis. Le raccordement de la route Lovable au worker, les contrôles Supabase/R2 réels et les mesures de coût du Club restent à valider. [ADR 007 et passation](adr/007-runpod-serverless-alpha-lovable.md).
+
+
 **Piste en ligne, cycle C12 (branche `c12-web`).** Résultats d'analyse sur la fiche du match (lecteur, stats en direct, radar 2D, rapport, corrections d'équipe, repères en ligne). Migration 0021 écrite et vérifiée hors base, à appliquer par Miad (`scripts/c12-appliquer-0021.ps1`). Voir la [passation C12](relais/PASSATION.md#plan-c12--état-prouvé-et-suite-piste-en-ligne).
 
 **Studio local, cycle C11.** Le mode CI local D-36, le lanceur Windows et l’écran « Le match » sont sur `c10-studio`. L’accueil Edge est vérifié. Les essais GPU sur les vidéos réelles reprennent à J3. Voir la [passation C11](relais/PASSATION.md#plan-c11).
