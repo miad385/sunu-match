@@ -10,6 +10,7 @@ __pycache__/
 .pytest_cache/
 data/
 *.mp4
+*.webm
 *.mov
 *.parquet
 *.onnx

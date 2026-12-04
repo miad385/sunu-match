@@ -34,36 +34,7 @@ export default function Home() {
     })()
   }, [session])
 
-  if (!session) {
-    return (
-      <div className="space-y-6">
-        <section className="space-y-3">
-          <h1 className="text-3xl font-extrabold leading-tight">
-            Filme ton match.
-            <br />
-            <span className="text-pitch">L'IA fait le reste.</span>
-          </h1>
-          <p className="text-white/70">
-            Avec le téléphone que tu as déjà dans la poche : le score, les buts, tes clips à partager,
-            tes statistiques et la vue tactique. Du 1 contre 1 au 11 contre 11, sur n'importe quel terrain.
-          </p>
-          <Link to="/login" className="btn-primary w-full">Commencer</Link>
-          <Link to="/rejoindre" className="btn-ghost w-full">J'ai un code de match</Link>
-        </section>
-        <section className="card space-y-2 text-sm text-white/70">
-          <p className="font-semibold text-white">Ce que tu obtiens même avec un téléphone posé par terre</p>
-          <ul className="list-inside list-disc space-y-1">
-            <li>Le score et les buts, avec un clip par but</li>
-            <li>Ton temps de jeu et tes actions</li>
-            <li>Un montage des temps forts prêt pour WhatsApp</li>
-          </ul>
-          <p className="text-white/50">
-            Chaque statistique affiche sa fiabilité. Mieux la caméra est placée, plus elle monte.
-          </p>
-        </section>
-      </div>
-    )
-  }
+  if (!session) return null
 
   return (
     <div className="space-y-5">
