@@ -21,30 +21,47 @@ export default function Home() {
   const owner = session?.user.id ?? offlineOwnerId
   const [matches, setMatches] = useState<Match[]>([])
   const [credits, setCredits] = useState<number | null>(null)
+  const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const [online, setOnline] = useState(navigator.onLine)
 
   useEffect(() => {
-    if (!session) return
+    const refresh = () => setOnline(navigator.onLine)
+    window.addEventListener('online', refresh)
+    window.addEventListener('offline', refresh)
+    return () => {
+      window.removeEventListener('online', refresh)
+      window.removeEventListener('offline', refresh)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!session || !online) return
+    let active = true
     void (async () => {
       const { data } = await supabase
         .from('matches')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(20)
-      setMatches((data ?? []) as Match[])
       const { data: bal } = await supabase.rpc('credits_balance', { p_owner: session.user.id })
-      if (typeof bal === 'number') setCredits(bal)
+      if (!active) return
+      setMatches((data ?? []) as Match[])
+      setCredits(typeof bal === 'number' ? bal : null)
+      setLoadedFor(session.user.id)
     })()
-  }, [session])
+    return () => { active = false }
+  }, [session, online])
 
   if (!owner) return null
-  const ids = new Set(matches.map((m) => m.id))
+  const onlineMatches = online && loadedFor === owner ? matches : []
+  const ids = new Set(onlineMatches.map((m) => m.id))
   const drafts = listDrafts(owner).filter((d) => !ids.has(d.id))
 
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Mes matchs</h1>
-        {credits !== null && (
+        {credits !== null && online && loadedFor === owner && (
           <span className="rounded-full bg-card px-3 py-1 text-sm text-white/70">
             {Math.round(credits)} min d'analyse
           </span>
@@ -59,11 +76,11 @@ export default function Home() {
           <span className="text-xs text-white/65">{d.saved ? 'Captation' : 'Brouillon'}</span>
         </Link>)}
       </section>}
-      {matches.length === 0 && drafts.length === 0 ? (
+      {onlineMatches.length === 0 && drafts.length === 0 ? (
         <p className="text-white/50">Aucun match pour l'instant. Crée le premier, ça prend moins d'une minute.</p>
       ) : (
         <ul className="space-y-2">
-          {matches.map((m) => (
+          {onlineMatches.map((m) => (
             <li key={m.id}>
               <Link to={`/match/${m.id}`} className="card flex items-center justify-between">
                 <div>

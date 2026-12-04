@@ -17,7 +17,7 @@ declare
   j public.jobs;
   existing_id bigint;
 begin
-  if auth.uid() is null or not public.admin_mode_active() then
+  if auth.uid() is null or not public.is_super_admin() or not public.admin_mode_active() then
     raise exception 'Mode administrateur requis' using errcode = 'insufficient_privilege';
   end if;
 

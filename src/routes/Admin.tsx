@@ -14,6 +14,7 @@ type Dict = Record<string, unknown>
 export default function Admin() {
   const { session } = useApp()
   const [isSuper, setIsSuper] = useState<boolean | null>(null)
+  const [roleFor, setRoleFor] = useState<string | null>(null)
   const [audit, setAudit] = useState<Dict[]>([])
   const [sessions, setSessions] = useState<Dict[]>([])
   const [recordingId, setRecordingId] = useState('')
@@ -24,9 +25,16 @@ export default function Admin() {
 
   useEffect(() => {
     if (!session) return
+    let current = true
     void (async () => {
-      const { data: roles } = await supabase.from('platform_roles').select('role')
+      const { data: roles } = await supabase.from('platform_roles').select('role').eq('profile_id', session.user.id)
       const found = (roles ?? []).some((r) => (r as Dict).role === 'super_admin')
+      if (!current) return
+      setSessions([])
+      setAudit([])
+      setRecordingId('')
+      setDispatchMessage('')
+      setRoleFor(session.user.id)
       setIsSuper(found)
       if (!found) return
       const { data: s } = await supabase
@@ -35,18 +43,19 @@ export default function Admin() {
         .eq('profile_id', session.user.id)
         .order('created_at', { ascending: false })
         .limit(10)
-      setSessions((s ?? []) as Dict[])
+      if (current) setSessions((s ?? []) as Dict[])
       const { data: a } = await supabase
         .from('audit_log')
         .select('id, actor, action, entity, entity_id, created_at')
         .order('id', { ascending: false })
         .limit(30)
-      setAudit((a ?? []) as Dict[])
+      if (current) setAudit((a ?? []) as Dict[])
     })()
+    return () => { current = false }
   }, [session])
 
   if (!session) return <p className="text-white/50">Connecte-toi.</p>
-  if (isSuper === null) return <p className="text-white/50">Chargement…</p>
+  if (isSuper === null || roleFor !== session.user.id) return <p className="text-white/50">Chargement…</p>
   if (!isSuper) return <p className="text-white/50">Cette console est réservée au super administrateur.</p>
 
   const adminActive = sessions.some((s) => s.kind === 'admin' && !s.revoked_at && Date.parse(s.expires_at as string) > Date.now())
