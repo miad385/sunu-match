@@ -235,6 +235,18 @@ def analyze(source: Path, output: Path, options: dict) -> dict:
                         venue_map=venue_map, landmarks=options.get("landmarks"),
                         match_format=options.get("match_format"))
     project_fixed(result, detector, options, info)
+    if options.get("web_results"):
+        from zipfile import ZIP_DEFLATED, ZipFile
+
+        from eav.studio.analysis import build_studio
+        from eav.web_results import web_payloads
+
+        data = build_studio(result, proxy=source, venue_map=venue_map, fps=fps,
+                            step_fps=max(1, min(15, float(options.get("sample_fps", 5)))),
+                            width=int(info.width), height=int(info.height))
+        with ZipFile(output / "web-results.zip", "w", compression=ZIP_DEFLATED) as archive:
+            for name, body in web_payloads(data).items():
+                archive.writestr(name, body)
     if detector.sample:
         (output / "predictions.json").write_text(json.dumps(detector.predictions), encoding="utf-8")
     result.summary["inference"] = {

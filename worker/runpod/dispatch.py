@@ -13,7 +13,7 @@ import boto3
 import httpx
 from botocore.config import Config
 
-ARTIFACTS = ("summary.json", "tracks.parquet", "detections.parquet", "predictions.json")
+ARTIFACTS = ("summary.json", "tracks.parquet", "detections.parquet", "predictions.json", "web-results.zip")
 
 
 def storage():
@@ -30,7 +30,11 @@ def payload_for(s3, source, prefix, options):
         return s3.generate_presigned_url(method, Params={"Bucket": bucket, "Key": key}, ExpiresIn=18_000)
 
     inputs, outputs = os.environ["SUNU_R2_INPUT_BUCKET"], os.environ["SUNU_R2_OUTPUT_BUCKET"]
-    names = ARTIFACTS if options.get("annotated_frames") else ARTIFACTS[:3]
+    names = [*ARTIFACTS[:3]]
+    if options.get("annotated_frames"):
+        names.append("predictions.json")
+    if options.get("web_results"):
+        names.append("web-results.zip")
     return {"version": 1, "source_url": sign("get_object", inputs, source), "options": options,
             "put_urls": {name: sign("put_object", outputs, prefix + name) for name in names}}
 
@@ -42,14 +46,18 @@ def runpod_api():
                         headers={"Authorization": "Bearer " + os.environ["RUNPOD_API_KEY"]})
 
 
-def run_remote(payload):
+def run_remote(payload, *, remote_id=None, on_submitted=None):
     """Attend un job RunPod asynchrone et conserve ses mesures d'exécution."""
     with runpod_api() as api:
-        submission = api.post("run", json={"input": payload, "policy": {
-            "executionTimeout": 14_400_000, "ttl": 18_000_000,
-        }})
-        submission.raise_for_status()
-        job_id = submission.json()["id"]
+        job_id = remote_id
+        if job_id is None:
+            submission = api.post("run", json={"input": payload, "policy": {
+                "executionTimeout": 14_400_000, "ttl": 18_000_000,
+            }})
+            submission.raise_for_status()
+            job_id = submission.json()["id"]
+            if on_submitted is not None:
+                on_submitted(job_id)
         print(f"RunPod job {job_id}", flush=True)
         deadline = time.monotonic() + 4 * 3600
         try:
@@ -65,7 +73,8 @@ def run_remote(payload):
                     return job
                 time.sleep(5)
         except BaseException:
-            api.post(f"cancel/{job_id}")
+            if on_submitted is None and remote_id is None:
+                api.post(f"cancel/{job_id}")
             raise
         api.post(f"cancel/{job_id}")
         raise TimeoutError("Délai RunPod dépassé")

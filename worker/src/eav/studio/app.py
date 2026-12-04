@@ -231,15 +231,12 @@ class StudioApp:
                         "phase": "interrupted"}
             self.status = {"phase": "preparing", "message": "Préparation de l’aperçu",
                            "percent": 0, "remaining_s": None}
-            preparation_started = time.monotonic()
-
             def prepare_progress(fraction: float, message: str) -> None:
                 if self.cancel.is_set():
                     raise Cancelled()
-                elapsed = time.monotonic() - preparation_started
                 self.status = {"phase": "preparing", "message": "Préparation · " + message,
                                "percent": round(fraction * 100),
-                               "remaining_s": round(elapsed * (1 - fraction) / fraction) if fraction else None}
+                               "remaining_s": None}
 
             proxy, peaks = _prepare_proxy(video, folder, progress=prepare_progress)
             if self.cancel.is_set():

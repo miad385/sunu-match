@@ -110,12 +110,17 @@ def concat_segments(segments: list[str | Path], out_path: str | Path) -> Path:
 def make_proxy(src: str | Path, out_path: str | Path, height: int = 720, fps: float = 25.0) -> Path:
     """Proxy d'analyse : c'est sur lui que tourne toute la vision, jamais sur le master."""
     out_path = Path(out_path)
-    _run([
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
-        "-vf", f"scale=-2:{height}:flags=bicubic,fps={fps}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
-        "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", str(out_path),
-    ])
+    partial = out_path.with_stem(out_path.stem + ".partial")
+    try:
+        _run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+            "-vf", f"scale=-2:{height}:flags=bicubic,fps={fps}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+            "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", str(partial),
+        ])
+        partial.replace(out_path)
+    finally:
+        partial.unlink(missing_ok=True)
     return out_path
 
 
