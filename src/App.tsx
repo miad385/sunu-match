@@ -7,6 +7,7 @@ import Home from './routes/Home'
 import Login from './routes/Login'
 // Chargement à la demande : un visiteur qui arrive sur l'accueil en 3G ne doit
 // pas télécharger l'écran de captation ni la page d'analyse.
+const PublicLanding = lazy(() => import('./landing/PublicLanding'))
 const VenueMap = lazy(() => import('./routes/VenueMap'))
 const NewMatch = lazy(() => import('./routes/NewMatch'))
 const Record = lazy(() => import('./routes/Record'))
@@ -62,11 +63,20 @@ function Protected({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  const { init, wifiOnly } = useApp()
+  const { init, wifiOnly, session } = useApp()
+  const { pathname } = useLocation()
   useEffect(() => {
     void init()
   }, [init])
   useEffect(() => startQueueWatcher({ wifiOnly }), [wifiOnly])
+
+  if ((!session && pathname === '/') || pathname === '/tarifs' || pathname === '/roadmap') {
+    return (
+      <Suspense fallback={<p className="p-4 text-white/60">Chargement…</p>}>
+        <PublicLanding />
+      </Suspense>
+    )
+  }
 
   return (
     <Shell>

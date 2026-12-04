@@ -1,5 +1,16 @@
 # PASSATION — le bâton du relais
 
+## 04/12/2026 — Prévisualisation Netlify de l’accueil PWA
+
+L’accueil issu de Lovable est intégré dans la PWA React/Vite sur `codex/accueil-netlify`, commit fonctionnel `e66ff7a`, PR #11 basée sur la PR #10. La navigation publique comporte l’accueil, les tarifs HT et la feuille de route. Les liens d’accès ouvrent la connexion du dépôt et les utilisateurs connectés retrouvent leur liste de matchs. Les polices sont servies par la PWA. Dans une copie fraîche, utiliser `scripts/stage-landing-media.ps1 -ExportDirectory "DOSSIER DE L’EXPORT ASSAINI"` avant de compiler pour restaurer les clips publics de démonstration.
+
+Prévisualisation sur le projet Netlify `sunu-match`, déploiement manuel `6b12b1424faa763afb4c1d3b). Build PWA, lint et 53 tests Vitest locaux réussis. Menu mobile, navigation à 1 366 px et tarif Club de 39 900 FCFA HT vérifiés localement. Les paramètres publics de l’aperçu proviennent du Supabase du dépôt `vxhxqqcsumbnazxourqe`. [Prévisualisation](https://accueil-alpha--sunu-match.netlify.app)
+
+Miad confirme la séparation définitive de Lovable. La PWA du dépôt est la référence. Déployer manuellement sur le site Netlify détaché de GitHub. Pour la future production, créer des réglages et ressources propres au projet Netlify et conserver séparées les configurations héritées de Lovable pour R2 et RunPod. La recette PC utilise le worker GPU et le stockage locaux.
+
+**Match tactique de 90 minutes sur le PC.** Le Studio est resté à 20 % et 11 secondes restantes sur « Création de l’aperçu » pendant plusieurs relevés. Le temps CPU du processus FFmpeg a continué d’augmenter. Après l’arrêt du serveur local, le dossier était marqué `interrupted` et contenait le proxy, sans rapport final. La cause de l’arrêt reste à établir. Pour le prochain lot Studio, relayer l’avancement réel de FFmpeg ou afficher une progression indéterminée, puis vérifier les vidéos longues.
+
+
 ## 04/12/2026 — RunPod pour la plateforme Lovable
 
 **Détenteur pour la suite** Claude Cowork (contrôle, raccordement Lovable et validation). Lot moteur/file livré par Codex sur `codex/runpod-serverless`, base `origin/c12-web` à `7ef1d12`. Aucun changement de déploiement ni de base distante. Le moteur a tourné avec et sans autocast CUDA sur vidéo synthétique. 134 tests worker et assertions SQL sur base embarquée ont réussi. La facturation, le stockage et la sécurité du projet réel restent à vérifier.

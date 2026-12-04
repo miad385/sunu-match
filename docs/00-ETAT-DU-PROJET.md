@@ -1,5 +1,8 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**04/12/2026 — Prévisualisation Netlify de l’accueil PWA.** Voir la [passation](relais/PASSATION.md) et la PR #11. Le premier match complet depuis le Bureau reste le jalon de l’Alpha.
+
+
 **04/12/2026 (Dakar) — Piste GPU Lovable.** Le lot `codex/runpod-serverless` ajoute RunPod Serverless, le pilote GPU local, la file asynchrone et le benchmark. RTX 4070 : essai synthétique FP16/FP32 avec ROI et tuiles réussi. SQL exercé dans PGlite et 134 tests worker réussis. Le raccordement de la route Lovable au worker, les contrôles Supabase/R2 réels et les mesures de coût du Club restent à valider. [ADR 007 et passation](adr/007-runpod-serverless-alpha-lovable.md).
 
 
