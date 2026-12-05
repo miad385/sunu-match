@@ -4,7 +4,7 @@
 
 Le lecteur de l’archive `recette-suivi-5fps_20261204-223143` a été vérifié dans Chrome sur le PC. Lecture de l’extrait de 35,04 s, progression jusque vers 8 s, pause, désactivation puis réactivation du suivi. Le calque interceptait les clics sur les commandes vidéo natives. Les archives prêtes ont reçu les nouveaux fichiers d’interface sans recalcul vidéo.
 
-L’[ADR 009](../adr/009-recalage-et-apercu-roles.md) couvre le relevé des marquages, le score de concordance, le parcours indicatif et l’aperçu des rôles super admin. Prochain jalon : recette sur un téléphone physique et relecture d’un vrai terrain officiellement marqué au cadrage intégral. L’Alpha reste sur [l’aperçu Netlify](https://terrain-alpha--sunu-match.netlify.app).
+L’[ADR 009](../adr/009-recalage-et-apercu-roles.md) couvre le relevé des marquages, le score de concordance, le parcours indicatif et l’aperçu des rôles super admin. Sur l’extrait réel cadré partiellement, 9 à 12 segments ont été repérés à chacun des six instants. Aucun contour complet n’a dépassé le seuil. Un terrain complet et sa version recadrée ont été éprouvés sur des images de synthèse. 140 tests Python hors GPU et 55 tests Vitest locaux passent. Prochain jalon : recette sur un téléphone physique, profil super admin et relecture d’un vrai terrain peint au cadrage intégral. [Aperçu Netlify mis à jour](https://terrain-alpha--sunu-match.netlify.app), déploiement `6b13ca0f5c8bdc265ff26a38`.
 
 La reprise dans le modèle local commence avec le [prompt Qwen 3.8 27B](PROMPT-QWEN.md). Les dossiers municipaux distincts se trouvent dans `Claude outputs/Presentations-partenaires/Mairies`. Les images proviennent de deux rendus d’une même séquence réelle de démonstration, avant et après suivi.
 
