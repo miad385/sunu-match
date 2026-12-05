@@ -1,5 +1,13 @@
 # PASSATION — le bâton du relais
 
+## 05/12/2026 — Lecteur, terrain peint et reprise Qwen
+
+Le lecteur de l’archive `recette-suivi-5fps_20261204-223143` a été vérifié dans Chrome sur le PC. Lecture de l’extrait de 35,04 s, progression jusque vers 8 s, pause, désactivation puis réactivation du suivi. Le calque interceptait les clics sur les commandes vidéo natives. Les archives prêtes ont reçu les nouveaux fichiers d’interface sans recalcul vidéo.
+
+L’[ADR 009](../adr/009-recalage-et-apercu-roles.md) couvre le relevé des marquages, le score de concordance, le parcours indicatif et l’aperçu des rôles super admin. Prochain jalon : recette sur un téléphone physique et relecture d’un vrai terrain officiellement marqué au cadrage intégral. L’Alpha reste sur [l’aperçu Netlify](https://terrain-alpha--sunu-match.netlify.app).
+
+La reprise dans le modèle local commence avec le [prompt Qwen 3.8 27B](PROMPT-QWEN.md). Les dossiers municipaux distincts se trouvent dans `Claude outputs/Presentations-partenaires/Mairies`. Les images proviennent de deux rendus d’une même séquence réelle de démonstration, avant et après suivi.
+
 ## 04/12/2026 — Alpha terrain Netlify et Studio PC
 
 Branche `codex/alpha-terrain`, base `codex/accueil-netlify`, PR #11 pour l’accueil. La [prévisualisation terrain](https://terrain-alpha--sunu-match.netlify.app) utilise la même PWA que l’Alpha, déploiement `6b133c93100ad574489f3e72`. Le projet Lovable et ses ressources ne font plus partie du déploiement. Les tests d’un match complet se font dans le Studio sur le PC de Miad.

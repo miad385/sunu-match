@@ -1,5 +1,7 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**05/12/2026 — Lecteur, terrain peint, aperçu des rôles.** Lecture, pause et suivi vérifiés dans Chrome sur une archive réelle de 35,04 s. Le Studio propose un contour si les marquages concordent, et propose des repères ou une analyse indicative sur un cadrage partiel. La console super admin affiche les rôles sur un match fictif. Voir la [passation](relais/PASSATION.md) et le [prompt de reprise Qwen](relais/PROMPT-QWEN.md).
+
 **04/12/2026 — Alpha terrain Netlify et Studio PC.** La branche `codex/alpha-terrain` apporte création guidée, installation PWA, segments persistants et contrôle des envois, console GPU et préparation d’aperçu atomique. La [prévisualisation terrain](https://terrain-alpha--sunu-match.netlify.app) sert à la recette mobile. La [recette et le relais RunPod](adr/008-alpha-terrain-netlify-runpod.md) détaillent la file C12, les ressources dédiées, puis les étapes à valider sur un match intégral. RunPod et l’offre Club restent en attente du benchmark réel.
 
 **Recette PC.** Un fichier tactique de 99 min 27 s a été parcouru de bout en bout en FP16 à 0,5 image/s sur la RTX 4070. Le lecteur et le rapport rendent les résultats disponibles. Les détections seules sont indicatives et le suivi individuel exige une passe plus dense avec repères de terrain.
@@ -13,7 +15,7 @@
 **Piste en ligne, cycle C12 (branche `c12-web`).** Résultats d'analyse sur la fiche du match (lecteur, stats en direct, radar 2D, rapport, corrections d'équipe, repères en ligne). Migration 0021 écrite et vérifiée hors base, à appliquer par Miad (`scripts/c12-appliquer-0021.ps1`). Voir la [passation C12](relais/PASSATION.md#plan-c12--état-prouvé-et-suite-piste-en-ligne).
 
 **Studio local, cycle C11.** Le mode CI local D-36, le lanceur Windows et l’écran « Le match » sont sur `c10-studio`. L’accueil Edge est vérifié. Les essais GPU sur les vidéos réelles reprennent à J3. Voir la [passation C11](relais/PASSATION.md#plan-c11).
-**Dernière mise à jour** 04/12/2026 (Dakar) · **Dépôt** `miad385/sunu-match` · **Branche** `codex/alpha-terrain`
+**Dernière mise à jour** 05/12/2026 (Dakar) · **Dépôt** `miad385/sunu-match` · **Branche** `codex/alpha-terrain`
 
 > Ce fichier détaille l’avancement. Pour reprendre un cycle, lire d’abord
 > `RELAIS.md` puis `docs/relais/PASSATION.md`. Mettre cette page à jour en fin
