@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import {
-  calibLabel, EVENT_NAMES, fmtTime, fmtValue, frameAt, statsAt, teamColor,
+  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, frameAt, metaCoverage, statsAt, teamColor,
   type AnalysisMeta, type Side, type TimelineRow,
 } from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
@@ -11,13 +11,17 @@ import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
 /** Bandeau QUALITÉ, toujours en tête (principe n° 1 : dire ce qu'on sait). */
 export function QualityBanner({ meta }: { meta: AnalysisMeta }) {
   const q = meta.quality
+  const cov = metaCoverage(meta)
+  const indicative = q.indicative || !cov.ballMetrics
   return (
-    <div className={q.indicative
+    <div className={indicative
       ? 'rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100'
       : 'rounded-xl border border-pitch/40 bg-pitch/10 px-3 py-2 text-sm text-white/90'}>
-      <b>{q.indicative ? 'Chiffres indicatifs.' : 'Données fiables.'}</b>{' '}
-      Recalage sur {Math.round((q.calibrated_rate || 0) * 100)} % des images ({calibLabel(q.calibration_method)}),
-      pistes de {q.track_median_frames} images en médiane. {q.notes.join(' ')}
+      <b>{indicative ? 'Chiffres indicatifs.' : 'Données fiables.'}</b>{' '}
+      Terrain recalé sur {fmtPercent(cov.terrain)} des images ({calibLabel(q.calibration_method)}).
+      {cov.ball !== null && ` Ballon détecté sur ${fmtPercent(cov.ball)} des images`}
+      {cov.ballGround !== null && `, projeté au sol sur ${fmtPercent(cov.ballGround)}`}.
+      {' '}Pistes de {q.track_median_frames} images en médiane. {q.notes.join(' ')}
     </div>
   )
 }
@@ -32,11 +36,12 @@ function drawOverlay(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: Timelin
   const z = canvas.width / Math.max(1, canvas.getBoundingClientRect().width)
   for (const [tid, x1, y1, x2, y2, label] of row.b ?? []) {
     if (label === 'hors' && !showOut) continue
-    ctx.strokeStyle = teamColor(label)
+    const color = row.c ? teamColor(label) : '#cbd5e1'
+    ctx.strokeStyle = color
     ctx.lineWidth = (label === 'hors' ? 1 : 2.5) * z
     ctx.strokeRect(x1, y1, x2 - x1, y2 - y1)
     if (label !== 'hors') {
-      ctx.fillStyle = teamColor(label)
+      ctx.fillStyle = color
       ctx.font = `bold ${Math.round(13 * z)}px system-ui`
       ctx.fillText(`#${tid}`, x1, y1 - 4 * z)
     }
@@ -49,14 +54,14 @@ function drawOverlay(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: Timelin
   }
 }
 
-function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null, heat: '' | Side) {
+function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null, heat: '' | Side, groundMetrics: boolean) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const xf = drawPitch2D(ctx, meta, canvas.width, canvas.height)
-  if (heat && meta.team_stats[heat]) {
+  if (groundMetrics && heat && meta.team_stats[heat]) {
     drawHeat(ctx, meta.team_stats[heat]?.heatmap, canvas.width, canvas.height, teamColor(heat))
   }
-  if (!xf || !row) return
+  if (!xf || !row?.c) return
   for (const [tid, [x, y]] of Object.entries(row.p ?? {})) {
     ctx.fillStyle = teamColor(meta.teams[tid]?.team)
     ctx.beginPath(); ctx.arc(xf.tx(x), xf.ty(y), 7, 0, 7); ctx.fill()
@@ -114,6 +119,7 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
 
   useEffect(() => {
     if (!meta) return
+    const cov = metaCoverage(meta)
     let raf = 0
     let lastS = -1
     const tick = () => {
@@ -122,7 +128,7 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
       const k = frameAt(rows, t)
       const row = k >= 0 && t - rows[k].t < 600 ? rows[k] : null
       if (overlay.current) drawOverlay(overlay.current, meta, row, showOut)
-      if (radar.current) drawRadar(radar.current, meta, row, heat)
+      if (radar.current) drawRadar(radar.current, meta, row, heat, cov.groundMetrics)
       const s = Math.floor(t / 1000)
       if (s !== lastS) { lastS = s; setNowS(s) }
       raf = requestAnimationFrame(tick)
@@ -134,6 +140,7 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
   if (state === 'loading') return <p className="text-sm text-white/60">Chargement de l’analyse…</p>
   if (state === 'absent' || !meta) return <>{fallback}</>
 
+  const cov = metaCoverage(meta)
   const live = statsAt(meta.events, meta.possession, meta.timeline.first_ms, nowS * 1000)
   const seek = (tMs: number) => {
     if (!video.current) return
@@ -211,18 +218,22 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
           <span>En direct</span><span className="tabular-nums">{fmtTime(nowS * 1000)}</span>
         </div>
         <div className="my-1 flex justify-around text-3xl font-extrabold tabular-nums">
-          <span style={{ color: teamColor('A') }}>{live.A.goals}</span>
+          <span style={{ color: teamColor('A') }}>{cov.ballMetrics ? live.A.goals : '—'}</span>
           <span className="text-white/30">–</span>
-          <span style={{ color: teamColor('B') }}>{live.B.goals}</span>
+          <span style={{ color: teamColor('B') }}>{cov.ballMetrics ? live.B.goals : '—'}</span>
         </div>
         <table className="w-full text-sm">
           <thead><tr className="text-white/50"><th /><th className="text-right">A</th><th className="text-right">B</th></tr></thead>
           <tbody>
-            {row('Possession', fmtValue(live.possession.A, '%'), fmtValue(live.possession.B, '%'))}
-            {row('Passes réussies', String(live.A.passes), String(live.B.passes))}
-            {row('Passes perdues', String(live.A.passes_failed), String(live.B.passes_failed))}
-            {row('Tirs', String(live.A.shots), String(live.B.shots))}
-            {row('xG (estimation)', String(live.A.xg), String(live.B.xg))}
+            {row('Possession', fmtValue(cov.ballMetrics ? live.possession.A : null, '%'), fmtValue(cov.ballMetrics ? live.possession.B : null, '%'))}
+            {cov.ballMetrics
+              ? <>
+                  {row('Passes réussies', String(live.A.passes), String(live.B.passes))}
+                  {row('Passes perdues', String(live.A.passes_failed), String(live.B.passes_failed))}
+                  {row('Tirs', String(live.A.shots), String(live.B.shots))}
+                  {row('xG (estimation)', String(live.A.xg), String(live.B.xg))}
+                </>
+              : row('Passes, tirs et xG', 'non mesurable', 'non mesurable')}
           </tbody>
         </table>
         <p className="mt-1 text-[11px] text-white/45">Chiffres cumulés jusqu’à l’instant lu.</p>

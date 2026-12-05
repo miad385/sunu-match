@@ -1,29 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
-import { calibLabel, EVENT_NAMES, fmtTime, fmtValue, teamColor, type AnalysisMeta, type Side } from '../lib/analysis'
+import {
+  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, metaCoverage, teamColor, type AnalysisMeta, type Side,
+} from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
 
-const pct = (v: number | null | undefined) => (typeof v === 'number' ? `${Math.round(v * 100)} %` : 'non mesurable')
+const pct = (v: number | null | undefined) => (typeof v === 'number' ? fmtPercent(v) : 'non mesurable')
 
-function Heat({ meta, side }: { meta: AnalysisMeta; side: Side }) {
+function Heat({ meta, side, enabled }: { meta: AnalysisMeta; side: Side; enabled: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const ctx = ref.current?.getContext('2d')
     if (!ctx || !ref.current) return
-    if (drawPitch2D(ctx, meta, ref.current.width, ref.current.height)) {
+    if (drawPitch2D(ctx, meta, ref.current.width, ref.current.height) && enabled) {
       drawHeat(ctx, meta.team_stats[side]?.heatmap, ref.current.width, ref.current.height, teamColor(side))
     }
-  }, [meta, side])
+  }, [meta, side, enabled])
   return <canvas ref={ref} width={640} height={400} className="w-full rounded-xl" />
 }
 
 function Report({ meta, title }: { meta: AnalysisMeta; title: string }) {
   const q = meta.quality
+  const cov = metaCoverage(meta)
+  const indicative = q.indicative || !cov.ballMetrics
   const A = meta.team_stats.A
   const B = meta.team_stats.B
   const km = (m: number | null | undefined) => (typeof m === 'number' ? Math.round(m / 100) / 10 : null)
+  const ballVal = (v: number | null | undefined, unit?: string) => fmtValue(cov.ballMetrics ? v : null, unit)
+  const groundVal = (v: number | null | undefined, unit?: string) => fmtValue(cov.groundMetrics ? v : null, unit)
   const line = (label: string, a: string, b: string) => (
     <tr key={label} className="border-t border-line"><td className="py-1">{label}</td>
       <td className="py-1 text-right tabular-nums">{a}</td><td className="py-1 text-right tabular-nums">{b}</td></tr>
@@ -38,14 +44,16 @@ function Report({ meta, title }: { meta: AnalysisMeta; title: string }) {
 
       <section className="card space-y-2">
         <h2 className="font-semibold">1. Qualité des données (à lire d’abord)</h2>
-        <p className={q.indicative ? 'text-amber-200' : 'text-pitch'}>
-          {q.indicative ? 'Chiffres indicatifs : à confirmer par l’œil.' : 'Données fiables pour ce match.'}
+        <p className={indicative ? 'text-amber-200' : 'text-pitch'}>
+          {indicative ? 'Chiffres indicatifs : à confirmer par l’œil.' : 'Données fiables pour ce match.'}
         </p>
         <table className="w-full text-sm"><tbody>
-          <tr><td>Images recalées sur le terrain</td><td className="text-right">{pct(q.calibrated_rate)}</td></tr>
+          <tr><td>Images recalées sur le terrain</td><td className="text-right">{pct(cov.terrain)}</td></tr>
+          {cov.ball !== null && <tr><td>Ballon détecté dans l’image</td><td className="text-right">{pct(cov.ball)}</td></tr>}
+          {cov.ballGround !== null && <tr><td>Ballon projeté au sol</td><td className="text-right">{pct(cov.ballGround)}</td></tr>}
           <tr><td>Méthode de recalage</td><td className="text-right">{calibLabel(q.calibration_method)}</td></tr>
           <tr><td>Longueur médiane des pistes</td><td className="text-right">{q.track_median_frames} images</td></tr>
-          <tr><td>Personnes retenues dans le match</td><td className="text-right">{q.tracks_in_match}</td></tr>
+          <tr><td>Fragments de pistes retenus</td><td className="text-right">{q.tracks_in_match}</td></tr>
           <tr><td>Confiance générale</td><td className="text-right">{pct(q.confidence)}</td></tr>
         </tbody></table>
         {q.notes.length > 0 && <ul className="list-disc pl-5 text-sm text-white/70">{q.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
@@ -56,13 +64,13 @@ function Report({ meta, title }: { meta: AnalysisMeta; title: string }) {
         <table className="w-full text-sm">
           <thead><tr className="text-white/50"><th /><th className="text-right">Équipe A</th><th className="text-right">Équipe B</th></tr></thead>
           <tbody>
-            {line('Buts', fmtValue(A?.goals), fmtValue(B?.goals))}
-            {line('Possession', fmtValue(A?.possession, '%'), fmtValue(B?.possession, '%'))}
-            {line('Passes réussies', fmtValue(A?.passes), fmtValue(B?.passes))}
-            {line('Passes perdues', fmtValue(A?.passes_failed), fmtValue(B?.passes_failed))}
-            {line('Tirs', fmtValue(A?.shots), fmtValue(B?.shots))}
-            {line('xG (estimation)', fmtValue(A?.xg), fmtValue(B?.xg))}
-            {line('Distance parcourue', fmtValue(km(A?.distance_m), 'km'), fmtValue(km(B?.distance_m), 'km'))}
+            {line('Buts', ballVal(A?.goals), ballVal(B?.goals))}
+            {line('Possession', ballVal(A?.possession, '%'), ballVal(B?.possession, '%'))}
+            {line('Passes réussies', ballVal(A?.passes), ballVal(B?.passes))}
+            {line('Passes perdues', ballVal(A?.passes_failed), ballVal(B?.passes_failed))}
+            {line('Tirs', ballVal(A?.shots), ballVal(B?.shots))}
+            {line('xG (estimation)', ballVal(A?.xg), ballVal(B?.xg))}
+            {line('Distance parcourue', groundVal(km(A?.distance_m), 'km'), groundVal(km(B?.distance_m), 'km'))}
             {line('Confiance', pct(A?.confidence), pct(B?.confidence))}
           </tbody>
         </table>
@@ -71,8 +79,8 @@ function Report({ meta, title }: { meta: AnalysisMeta; title: string }) {
       <section className="card space-y-2">
         <h2 className="font-semibold">3. Cartes de chaleur</h2>
         <div className="grid grid-cols-2 gap-2">
-          <div><p className="text-sm">Équipe A</p><Heat meta={meta} side="A" /></div>
-          <div><p className="text-sm">Équipe B</p><Heat meta={meta} side="B" /></div>
+          <div><p className="text-sm">Équipe A</p><Heat meta={meta} side="A" enabled={cov.groundMetrics} /></div>
+          <div><p className="text-sm">Équipe B</p><Heat meta={meta} side="B" enabled={cov.groundMetrics} /></div>
         </div>
         <p className="text-xs text-white/50">A attaque vers la droite.</p>
       </section>
@@ -93,11 +101,11 @@ function Report({ meta, title }: { meta: AnalysisMeta; title: string }) {
                   <td className="py-1">{p.name}</td>
                   <td className="py-1"><span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: teamColor(p.team) }} />{p.team}{p.team_source === 'validated' ? ' ✓' : ''}</td>
                   <td className="py-1 text-right tabular-nums">{fmtTime(p.seconds * 1000)}</td>
-                  <td className="py-1 text-right tabular-nums">{fmtValue(p.distance_m, 'm')}</td>
-                  <td className="py-1 text-right tabular-nums">{fmtValue(p.top_speed_kmh, 'km/h')}</td>
-                  <td className="py-1 text-right tabular-nums">{p.passes}</td>
-                  <td className="py-1 text-right tabular-nums">{p.shots}</td>
-                  <td className="py-1 text-right tabular-nums">{p.goals}</td>
+                  <td className="py-1 text-right tabular-nums">{groundVal(p.distance_m, 'm')}</td>
+                  <td className="py-1 text-right tabular-nums">{groundVal(p.top_speed_kmh, 'km/h')}</td>
+                  <td className="py-1 text-right tabular-nums">{ballVal(p.passes)}</td>
+                  <td className="py-1 text-right tabular-nums">{ballVal(p.shots)}</td>
+                  <td className="py-1 text-right tabular-nums">{ballVal(p.goals)}</td>
                   <td className="py-1 text-right tabular-nums">{pct(p.confidence)}</td>
                 </tr>
               ))}
@@ -122,7 +130,9 @@ function Report({ meta, title }: { meta: AnalysisMeta; title: string }) {
           </tbody>
         </table>
         <p className="mt-1 text-xs text-white/50">
-          Passes réussies : {meta.events.filter((e) => e.type === 'pass').length}, visibles dans la frise de la fiche.
+          {cov.ballMetrics
+            ? `Passes réussies : ${meta.events.filter((e) => e.type === 'pass').length}, visibles dans la frise de la fiche.`
+            : 'Couverture insuffisante pour mesurer les passes, les tirs et les buts sur l’ensemble du match.'}
         </p>
       </section>
 

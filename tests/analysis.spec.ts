@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  calibLabel, fmtTime, fmtValue, frameAt, parseMeta, parseSlice, sliceFile, sliceIndexFor, statsAt, teamColor,
+  calibLabel, fmtPercent, fmtTime, fmtValue, frameAt, metaCoverage, parseMeta, parseSlice, sliceFile, sliceIndexFor, statsAt, teamColor,
   type AnalysisEvent, type PossessionSegment,
 } from '../src/lib/analysis'
 
@@ -50,6 +50,15 @@ describe('parité plateforme / Studio local', () => {
       expect(teamColor(label)).toBe(studio.teamColor(label))
     }
     for (const m of ['landmarks', 'lines', 'spot', null, 'autre']) expect(calibLabel(m)).toBe(studio.calibLabel(m))
+    for (const v of [0, 0.0003, 0.3129, 1]) expect(fmtPercent(v)).toBe(studio.fmtPercent(v))
+    const meta = parseMeta({
+      schema: 1,
+      meta: { width: 1280, height: 720, fps: 25, length_m: 105, width_m: 68 },
+      quality: { calibrated_rate: 0.75, ball_visibility: 0.5, ball_ground_rate: 0.35, notes: [] },
+      timeline: { slice_ms: 60_000, hz: 5, files: [], first_ms: 0, last_ms: 0 },
+    })
+    expect(meta).not.toBeNull()
+    expect(metaCoverage(meta!)).toMatchObject({ groundMetrics: true, ballMetrics: false })
   })
 })
 

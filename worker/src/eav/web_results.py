@@ -102,6 +102,13 @@ def web_payloads(data: dict[str, Any]) -> dict[str, bytes]:
     }
     quality = dict(meta.get("quality") or {})
     notes = list(quality.get("notes") or [])
+    if timeline:
+        total = len(timeline)
+        quality["calibrated_rate"] = round(sum(1 for r in timeline if r.get("calibrated")) / total, 4)
+        quality["ball_visibility"] = round(sum(1 for r in timeline if r.get("ball")) / total, 4)
+        quality["ball_ground_rate"] = round(
+            sum(1 for r in timeline if r.get("calibrated") and r.get("ball_m")) / total, 4
+        )
     if hz < WEB_HZ:
         notes.append(f"Frise allégée à {hz:g} images par seconde pour le web.")
     body = _dumps(meta)

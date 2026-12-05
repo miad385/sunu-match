@@ -59,6 +59,8 @@ export interface PlayerStats {
 
 export interface AnalysisQuality {
   calibrated_rate: number
+  ball_visibility?: number
+  ball_ground_rate?: number
   calibration_method: string | null
   track_median_frames: number
   tracks_in_match: number
@@ -112,6 +114,28 @@ export function fmtTime(ms: number): string {
 export function fmtValue(v: number | string | null | undefined, unit?: string): string {
   if (v === null || v === undefined) return 'non mesurable'
   return `${v}${unit ? ` ${unit}` : ''}`
+}
+
+/** Garde visibles les très faibles taux sans les arrondir à zéro (parité Studio). */
+export function fmtPercent(value: number): string {
+  if (value > 0 && value < 0.001) return 'moins de 0,1 %'
+  return new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 }).format(value)
+}
+
+/** Seuils de couverture honnêtes (terrain >= 60 %, ballon au sol >= 40 %). */
+export function metaCoverage(meta: AnalysisMeta): {
+  terrain: number
+  ball: number | null
+  ballGround: number | null
+  groundMetrics: boolean
+  ballMetrics: boolean
+} {
+  const terrain = Number(meta.quality.calibrated_rate || 0)
+  const ball = typeof meta.quality.ball_visibility === 'number' ? meta.quality.ball_visibility : null
+  const ballGround = typeof meta.quality.ball_ground_rate === 'number' ? meta.quality.ball_ground_rate : null
+  const groundMetrics = terrain >= 0.6
+  const ballMetrics = groundMetrics && (ballGround === null || ballGround >= 0.4)
+  return { terrain, ball, ballGround, groundMetrics, ballMetrics }
 }
 
 /** Indice de l'image la plus proche avant ou à tMs ; -1 si aucune. */
