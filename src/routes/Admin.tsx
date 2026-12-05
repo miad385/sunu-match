@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import RolePreview from '../components/RolePreview'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
 
@@ -13,6 +15,7 @@ type Dict = Record<string, unknown>
  */
 export default function Admin() {
   const { session } = useApp()
+  const [params] = useSearchParams()
   const [isSuper, setIsSuper] = useState<boolean | null>(null)
   const [roleFor, setRoleFor] = useState<string | null>(null)
   const [audit, setAudit] = useState<Dict[]>([])
@@ -58,6 +61,11 @@ export default function Admin() {
   if (isSuper === null || roleFor !== session.user.id) return <p className="text-white/50">Chargement…</p>
   if (!isSuper) return <p className="text-white/50">Cette console est réservée au super administrateur.</p>
 
+  if (params.get('vue') === 'roles') return <div className="space-y-4">
+    <Link className="btn-ghost" to="/admin">Retour à l’administration</Link>
+    <RolePreview />
+  </div>
+
   const adminActive = sessions.some((s) => s.kind === 'admin' && !s.revoked_at && Date.parse(s.expires_at as string) > Date.now())
 
   async function queueOnline(event: React.FormEvent) {
@@ -77,6 +85,7 @@ export default function Admin() {
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Console d'administration</h1>
+      <Link className="btn-ghost" to="/admin?vue=roles">Tester les rôles</Link>
 
       {desktop && <section className="card space-y-4">
         <h2 className="font-semibold">Traitement vidéo sur ordinateur</h2>

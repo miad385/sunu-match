@@ -88,7 +88,9 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
   const radar = useRef<HTMLCanvasElement>(null)
   const [src, setSrc] = useState<string | null>(null)
   const [nowS, setNowS] = useState(0)
+  const [showTracking, setShowTracking] = useState(true)
   const [showOut, setShowOut] = useState(true)
+  const [videoError, setVideoError] = useState(false)
   const [heat, setHeat] = useState<'' | Side>('')
   const [changes, setChanges] = useState<Record<string, string>>({})
   const [teamMsg, setTeamMsg] = useState<string | null>(null)
@@ -96,11 +98,17 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
 
   useEffect(() => {
     if (state !== 'ready') return
+    setSrc(null)
+    setVideoError(false)
     let active = true
     const prefix = `${matchId}/${recordingId}`
     if (proxyUri !== `proxies/${prefix}/proxy.mp4`) return
     void supabase.storage.from('proxies').createSignedUrl(`${prefix}/proxy.mp4`, 3_600)
-      .then(({ data }) => { if (active && data?.signedUrl) setSrc(data.signedUrl) })
+      .then(({ data }) => {
+        if (!active) return
+        if (data?.signedUrl) setSrc(data.signedUrl)
+        else setVideoError(true)
+      })
     return () => { active = false }
   }, [state, matchId, recordingId, proxyUri])
 
@@ -181,14 +189,22 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
 
       <div className="relative overflow-hidden rounded-2xl border border-line bg-black">
         {src
-          ? <video ref={video} src={src} controls playsInline preload="metadata" className="block w-full" />
-          : <div className="aspect-video" />}
-        <canvas ref={overlay} className="pointer-events-none absolute inset-0 h-full w-full" />
+          ? <video ref={video} src={src} controls playsInline preload="metadata" className="block w-full"
+              onError={() => setVideoError(true)} />
+          : <p className="grid aspect-video place-items-center px-3 text-center text-sm text-white/70">
+              {videoError ? 'Aperçu vidéo indisponible.' : 'Chargement de l’aperçu vidéo…'}
+            </p>}
+        {showTracking && <canvas ref={overlay} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />}
       </div>
-      <label className="flex items-center gap-2 text-xs text-white/60">
-        <input type="checkbox" checked={showOut} onChange={(e) => setShowOut(e.target.checked)} />
-        Personnes hors du match (gris)
-      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn-ghost" aria-pressed={showTracking}
+          onClick={() => setShowTracking((visible) => !visible)}>Suivi des joueurs</button>
+        {showTracking && <label className="flex items-center gap-2 text-sm text-white/70">
+          <input type="checkbox" checked={showOut} onChange={(e) => setShowOut(e.target.checked)} />
+          Personnes hors du match
+        </label>}
+      </div>
+      {src && videoError && <p role="status" className="text-sm text-alert">La vidéo ne répond plus. Recharge la fiche pour renouveler l’accès à l’aperçu.</p>}
 
       <div className="card">
         <div className="flex items-center justify-between text-sm text-white/60">
