@@ -358,27 +358,43 @@ def _venue_ball_zone_checker(
     return in_zone
 
 
+def _box_iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    ix1, iy1 = max(a[0], b[0]), max(a[1], b[1])
+    ix2, iy2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    if inter <= 0.0:
+        return 0.0
+    area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+    area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+    return inter / max(1e-9, area_a + area_b - inter)
+
+
 def _split_by_membership(
     persons: list[Detection],
     tracks: list[Track],
     membership: Any,
 ) -> tuple[list[Detection], list[Detection]]:
     """Répartit les détections selon l'appartenance décidée PAR PISTE
-    (correspondance exacte image + boîte, comme pour le ballon E-039).
-    Une détection non rattachée à une piste est gardée : jamais d'exclusion
-    sans preuve."""
+    (correspondance exacte ou par meilleur recouvrement IoU, car ByteTrack
+    arrondit et lisse les boîtes en float32). Une détection non rattachée
+    à une piste est gardée : jamais d'exclusion sans preuve."""
     by_frame: dict[int, list[Detection]] = {}
     for d in persons:
         by_frame.setdefault(d.frame, []).append(d)
-    flag_by_id: dict[int, bool] = {}
+    best_match: dict[int, tuple[float, bool]] = {}
     for t in tracks:
         flags = membership.in_match.get(t.track_id) or []
         for i, (f, box) in enumerate(zip(t.frames, t.boxes)):
+            flag = bool(flags[i]) if i < len(flags) else True
             for d in by_frame.get(f, []):
-                if (d.x1, d.y1, d.x2, d.y2) == box:
-                    flag_by_id[id(d)] = bool(flags[i]) if i < len(flags) else True
-    kept = [d for d in persons if flag_by_id.get(id(d), True)]
-    excluded = [d for d in persons if not flag_by_id.get(id(d), True)]
+                d_box = (d.x1, d.y1, d.x2, d.y2)
+                iou = 1.0 if d_box == box else _box_iou(d_box, box)
+                if iou >= 0.35:
+                    prev = best_match.get(id(d))
+                    if prev is None or iou > prev[0]:
+                        best_match[id(d)] = (iou, flag)
+    kept = [d for d in persons if best_match.get(id(d), (0.0, True))[1]]
+    excluded = [d for d in persons if not best_match.get(id(d), (0.0, True))[1]]
     return kept, excluded
 
 
@@ -560,7 +576,13 @@ def run_detect(
                        len(unreliable))
 
     persons = [d for d in detections if d.cls != "ball"]
-    all_ball = [d for d in detections if d.cls == "ball"]
+    all_ball = [
+        d for d in detections
+        if d.cls == "ball"
+        and (d.y2 - d.y1) > 0 and (d.x2 - d.x1) > 0
+        and 0.3 <= (d.x2 - d.x1) / (d.y2 - d.y1) <= 3.3
+        and max(d.x2 - d.x1, d.y2 - d.y1) <= 0.15 * max(width, height)
+    ]
     kept_persons: list[Detection] = []
     excluded: list[Detection] = []
     foreground_excluded = 0

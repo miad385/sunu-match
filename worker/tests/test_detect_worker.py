@@ -412,3 +412,21 @@ def test_cadence_reelle_et_image_non_recalee(tmp_path: Path) -> None:
     # L'avertissement orange « image non recalee » est dessiné en haut (y < 40), aucun gabarit en bas.
     assert np.any(rendered[:40, :, 2] > 180)
     assert np.all(rendered[40:, :, :] < 20)
+
+
+def test_split_by_membership_apparie_boites_lissees_par_iou() -> None:
+    """ByteTrack renvoie des boîtes float32 légèrement lissées : _split_by_membership
+    doit exclure les détections hors match même sans égalité exacte des flottants."""
+    from eav.calibration import MembershipResult
+    from eav.detect import Detection
+    from eav.track import Track
+
+    d_in = Detection(0, "player", 0.9, 10.0, 10.0, 30.0, 60.0)
+    d_out = Detection(0, "player", 0.9, 100.0, 10.0, 120.0, 60.0)
+    tracks = [
+        Track(track_id=1, frames=[0], boxes=[(10.4, 10.2, 30.3, 60.1)], last_seen=0),
+        Track(track_id=2, frames=[0], boxes=[(100.5, 9.8, 120.2, 59.9)], last_seen=0),
+    ]
+    mem = MembershipResult(in_match={1: [True], 2: [False]})
+    kept, excluded = detect_worker._split_by_membership([d_in, d_out], tracks, mem)
+    assert kept == [d_in] and excluded == [d_out]

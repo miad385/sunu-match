@@ -597,3 +597,36 @@ def test_ancres_de_reperes_a_plusieurs_instants(world) -> None:
                 gaps.append(float(np.hypot(est[0] - ground[0], est[1] - ground[1])))
     assert gaps, "aucune image calibrée après l'ancre"
     assert float(np.median(gaps)) < 2.5, np.median(gaps)
+
+
+def test_homographie_reancrage_apres_coupure(tmp_path_factory) -> None:
+    """Poste inconnu : une coupure (image verte sans repères pendant 3 s)
+    est suivie d'un ré-ancrage ORB sur l'image-clé mémorisée."""
+    directory = tmp_path_factory.mktemp("c13-orb-reinit")
+    video = directory / "synth-douce.mp4"
+    render_world(video, gentle=True)
+    vm_free = VenueMap(length_m=L_M, width_m=W_M, marking_template="full_11",
+                       pitch_polygon_m=list(LOUE), pitch_lines=PITCH_LINES,
+                       spot=None)
+    true_proj = PoseProjection(Pose(-87.0, 6.0, 0.0, FOCAL0), SPOT, IMG_W, IMG_H)
+    landmarks = []
+    for gx, gy in ((40.0, 78.0), (45.0, 85.0), (45.0, 70.0), (38.0, 90.0)):
+        u, v = true_proj.ground_to_image(np.array([[gx, gy]]))[0]
+        landmarks.append({"frame": 0, "image": [float(u), float(v)], "ground": [gx, gy]})
+    calibrator = Calibrator(vm_free, width=IMG_W, height=IMG_H, fps=FPS, landmarks=landmarks)
+    cap = cv2.VideoCapture(str(video))
+    index = 0
+    blank = np.full((IMG_H, IMG_W, 3), (55, 140, 55), dtype=np.uint8)
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        if index % 2 == 0:
+            # Occultation de 2,5 s (images 26..88) puis retour sur la vraie vue.
+            calibrator.add_frame(index, blank if 26 <= index <= 88 else frame, ())
+        index += 1
+    cap.release()
+    result = calibrator.finish()
+    after = [fc for f, fc in result.frames.items() if f >= 96]
+    assert after and any(fc.calibrated for fc in after), "ré-ancrage ORB attendu après coupure"
+    assert sum(fc.calibrated for fc in after) / len(after) >= 0.7

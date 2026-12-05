@@ -161,3 +161,20 @@ def test_studio_sans_terrain_loue_dit_non_mesurable() -> None:
                         team_features={t: np.array([60.0, 128.0 + t, 128.0]) for t in range(1, 7)})
     assert data["team_stats"]["A"]["distance_m"] is None
     assert any("non mesurables" in n for n in data["quality"]["notes"])
+
+
+def test_studio_privilegie_ballon_dans_le_terrain_et_continu() -> None:
+    """Entre un faux positif hors terrain à forte confiance et le vrai ballon
+    dans le terrain en continuité, build_studio retient le ballon du match."""
+    result = _faux_resultat()
+    # Ajoute un faux positif hors terrain (x=5 < 33.75) sur la 2e image avec conf 0.99.
+    f1 = result.tracks[0].frames[1]
+    result.ball_detections.append(SimpleNamespace(frame=f1, conf=0.99, x1=4.8, y1=59.8, x2=5.2, y2=60.0))
+    vm = SimpleNamespace(pitch_polygon_m=LOUE_SNBOYS, length_m=105.5, width_m=67.5,
+                         marking_template="full_11", custom_lines=[], pitch_lines=[])
+    feats = {t: np.array([60.0, 200.0, 180.0]) for t in (1, 2, 3)} | \
+            {t: np.array([60.0, 90.0, 160.0]) for t in (4, 5, 6)}
+    data = build_studio(result, proxy=None, venue_map=vm, fps=25.0, step_fps=5.0,
+                        width=1280, height=720, team_features=feats)
+    chosen = data["timeline"][1]["ball"]
+    assert chosen is not None and chosen[0] > 30.0

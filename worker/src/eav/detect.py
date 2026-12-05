@@ -189,6 +189,8 @@ class SourceDetector(Detector):
         self.source_fps = self.capture.get(cv2.CAP_PROP_FPS) or proxy_fps
         self.next_index = 0
         self.source = None
+        self._last_ball_center: tuple[float, float] | None = None
+        self._missed_ball_streak = 0
         if not self.capture.isOpened():
             self.close()
             raise RuntimeError("La vidéo d’origine est illisible.")
@@ -229,12 +231,39 @@ class SourceDetector(Detector):
             height, width = frame.shape[:2]
             full = self.detector.infer_batch([frame], [index])
             player_heights = [d.y2 - d.y1 for d in full if d.cls == "player"]
-            if self.tiled and (not player_heights or np.median(player_heights) < 40):
+            if self.tiled and (not player_heights or np.median(player_heights) < 30):
                 for left, top, right, bottom in overlapping_quadrants(width, height):
                     tile = frame[top:bottom, left:right]
                     full.extend(scale_detection(d, 1, 1, left, top)
                                 for d in self.detector.infer_batch([tile], [index]))
                 full = suppress_overlaps(full)
+            elif self.tiled and not any(d.cls == "ball" for d in full) and float(np.median(player_heights)) < 85:
+                tiles: list[tuple[int, int, int, int]] = []
+                if self._last_ball_center is not None and self._missed_ball_streak < 8:
+                    # Fenêtre ciblée autour du dernier ballon vu : 1 passe au lieu de 4.
+                    cx, cy = self._last_ball_center
+                    tw, th = round(width / 1.85), round(height / 1.85)
+                    left = max(0, min(width - tw, round(cx - tw / 2)))
+                    top = max(0, min(height - th, round(cy - th / 2)))
+                    tiles = [(left, top, left + tw, top + th)]
+                elif self._missed_ball_streak % 3 == 0:
+                    tiles = overlapping_quadrants(width, height)
+                for left, top, right, bottom in tiles:
+                    tile = frame[top:bottom, left:right]
+                    full.extend(
+                        scale_detection(d, 1, 1, left, top)
+                        for d in self.detector.infer_batch([tile], [index])
+                        if d.cls == "ball"
+                    )
+                if tiles:
+                    full = suppress_overlaps(full)
+            balls = [d for d in full if d.cls == "ball"]
+            if balls:
+                best = max(balls, key=lambda d: d.conf)
+                self._last_ball_center = ((best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0)
+                self._missed_ball_streak = 0
+            else:
+                self._missed_ball_streak += 1
             out.extend(scale_detection(d, proxy.shape[1] / width, proxy.shape[0] / height) for d in full)
         return out
 

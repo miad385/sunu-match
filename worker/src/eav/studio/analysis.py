@@ -297,18 +297,45 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     sides = {t: g for t, (g, _c) in teams.items() if g in TEAM_LABELS}
 
     # Ballon au sol (hypothèse : ballon au sol ; un ballon en l'air est mal
-    # placé — dit dans le rapport).
+    # placé — dit dans le rapport). Si plusieurs candidats coexistent dans une
+    # même image, privilégier le candidat dans le terrain et continu en position.
     ball_m = np.full((n, 2), np.nan)
     ball_px: dict[int, list[float]] = {}
-    for d in sorted(result.ball_detections, key=lambda d: -d.conf):
-        if d.frame not in pos_of or d.frame in ball_px:
+    balls_by_frame: dict[int, list[Any]] = {}
+    for d in result.ball_detections:
+        if d.frame in pos_of:
+            balls_by_frame.setdefault(d.frame, []).append(d)
+    last_ball: tuple[float, float, float] | None = None
+    for f in frames_idx:
+        candidates = balls_by_frame.get(f)
+        if not candidates:
             continue
-        ball_px[d.frame] = [round(d.x1, 1), round(d.y1, 1), round(d.x2, 1), round(d.y2, 1)]
-        fc = calib.frames.get(d.frame) if calib is not None else None
-        if fc is not None and fc.calibrated and fc.projection is not None and mf is not None:
-            g = fc.projection.image_to_ground(np.array([[(d.x1 + d.x2) / 2.0, d.y2]]))[0]
-            if np.all(np.isfinite(g)):
-                ball_m[pos_of[d.frame]] = mf.to_local(g)[0]
+        fc = calib.frames.get(f) if calib is not None else None
+        t_s = f / max(1e-6, fps)
+        scored: list[tuple[tuple[int, float, float], Any, np.ndarray | None]] = []
+        for d in candidates:
+            ground = None
+            in_pitch = 0
+            if fc is not None and fc.calibrated and fc.projection is not None and mf is not None:
+                g = fc.projection.image_to_ground(np.array([[(d.x1 + d.x2) / 2.0, d.y2]]))[0]
+                if np.all(np.isfinite(g)):
+                    loc = mf.to_local(g)[0]
+                    ground = loc
+                    if -2.0 <= loc[0] <= mf.length_m + 2.0 and -2.0 <= loc[1] <= mf.width_m + 2.0:
+                        in_pitch = 1
+            cx, cy = (d.x1 + d.x2) / 2.0, (d.y1 + d.y2) / 2.0
+            cont_score = 0.0
+            if last_ball is not None and 0 < (t_s - last_ball[0]) <= 2.0:
+                dist_px = math.hypot(cx - last_ball[1], cy - last_ball[2])
+                limit_px = max(45.0, 350.0 * (t_s - last_ball[0]))
+                cont_score = 1.0 - min(1.0, dist_px / limit_px) if dist_px <= limit_px else -1.0
+            scored.append(((in_pitch, cont_score, float(d.conf)), d, ground))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        _, best, ground = scored[0]
+        ball_px[f] = [round(best.x1, 1), round(best.y1, 1), round(best.x2, 1), round(best.y2, 1)]
+        last_ball = (t_s, (best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0)
+        if ground is not None:
+            ball_m[pos_of[f]] = ground
 
     players_m = {t: local_pos[t] for t in sides}
     events: list[dict[str, Any]] = []
