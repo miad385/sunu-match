@@ -90,6 +90,10 @@
     <button id="indicative" onclick="launch('indicative')">Analyser sans mesures de terrain</button>
   </div>
   <p id="launchStatus" role="alert"></p>
+  <div class="row">
+    <button id="reviewLostFrame" hidden>Voir l’image où le recalage décroche</button>
+    <button id="continueDespite" hidden>Analyser malgré le recalage incomplet</button>
+  </div>
 </div></section>
 
 <section class="step" id="s4"><div class="card">
@@ -357,6 +361,11 @@ function scale() { return info.width / $("frame").naturalWidth; }
 function frameIndex(ms) { return Math.round(ms / 1000 * info.fps); }
 function current() { var f = frameIndex(frameMs); return landmarks.filter(function (l) { return l.frame === f; }); }
 
+function resetPreflightHints() {
+  $("continueDespite").hidden = true;
+  $("reviewLostFrame").hidden = true;
+}
+
 $("over").addEventListener("click", function (ev) {
   if (!frameLoaded || launching || !info.landmark_names[$("lmName").value]) return;
   var cv = this, r = cv.getBoundingClientRect(), k = scale();
@@ -366,13 +375,13 @@ $("over").addEventListener("click", function (ev) {
   landmarks.push({ frame: f, t_ms: frameMs, name: name, image: [Math.round(u * 10) / 10, Math.round(v * 10) / 10],
                    ground: info.landmark_names[name] });
   var sel = $("lmName"); if (sel.selectedIndex < sel.options.length - 1) sel.selectedIndex += 1;
-  projection = null;
+  projection = null; resetPreflightHints();
   drawMini(); drawOverlay(); listGroups(); saveDraft(); void preview(false);
 });
 
 function undo() { var f = frameIndex(frameMs), cur = current(); if (!cur.length) return;
   var last = cur[cur.length - 1]; landmarks = landmarks.filter(function (l) { return l !== last; });
-  projection = null;
+  projection = null; resetPreflightHints();
   drawOverlay(); listGroups(); saveDraft(); void preview(false); }
 
 function drawOverlay() {
@@ -451,7 +460,7 @@ async function preview(explicit = true) {
   }
 }
 
-async function launch(calibrationMode) {
+async function launch(calibrationMode, acknowledged = null) {
   if (launching || processing) return;
   var g = {}; landmarks.forEach(function (l) { g[l.frame] = (g[l.frame] || 0) + 1; });
   var groups = Object.keys(g).filter(function (f) { return g[f] >= needCount(); });
@@ -465,14 +474,37 @@ async function launch(calibrationMode) {
   const format = selected === "custom" && players > 0 ? players + "x" + players : selected;
   const body = { capture_profile: profile(), format, venue, calibration_mode: calibrationMode,
     landmarks: calibrationMode === "manual" ? usable.map(l => ({frame: l.frame, name: l.name, image: l.image, ground: l.ground})) : [] };
-  const buttons = [$("launch"), $("usePitch"), $("indicative")];
+  const payload = JSON.stringify(body);
+  const buttons = [$("launch"), $("usePitch"), $("indicative"), $("continueDespite")];
   launching = true;
   $("launchStatus").textContent = "Vérification des repères et préparation du lancement…";
   buttons.forEach(button => { button.disabled = true; });
   try {
     await draftWrite;
+    if (calibrationMode !== "indicative" && acknowledged !== payload) {
+      $("continueDespite").hidden = $("reviewLostFrame").hidden = true;
+      $("launchStatus").textContent = "Essai de recalage sur quelques secondes, avant le calcul GPU…";
+      const response = await fetch("/api/preflight", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: payload});
+      const check = await response.json();
+      if (!response.ok) throw new Error(check.message);
+      const results = check.windows.map(window => `${StudioFmt(window.start_ms)} (${window.calibrated}/${window.frames})`);
+      const weak = check.windows.find(window => !window.frames || window.calibrated / window.frames < 0.6);
+      if (weak || !check.windows.length) {
+        $("launchStatus").textContent = `Recalage incomplet sur l’essai${results.length ? " · " + results.join(", ") : ""}. ` +
+          "Vérifie les lignes au point de perte ou ajoute des repères sur un autre cadrage avant de lancer le match complet.";
+        if (weak?.first_lost_ms != null) {
+          $("reviewLostFrame").hidden = false;
+          $("reviewLostFrame").onclick = () => { showInstant(weak.first_lost_ms); $("stage").scrollIntoView({block:"center"}); };
+        }
+        $("continueDespite").hidden = false;
+        $("continueDespite").onclick = () => void launch(calibrationMode, payload);
+        return;
+      }
+      $("launchStatus").textContent = "Les repères tiennent sur les courts passages contrôlés. Démarrage de l’analyse…";
+    }
     const response = await fetch("/api/config", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(body)});
+      body: payload});
     const result = await response.json();
     if (response.status !== 409 && !result.ok) throw new Error(result.message);
     displayStatus({phase: "analysing", message: "Analyse acceptée. Démarrage du détecteur local…"});

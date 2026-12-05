@@ -150,3 +150,27 @@ def test_apercu_projete_les_lignes():
 def test_fichiers_statiques_presents():
     for name in ("setup.html", "player.html", "rapport.html", "studio.css", "studio-common.js"):
         assert (STATIC / name).is_file(), name
+
+
+def test_preflight_controle_le_recalage_sur_courtes_fenetres(studio):
+    from eav.calibration import VenueMap, landmark_points
+
+    _, base = studio
+    names = landmark_points(VenueMap.from_json(VENUE))
+    pick = ["pitch_corner_1", "pitch_corner_2", "pitch_corner_3", "pitch_corner_4"]
+    lms = [{"frame": 0, "name": k, "image": [names[k][0] * 4, names[k][1] * 3], "ground": list(names[k])}
+           for k in pick]
+    res = json.loads(_post(base + "/api/preflight", {
+        "capture_profile": "fixed_wide", "venue": VENUE,
+        "calibration_mode": "manual", "landmarks": lms,
+    }).read())
+    assert res["anchors"] == 1 and len(res["windows"]) == 1
+    win = res["windows"][0]
+    assert win["frames"] >= 1 and win["calibrated"] <= win["frames"]
+
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _post(base + "/api/preflight", {
+            "capture_profile": "fixed_wide", "venue": VENUE,
+            "calibration_mode": "indicative", "landmarks": [],
+        })
+    assert err.value.code == 400

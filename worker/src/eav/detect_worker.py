@@ -425,6 +425,7 @@ def run_detect(
     info = probe(proxy)
     fps = float(info.fps or 25.0)
     stride = max(1, round(fps / step_fps))
+    sampled_fps = fps / stride
     width, height = int(info.width), int(info.height)
 
     measurer = CaptureMeasurer(width=width, height=height)
@@ -445,7 +446,7 @@ def run_detect(
             far_estimator = FarLineEstimator(
                 pitch.far_line or [], reference_frame, width=width, height=height,
                 snap=pitch.snap,
-                max_unsnapped_frames=max(1, round(UNSAPPED_SECONDS * step_fps)),
+                max_unsnapped_frames=max(1, round(UNSAPPED_SECONDS * sampled_fps)),
                 side_lines=pitch.side_lines,
             )
 
@@ -645,7 +646,7 @@ def run_detect(
     # E-035 : ByteTrack dès qu'il est installé (groupe « infer ») ; sinon
     # repli glouton, signalé dans le résumé (dégradation gracieuse).
     if bytetrack_available():
-        tracks = track_detections_bytetrack(players, frame_rate=step_fps)
+        tracks = track_detections_bytetrack(players, frame_rate=sampled_fps)
         tracker_name = TRACKER_NAME
     else:
         LOGGER.warning("Paquet « trackers » absent : repli sur l'association gloutonne.")
@@ -708,7 +709,9 @@ def run_detect(
                   if np.isfinite(fc.reproj_error_px)]
         if errors:
             reproj_error = {"median": _percentile(errors, 50), "p90": _percentile(errors, 90)}
-        needs_landmarks = calib_result.needs_landmarks
+        needs_landmarks = calib_result.needs_landmarks or (
+            calibrated_rate < 0.3 and venue_map is not None and venue_map.spot is None
+        )
     if membership is not None:
         counts = list(membership.per_frame_count.values())
         persons_in_match = {
@@ -754,6 +757,7 @@ def run_detect(
         expected_players=expected,
         needs_landmarks=needs_landmarks,
     )
+    summary.update(sample_fps=sampled_fps, requested_sample_fps=step_fps)
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # D-25 : 3 images de contrôle (début, milieu, fin), JPEG < 200 Ko.
@@ -818,18 +822,14 @@ def write_control_images(
         excluded_by_frame.setdefault(d.frame, []).append((d.x1, d.y1, d.x2, d.y2))
     known_poly = sorted(pitch_track.polygons_px) if pitch_track else []
     known_line = sorted(far_track.lines_px) if far_track else []
-    calibrated_frames = (
-        sorted(f for f, fc in calib.frames.items() if fc.calibrated and fc.projection is not None)
-        if calib is not None else []
-    )
     template_segs = marking_segments(venue_map) if venue_map is not None else []
 
     for n, (sampled, frame) in enumerate(sorted(control_frames.items()), start=1):
         image = frame.copy()
         if venue_map is not None and calib is not None:
-            if calibrated_frames:
-                nearest = min(calibrated_frames, key=lambda f: abs(f - sampled))
-                projection = calib.frames[nearest].projection
+            current = calib.frames.get(sampled)
+            if current is not None and current.calibrated and current.projection is not None:
+                projection = current.projection
                 for x1, y1, x2, y2 in template_segs:
                     pts = projection.ground_to_image(
                         np.array([[x1, y1], [x2, y2]], dtype=np.float64))
@@ -843,9 +843,9 @@ def write_control_images(
                     if int(finite.sum()) >= 3:
                         cv2.polylines(image, [pts[finite].astype(np.int32)], True,
                                       (255, 160, 40), 2)
-                if abs(nearest - sampled) > 4 * stride:
-                    cv2.putText(image, "image non recalee", (10, 30),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2)
+            else:
+                cv2.putText(image, "image non recalee", (10, 30),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2)
         elif pitch is not None and pitch.strategy == "polygon":
             if pitch.fixed_camera and pitch.polygon is not None:
                 contour = to_pixels(pitch.polygon, image.shape[1], image.shape[0]).astype(np.int32)
@@ -920,14 +920,12 @@ def write_annotated_excerpt(
         and result.membership is not None
     )
     membership = result.membership
-    calibrated_frames: list[int] = []
+    calibration_indices: list[int] = []
     template_segs: list[tuple[float, float, float, float]] = []
     if venue_mode:
-        calibrated_frames = sorted(
-            f for f, fc in result.calibration.frames.items()
-            if fc.calibrated and fc.projection is not None
-        )
+        calibration_indices = sorted(result.calibration.frames)
         template_segs = marking_segments(venue_map)
+    sample_gap = max(1, round(fps / float(result.summary.get("sample_fps") or fps)))
 
     # label, boîte, in_match (None = inconnu : couleur par défaut)
     boxes_by_frame: dict[int, list[tuple[str, float, float, float, float, bool | None]]] = {}
@@ -953,20 +951,14 @@ def write_annotated_excerpt(
         for index, frame in iter_frames(proxy, stride=1, max_frames=max_frame):
             if venue_mode:
                 projection = None
-                if calibrated_frames:
-                    pos = bisect.bisect_left(calibrated_frames, index)
-                    nearest = min(
-                        (calibrated_frames[p] for p in (pos - 1, pos)
-                         if 0 <= p < len(calibrated_frames)),
-                        key=lambda f: abs(f - index),
-                    )
-                    if abs(nearest - index) > 100:  # plus de ~4 s sans recalage
-                        cv2.putText(
-                            frame, "image non recalee", (10, 30),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2,
-                        )
-                    else:
-                        projection = result.calibration.frames[nearest].projection
+                pos = bisect.bisect_right(calibration_indices, index) - 1
+                if pos >= 0 and index - calibration_indices[pos] < sample_gap:
+                    current = result.calibration.frames[calibration_indices[pos]]
+                    if current.calibrated:
+                        projection = current.projection
+                if projection is None:
+                    cv2.putText(frame, "image non recalee", (10, 30),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2)
                 if projection is not None:
                     for x1, y1, x2, y2 in template_segs:
                         pts = projection.ground_to_image(
@@ -1137,7 +1129,8 @@ def _build_and_upload(storage: IngestStorage, prefix: str, *, result: Any, proxy
                       overrides: dict[int, str], peaks: list[float]) -> list[str]:
     from .studio.analysis import build_studio
 
-    data = build_studio(result, proxy=proxy, venue_map=venue_map, fps=fps, step_fps=STEP_FPS,
+    sampled_fps = (getattr(result, "summary", None) or {}).get("sample_fps", STEP_FPS)
+    data = build_studio(result, proxy=proxy, venue_map=venue_map, fps=fps, step_fps=sampled_fps,
                         width=width, height=height, team_overrides=overrides,
                         audio_peaks_s=peaks)
     files = web_results.web_payloads(data)

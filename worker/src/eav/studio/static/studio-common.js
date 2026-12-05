@@ -111,6 +111,26 @@
     return v + (unit ? " " + unit : "");
   }
 
+  /** Utilise les images de la frise, y compris pour les anciens rapports arrondis. */
+  function coverage(data) {
+    var rows = data.timeline || [], terrain = 0, visible = 0, ground = 0;
+    rows.forEach(function (frame) {
+      if (frame.calibrated) terrain++;
+      if (frame.ball) visible++;
+      if (frame.calibrated && frame.ball_m) ground++;
+    });
+    var total = rows.length || 1;
+    var terrainRate = rows.length ? terrain / total : Number(data.quality?.calibrated_rate || 0);
+    return {terrain: terrainRate, ball: visible / total, ballGround: ground / total,
+      groundMetrics: terrainRate >= 0.6, ballMetrics: terrainRate >= 0.6 && ground / total >= 0.4};
+  }
+
+  /** Garde visibles les très faibles taux sans les arrondir à zéro. */
+  function fmtPercent(value) {
+    if (value > 0 && value < 0.001) return "moins de 0,1 %";
+    return new Intl.NumberFormat("fr-FR", {style: "percent", maximumFractionDigits: 1}).format(value);
+  }
+
   /** Méthode de recalage en mots simples. */
   function calibLabel(m) {
     return { auto: "recalage automatique", landmarks: "repères touchés", reperes: "repères touchés", lines: "lignes du terrain",
@@ -118,7 +138,8 @@
   }
 
   var api = { calibLabel: calibLabel, teamColor: teamColor, fmtTime: fmtTime, frameAt: frameAt, statsAt: statsAt,
-              drawPitch2D: drawPitch2D, drawHeat: drawHeat, fmtValue: fmtValue, COLORS: COLORS };
+              drawPitch2D: drawPitch2D, drawHeat: drawHeat, fmtValue: fmtValue,
+              coverage: coverage, fmtPercent: fmtPercent, COLORS: COLORS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.StudioCommon = api;
 })(typeof window !== "undefined" ? window : globalThis);

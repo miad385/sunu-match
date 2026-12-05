@@ -52,4 +52,28 @@ describe('studio-common (lecteur local C10)', () => {
     expect(C.frameAt([{ t_ms: 50 }], 10)).toBe(-1)
     expect(C.fmtTime(65_400)).toBe('01:05')
   })
+
+  it('calcule la couverture terrain/ballon et formate les très faibles taux', () => {
+    const poor = C.coverage({
+      quality: { calibrated_rate: 0.0003 },
+      timeline: [
+        { calibrated: true, ball: [1, 2, 3, 4], ball_m: [10, 10] },
+        ...Array.from({ length: 9 }, () => ({ calibrated: false, ball: [1, 2, 3, 4], ball_m: null })),
+      ],
+    })
+    expect(poor.terrain).toBeCloseTo(0.1)
+    expect(poor.ball).toBeCloseTo(1.0)
+    expect(poor.ballGround).toBeCloseTo(0.1)
+    expect(poor.groundMetrics).toBe(false)
+    expect(poor.ballMetrics).toBe(false)
+
+    const good = C.coverage({
+      timeline: Array.from({ length: 10 }, () => ({ calibrated: true, ball: [1, 2, 3, 4], ball_m: [10, 10] })),
+    })
+    expect(good.groundMetrics).toBe(true)
+    expect(good.ballMetrics).toBe(true)
+
+    expect(C.fmtPercent(0.0003)).toBe('moins de 0,1 %')
+    expect(C.fmtPercent(0)).toMatch(/0\s*%/)
+  })
 })

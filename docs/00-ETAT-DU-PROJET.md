@@ -1,5 +1,7 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**05/12/2026 — Première analyse intégrale à cadence de suivi.** Le Studio a terminé le match de 99 min 27 s en environ 2 h 30 sur le PC. Il a produit un lecteur et un rapport. 26 images sur 74 591 sont recalées, toutes sur les deux premières secondes. Le ballon apparaît dans 31,29 % des images analysées et aucune position au sol n’est disponible. Le rapport est indicatif. Voir les mesures et les correctifs proposés dans la [passation](relais/PASSATION.md#05122026--recette-intégrale-du-studio).
+
 **05/12/2026 — Reprise Studio et référence de version.** Le Studio sauvegarde les repères à chaque instant, permet de rouvrir une analyse interrompue en réutilisant son aperçu, et distingue chargement, détection, suivi et rapport. Le gabarit sur l’image et la progression après réouverture ont été vérifiés sur une recette de synthèse. La PWA et le Studio indiquent le commit Git. La publication privée d’un résultat Studio vers un match en ligne reste à valider. Voir la [passation](relais/PASSATION.md).
 
 **05/12/2026 — Lecteur, terrain peint, aperçu des rôles.** Lecture, pause et suivi vérifiés dans Chrome sur une archive réelle de 35,04 s. Le Studio propose un contour si les marquages concordent, et propose des repères ou une analyse indicative sur un cadrage partiel. La console super admin affiche les rôles sur un match fictif. Voir la [passation](relais/PASSATION.md) et le [prompt de reprise Qwen](relais/PROMPT-QWEN.md).

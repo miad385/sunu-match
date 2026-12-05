@@ -60,10 +60,11 @@ var tracking = true, animation = 0;
 var path = D.meta.video || "ingest/proxy.mp4";
 video.src = path;
 var q = D.quality;
-$("banner").className = "banner" + (q.indicative ? "" : " ok");
-$("banner").innerHTML = (q.indicative ? "<b>Chiffres indicatifs.</b> " : "<b>Données fiables.</b> ") +
-  "Calibration sur " + Math.round(q.calibrated_rate * 100) + " % des images (" + C.calibLabel(q.calibration_method) +
-  "), pistes de " + q.track_median_frames + " images en médiane. " + q.notes.join(" ");
+var cov = C.coverage(D), indicative = q.indicative || !cov.ballMetrics;
+$("banner").className = "banner" + (indicative ? "" : " ok");
+$("banner").innerHTML = (indicative ? "<b>Chiffres indicatifs.</b> " : "<b>Données fiables.</b> ") +
+  "Terrain recalé sur " + C.fmtPercent(cov.terrain) + " des images. Ballon détecté sur " +
+  C.fmtPercent(cov.ball) + " des images, projeté au sol sur " + C.fmtPercent(cov.ballGround) + ". " + q.notes.join(" ");
 
 function draw() {
   var t = video.currentTime * 1000, k = C.frameAt(D.timeline, t);
@@ -77,15 +78,16 @@ function draw() {
   if (tracking && fr) {
     fr.boxes.forEach(function (b) {
       var lab = b[5]; if (lab === "hors" && !$("showOut").checked) return;
-      ctx.strokeStyle = C.teamColor(lab); ctx.lineWidth = lab === "hors" ? 1 : 2.5;
+      var color = fr.calibrated ? C.teamColor(lab) : "#cbd5e1";
+      ctx.strokeStyle = color; ctx.lineWidth = lab === "hors" ? 1 : 2.5;
       ctx.strokeRect(b[1] * sx, b[2] * sy, (b[3] - b[1]) * sx, (b[4] - b[2]) * sy);
-      if ($("showIds").checked && lab !== "hors") { ctx.fillStyle = C.teamColor(lab); ctx.font = "bold 14px system-ui";
+      if ($("showIds").checked && lab !== "hors") { ctx.fillStyle = color; ctx.font = "bold 14px system-ui";
         ctx.fillText("#" + b[0], b[1] * sx, b[2] * sy - 4); }
     });
     if (fr.ball) { var b = fr.ball; ctx.strokeStyle = "#f97316"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc((b[0] + b[2]) / 2 * sx, (b[1] + b[3]) / 2 * sy, 9, 0, 7); ctx.stroke(); }
   }
-  $("calib").textContent = fr?.calibrated ? "Image recalée sur le terrain" : "Positions sur le terrain indisponibles à cet instant";
+  $("calib").textContent = fr?.calibrated ? "Image recalée sur le terrain" : "Terrain non recalé à cet instant. Les encadrements gris signalent des personnes détectées.";
   drawPitch(fr);
   live(t);
 }
@@ -128,8 +130,8 @@ video.addEventListener("error", function () {
 function drawPitch(fr) {
   var ctx = p2d.getContext("2d"), xf = C.drawPitch2D(ctx, D, p2d.width, p2d.height);
   var h = $("heat").value;
-  if (h && D.team_stats[h]) C.drawHeat(ctx, D.team_stats[h].heatmap, p2d.width, p2d.height, C.teamColor(h));
-  if (!xf || !fr) return;
+  if (cov.groundMetrics && h && D.team_stats[h]) C.drawHeat(ctx, D.team_stats[h].heatmap, p2d.width, p2d.height, C.teamColor(h));
+  if (!xf || !fr?.calibrated) return;
   Object.keys(fr.xy || {}).forEach(function (tid) {
     var p = fr.xy[tid], team = (D.teams[tid] || {}).team;
     ctx.fillStyle = C.teamColor(team); ctx.beginPath(); ctx.arc(xf.tx(p[0]), xf.ty(p[1]), 7, 0, 7); ctx.fill();
@@ -142,14 +144,15 @@ var lastSec = -1;
 function live(t) {
   var sec = Math.floor(t / 1000); if (sec === lastSec) return; lastSec = sec;
   var s = C.statsAt(D, t); $("clock").textContent = C.fmtTime(t);
-  $("gA").textContent = s.A.goals; $("gB").textContent = s.B.goals;
+  $("gA").textContent = cov.ballMetrics ? s.A.goals : "—";
+  $("gB").textContent = cov.ballMetrics ? s.B.goals : "—";
   function row(lbl, a, b) { return "<tr><td>" + lbl + "</td><td class='num'>" + a + "</td><td class='num'>" + b + "</td></tr>"; }
   $("live").innerHTML = "<tr><th></th><th class='num'>A</th><th class='num'>B</th></tr>" +
-    row("Possession", C.fmtValue(s.possession.A, "%"), C.fmtValue(s.possession.B, "%")) +
-    (D.template_local && q.calibrated_rate > 0
+    row("Possession", C.fmtValue(cov.ballMetrics ? s.possession.A : null, "%"), C.fmtValue(cov.ballMetrics ? s.possession.B : null, "%")) +
+    (cov.ballMetrics
       ? row("Passes réussies", s.A.passes, s.B.passes) + row("Passes perdues", s.A.passes_failed, s.B.passes_failed) +
         row("Tirs", s.A.shots, s.B.shots) + row("xG (estimation)", s.A.xg, s.B.xg)
-      : row("Passes, tirs et xG", "—", "—"));
+      : row("Passes, tirs et xG", "non mesurable", "non mesurable"));
 }
 
 $("events").innerHTML = D.events.map(function (e) {

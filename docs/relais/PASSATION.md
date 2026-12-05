@@ -1,5 +1,15 @@
 # PASSATION — le bâton du relais
 
+## 05/12/2026 — Recette intégrale du Studio
+
+L’archive locale `videoplayback_20261205-1112` est passée à `ready`. Configuration manuelle de dix repères au seul instant 00:00, profil déclaré plan fixe, poste inconnu. Le match dure 99 min 27 s et le calcul local a pris environ 2 h 30 à partir de la validation. Conserver cet essai comme référence. Le rapport intégral contient 74 591 images à environ 12,5 i/s, avec 10 i/s indiquées dans les métadonnées. Le pas arrondi à deux images sur la source à 25 i/s explique l’écart.
+
+- **Terrain.** 26 images recalées, toutes de 00:00 à 00:02. La prédiction expire au bout de deux secondes quand les lignes ne confirment plus l’ancre, et l’initialisation existante demande un poste connu ou une nouvelle ancre. Le détecteur de marquages a trouvé 6 à 12 segments sur chacun des 14 instants contrôlés et aucun contour complet. Les images de contrôle montrent des panoramiques et des changements d’échelle. Le tracé hérité d’une ancre distante s’affiche à tort sur des images signalées non recalées.
+- **Joueurs.** 22 détections de personnes par image en médiane et 4 353 fragments ByteTrack. La piste médiane comporte 165 images, soit environ 13 s à la cadence effective. Les images de contrôle montrent aussi des personnes hors de la pelouse encadrées. Les affectations d’équipe viennent de la couleur des maillots. Le rapport ne contient aucune identité de joueur validée.
+- **Ballon.** Détection 2D sur 23 338 images (31,29 %), 125 interruptions de 5 s ou plus entre détections et jusqu’à 27,12 s. Aucune position au sol, aucune mesure exploitable des passes ou des tirs. Sur 60 images de trois passages, l’essai GPU a donné des candidats sur 9 images en plein cadre et sur 35 avec des tuiles supplémentaires quand le ballon manquait. Douze boîtes supplémentaires coexistent avec d’autres candidats sur la même image après suppression des doublons. Ces résultats mesurent la couverture des candidats avant filtrage, sans mesure de précision.
+
+Le correctif proposé vérifie le recalage sur quelques secondes avant le calcul complet, transmet le profil du Studio au worker, utilise la cadence effective, masque le terrain sur une image non recalée et affiche « non mesurable » lorsque les données manquent. Comparer ensuite la continuité et les faux positifs du ballon sur des extraits annotés avant d’élargir son découpage. La nouvelle analyse intégrale reste à lancer après la recette courte.
+
 ## 05/12/2026 — Reprendre les repères et suivre l’analyse
 
 Le Studio a deux raccourcis Windows. Utiliser **SUNU MATCH Studio Alpha**, relié à `C:/dev/sunu-match-accueil`. Le raccourci **SUNU MATCH** ouvre la PWA d’aperçu Netlify. Le commit apparaît dans l’accueil du Studio et le pied de page de la PWA. Le suffixe `+local` indique des modifications suivies non commitées.

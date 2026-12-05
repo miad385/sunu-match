@@ -38,49 +38,55 @@
 "use strict";
 var D = window.STUDIO, C = window.StudioCommon;
 function $(id) { return document.getElementById(id); }
-function pct(v) { return v == null ? "non mesurable" : Math.round(v * 100) + " %"; }
+function pct(v) { return v == null ? "non mesurable" : C.fmtPercent(v); }
 var q = D.quality;
+var cov = C.coverage(D), indicative = q.indicative || !cov.ballMetrics;
 $("vname").textContent = D.meta.video_name || "";
-$("quality").innerHTML = "<div class='banner" + (q.indicative ? "" : " ok") + "'>" +
-  (q.indicative ? "<b>Chiffres indicatifs</b> : à confirmer par l'œil." : "<b>Données fiables</b> pour ce match.") +
+$("quality").innerHTML = "<div class='banner" + (indicative ? "" : " ok") + "'>" +
+  (indicative ? "<b>Chiffres indicatifs</b> : à confirmer par l'œil." : "<b>Données fiables</b> pour ce match.") +
   "</div><table>" +
-  "<tr><td>Images recalées sur le terrain</td><td class='num'>" + pct(q.calibrated_rate) + "</td></tr>" +
+  "<tr><td>Images recalées sur le terrain</td><td class='num'>" + pct(cov.terrain) + "</td></tr>" +
+  "<tr><td>Ballon détecté dans l’image</td><td class='num'>" + pct(cov.ball) + "</td></tr>" +
+  "<tr><td>Ballon projeté au sol</td><td class='num'>" + pct(cov.ballGround) + "</td></tr>" +
   "<tr><td>Méthode de recalage</td><td class='num'>" + C.calibLabel(q.calibration_method) + "</td></tr>" +
   "<tr><td>Longueur médiane des pistes</td><td class='num'>" + q.track_median_frames + " images</td></tr>" +
-  "<tr><td>Personnes retenues dans le match</td><td class='num'>" + q.tracks_in_match + "</td></tr>" +
+  "<tr><td>Fragments de pistes retenus</td><td class='num'>" + q.tracks_in_match + "</td></tr>" +
   "<tr><td>Confiance générale</td><td class='num'>" + pct(q.confidence) + "</td></tr></table>" +
   (q.notes.length ? "<ul>" + q.notes.map(function (n) { return "<li>" + n + "</li>"; }).join("") + "</ul>" : "");
 
 var A = D.team_stats.A || {}, B = D.team_stats.B || {};
-$("gA").textContent = A.goals != null ? A.goals : "?"; $("gB").textContent = B.goals != null ? B.goals : "?";
+$("gA").textContent = cov.ballMetrics && A.goals != null ? A.goals : "—";
+$("gB").textContent = cov.ballMetrics && B.goals != null ? B.goals : "—";
+function ballValue(value, unit) { return C.fmtValue(cov.ballMetrics ? value : null, unit); }
+function groundValue(value, unit) { return C.fmtValue(cov.groundMetrics ? value : null, unit); }
 function r(l, a, b) { return "<tr><td>" + l + "</td><td class='num'>" + a + "</td><td class='num'>" + b + "</td></tr>"; }
 $("summary").innerHTML = "<tr><th></th><th class='num'>Équipe A</th><th class='num'>Équipe B</th></tr>" +
-  r("Possession", C.fmtValue(A.possession, "%"), C.fmtValue(B.possession, "%")) +
-  r("Passes réussies", C.fmtValue(A.passes), C.fmtValue(B.passes)) +
-  r("Passes perdues", C.fmtValue(A.passes_failed), C.fmtValue(B.passes_failed)) +
-  r("Tirs", C.fmtValue(A.shots), C.fmtValue(B.shots)) +
-  r("Buts", C.fmtValue(A.goals), C.fmtValue(B.goals)) +
-  r("xG (estimation)", C.fmtValue(A.xg), C.fmtValue(B.xg)) +
-  r("Distance parcourue", C.fmtValue(A.distance_m != null ? Math.round(A.distance_m / 100) / 10 : null, "km"),
-    C.fmtValue(B.distance_m != null ? Math.round(B.distance_m / 100) / 10 : null, "km")) +
+  r("Possession", ballValue(A.possession, "%"), ballValue(B.possession, "%")) +
+  r("Passes réussies", ballValue(A.passes), ballValue(B.passes)) +
+  r("Passes perdues", ballValue(A.passes_failed), ballValue(B.passes_failed)) +
+  r("Tirs", ballValue(A.shots), ballValue(B.shots)) +
+  r("Buts", ballValue(A.goals), ballValue(B.goals)) +
+  r("xG (estimation)", ballValue(A.xg), ballValue(B.xg)) +
+  r("Distance parcourue", groundValue(A.distance_m != null ? Math.round(A.distance_m / 100) / 10 : null, "km"),
+    groundValue(B.distance_m != null ? Math.round(B.distance_m / 100) / 10 : null, "km")) +
   r("Confiance", pct(A.confidence), pct(B.confidence));
 
 ["A", "B"].forEach(function (s) {
   var cv = $("heat" + s), ctx = cv.getContext("2d");
-  if (C.drawPitch2D(ctx, D, cv.width, cv.height) && D.team_stats[s])
+  if (C.drawPitch2D(ctx, D, cv.width, cv.height) && cov.groundMetrics && D.team_stats[s])
     C.drawHeat(ctx, D.team_stats[s].heatmap, cv.width, cv.height, C.teamColor(s));
 });
 
-$("players").innerHTML = "<tr><th>Joueur</th><th>Équipe</th><th class='num'>Temps</th><th class='num'>Distance</th>" +
+$("players").innerHTML = "<tr><th>Piste</th><th>Équipe estimée</th><th class='num'>Temps</th><th class='num'>Distance</th>" +
   "<th class='num'>Vitesse max</th><th class='num'>Sprints</th><th class='num'>Passes</th><th class='num'>Tirs</th>" +
   "<th class='num'>Buts</th><th class='num'>Confiance</th></tr>" +
   D.players.slice().sort(function (a, b) { return (a.team > b.team) - (a.team < b.team) || b.seconds - a.seconds; })
     .map(function (p) {
       return "<tr><td>" + p.name + "</td><td><span class='dot' style='background:" + C.teamColor(p.team) + "'></span>" + p.team +
         (p.team_source === "validated" ? " ✓" : "") + "</td><td class='num'>" + C.fmtTime(p.seconds * 1000) +
-        "</td><td class='num'>" + C.fmtValue(p.distance_m, "m") + "</td><td class='num'>" + C.fmtValue(p.top_speed_kmh, "km/h") +
-        "</td><td class='num'>" + C.fmtValue(p.sprints) + "</td><td class='num'>" + p.passes + "</td><td class='num'>" + p.shots +
-        "</td><td class='num'>" + p.goals + "</td><td class='num'>" + pct(p.confidence) + "</td></tr>";
+        "</td><td class='num'>" + groundValue(p.distance_m, "m") + "</td><td class='num'>" + groundValue(p.top_speed_kmh, "km/h") +
+        "</td><td class='num'>" + groundValue(p.sprints) + "</td><td class='num'>" + ballValue(p.passes) + "</td><td class='num'>" + ballValue(p.shots) +
+        "</td><td class='num'>" + ballValue(p.goals) + "</td><td class='num'>" + pct(p.confidence) + "</td></tr>";
     }).join("");
 
 var NAME = { pass: "Passe", pass_failed: "Passe perdue", shot: "Tir", goal: "But", pic_sonore: "Pic sonore" };
@@ -89,8 +95,9 @@ $("events").innerHTML = "<tr><th>Instant</th><th>Événement</th><th>Équipe</th
     return "<tr><td>" + C.fmtTime(e.t_ms) + "</td><td>" + (NAME[e.type] || e.type) + "</td><td>" + (e.side || "—") +
       "</td><td>" + (e.track_id != null ? "Piste " + e.track_id : "—") + "</td><td class='num'>" + (e.xg != null ? e.xg : "—") +
       "</td><td class='num'>" + pct(e.confidence) + "</td></tr>";
-  }).join("") + "<tr><td colspan='6' class='muted'>Les passes réussies (" + D.events.filter(function (e) { return e.type === "pass"; }).length +
-  ") sont visibles dans la frise du lecteur.</td></tr>";
+  }).join("") + "<tr><td colspan='6' class='muted'>" + (cov.ballMetrics ?
+  "Les passes réussies (" + D.events.filter(function (e) { return e.type === "pass"; }).length + ") sont visibles dans la frise du lecteur." :
+  "Couverture insuffisante pour mesurer les passes, les tirs et les buts sur l’ensemble du match.") + "</td></tr>";
 </script>
 </body>
 </html>

@@ -134,6 +134,72 @@ def preview_segments(venue: dict[str, Any], landmarks: list[dict[str, Any]],
             "error_px": round(float(np.median(err)), 1)}
 
 
+def preview_continuity(state: StudioState, body: dict[str, Any]) -> dict[str, Any]:
+    """Éprouve le recalage sur trois fenêtres de six secondes au plus, sans GPU."""
+    import cv2
+
+    from ..calibration import Calibrator, VenueMap
+
+    info = state.info
+    fps = float(info["fps"])
+    stride = max(1, round(fps / 5.0))
+    landmarks = body["landmarks"]
+    anchors = sorted({int(mark["frame"]) for mark in landmarks})
+    selected = np.linspace(0, len(anchors) - 1, min(3, len(anchors)), dtype=int)
+    last_frame = max(0, round(info["duration_ms"] * fps / 1000) - 1)
+    venue = VenueMap.from_json(body["venue"])
+    windows = []
+    capture = cv2.VideoCapture(str(state.proxy))
+    try:
+        for selection in selected:
+            start = anchors[selection]
+            end = min(start + round(6 * fps) - 1, last_frame)
+            window_marks = [mark for mark in landmarks if start <= int(mark["frame"]) <= end]
+            calibrator = Calibrator(venue, width=info["width"], height=info["height"],
+                                    fps=fps, landmarks=window_marks)
+            capture.set(cv2.CAP_PROP_POS_FRAMES, start)
+            for index in range(start, end + 1):
+                if not capture.grab():
+                    break
+                if (index - start) % stride:
+                    continue
+                ok, image = capture.retrieve()
+                if not ok:
+                    break
+                calibrator.add_frame(index, image)
+            result = calibrator.finish()
+            first_lost = next((i for i, frame in result.frames.items() if not frame.calibrated), None)
+            windows.append({"start_ms": round(start * 1000 / fps), "frames": len(result.frames),
+                            "calibrated": sum(frame.calibrated for frame in result.frames.values()),
+                            "first_lost_ms": round(first_lost * 1000 / fps) if first_lost is not None else None})
+    finally:
+        capture.release()
+    return {"anchors": len(anchors), "windows": windows}
+
+
+def validate_studio_config(state: StudioState, body: dict[str, Any]) -> None:
+    """Contrôle les repères manuels et restaure les suggestions du serveur."""
+    from .match import validate_configuration
+
+    for landmark in body.get("landmarks") or []:
+        landmark.pop("source", None)
+    mode = body.get("calibration_mode")
+    if mode == "automatic":
+        cached = state.pitch_proposal
+        if not cached or cached[:2] != (body["venue"], body["capture_profile"]):
+            raise ValueError("Relance la reconnaissance après modification du terrain.")
+        body["landmarks"] = cached[2]["landmarks"]
+        body["venue"].pop("spot", None)
+    groups = validate_configuration(body, state.info["duration_ms"])
+    for series in groups if mode != "automatic" else []:
+        preview = preview_segments(body["venue"], series, state.info["width"], state.info["height"])
+        if not preview["ok"] or preview["error_px"] >= 15:
+            hint = (" Ajoute un quatrième repère." if len(series) == 3 else " Vérifie les repères de cet instant.")
+            seconds = round(series[0]["frame"] / state.info["fps"])
+            instant = f"{seconds // 60:02d}:{seconds % 60:02d}"
+            raise ValueError(f"Le gabarit ne se recale pas à {instant}." + hint)
+
+
 def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
     """Fabrique le gestionnaire de requêtes lié à l'état du studio."""
 
@@ -305,6 +371,12 @@ if (!location.pathname.endsWith("/setup.html")) {
                     self._json(preview_segments(body["venue"], body["landmarks"],
                                                 state.info["width"], state.info["height"]))
                     return
+                if url.path == "/api/preflight":
+                    if state.phase != "setup" or body.get("calibration_mode") == "indicative":
+                        raise ValueError("Prépare des repères avant de contrôler le recalage.")
+                    validate_studio_config(state, body)
+                    self._json(preview_continuity(state, body))
+                    return
                 if url.path == "/api/draft":
                     if not isinstance(body, dict) or not isinstance(body.get("landmarks"), list):
                         raise ValueError("Brouillon de repères invalide.")
@@ -338,28 +410,7 @@ if (!location.pathname.endsWith("/setup.html")) {
                             self._json({"ok": False, "message": "Analyse déjà lancée."}, 409)
                             return
                         if state.desktop:
-                            from .match import validate_configuration
-
-                            landmarks = body.get("landmarks") or []
-                            for landmark in landmarks:
-                                landmark.pop("source", None)
-                            mode = body.get("calibration_mode")
-                            if mode == "automatic":
-                                cached = state.pitch_proposal
-                                if not cached or cached[:2] != (body["venue"], body["capture_profile"]):
-                                    raise ValueError("Relance la reconnaissance après modification du terrain.")
-                                body["landmarks"] = cached[2]["landmarks"]
-                                body["venue"].pop("spot", None)
-                            groups = validate_configuration(body, state.info["duration_ms"])
-                            for series in groups if mode != "automatic" else []:
-                                preview = preview_segments(body["venue"], series,
-                                                           state.info["width"], state.info["height"])
-                                if not preview["ok"] or preview["error_px"] >= 15:
-                                    hint = (" Ajoute un quatrième repère." if len(series) == 3 else
-                                            " Vérifie les repères de cet instant.")
-                                    seconds = round(series[0]["frame"] / state.info["fps"])
-                                    instant = f"{seconds // 60:02d}:{seconds % 60:02d}"
-                                    raise ValueError(f"Le gabarit ne se recale pas à {instant}." + hint)
+                            validate_studio_config(state, body)
                         save_json(state.out_dir / "configuration.json", body)
                         state.config = body
                         state.venue = body.get("venue") or state.venue

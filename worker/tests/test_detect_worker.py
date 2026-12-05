@@ -375,3 +375,40 @@ def test_work_once_gpu_sans_carte_repli_c8(video: Path, monkeypatch: pytest.Monk
     assert captured["venue_map"] is None
     assert captured["landmarks"] is None
     assert captured["match_format"] is None
+
+
+def test_cadence_reelle_et_image_non_recalee(tmp_path: Path) -> None:
+    """sample_fps reflète fps/stride (12,5 i/s à 25 i/s avec step_fps=10) et
+    write_control_images n'hérite pas d'une projection distante sur une image non recalée."""
+    import cv2
+    import numpy as np
+
+    from eav.calibration import CalibrationResult, FrameCalibration, HomographyProjection, VenueMap
+
+    clip = tmp_path / "clip.mp4"
+    writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (160, 90))
+    for _ in range(25):
+        writer.write(np.full((90, 160, 3), (30, 110, 30), dtype=np.uint8))
+    writer.release()
+
+    result = run_detect(clip, tmp_path / "out", detector=FakeDetector(), step_fps=10.0)
+    assert result.summary["requested_sample_fps"] == 10.0
+    assert result.summary["sample_fps"] == pytest.approx(12.5)
+
+    vm = VenueMap(105.0, 68.0, "full_11", pitch_polygon_m=[(0.0, 0.0), (68.0, 0.0), (68.0, 105.0), (0.0, 105.0)])
+    proj = HomographyProjection(np.eye(3))
+    calib = CalibrationResult(frames={
+        0: FrameCalibration(0, proj, 0.9, 1.0, True, "reperes"),
+        12: FrameCalibration(12, None, 0.0, float("nan"), False, "aucun"),
+    })
+    blank = np.zeros((90, 160, 3), dtype=np.uint8)
+    ctrl_dir = tmp_path / "ctrl"
+    ctrl_dir.mkdir()
+    paths = detect_worker.write_control_images(
+        {12: blank}, ctrl_dir, None, None, None, [], [], [], stride=2, calib=calib, venue_map=vm,
+    )
+    rendered = cv2.imread(str(paths[0]))
+    assert rendered is not None
+    # L'avertissement orange « image non recalee » est dessiné en haut (y < 40), aucun gabarit en bas.
+    assert np.any(rendered[:40, :, 2] > 180)
+    assert np.all(rendered[40:, :, :] < 20)
