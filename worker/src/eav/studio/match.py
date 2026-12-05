@@ -45,6 +45,9 @@ def validate_configuration(body: dict[str, Any], duration_ms: int) -> list[list[
         raise ValueError("Le terrain doit avoir au moins quatre coins.")
     if profile == "overhead":
         venue.pop("spot", None)
+    if body.get("calibration_mode") == "indicative":
+        body["landmarks"] = []
+        return []
     groups: defaultdict[int, list[dict]] = defaultdict(list)
     for mark in body.get("landmarks", []):
         groups[int(mark["frame"])].append(mark)

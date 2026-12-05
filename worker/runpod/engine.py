@@ -36,11 +36,14 @@ class BatchedDetector(Detector):
         self.batch_size = max(1, min(16, int(options.get("batch_size", 4))))
         self.tile_every = max(1, int(options.get("tile_every", 3)))
         self.enable_tiles = options.get("tiles", False)
+        self.tiles_require_roi = options.get("tiles_require_roi", False)
         self.use_roi = options.get("roi", True)
         self.corners = normalized_corners(options)
+        self.polygon = normalized_polygon(options.get("polygon", options.get("corners")))
+        self.crop_hull = cv2.convexHull(self.polygon).reshape(-1, 2) if self.polygon is not None else None
         self.anchor = None
         self.window = cv2.createHanningWindow((160, 90), cv2.CV_32F)
-        if self.corners is not None and options.get("camera") == "fixed":
+        if self.crop_hull is not None and options.get("camera") == "fixed":
             cap = cv2.VideoCapture(str(source))
             try:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, round(fps * options.get("reference_ms", 0) / 1000))
@@ -76,7 +79,7 @@ class BatchedDetector(Detector):
         self.anchored_frames[index] = shift
         if not self.use_roi:
             return whole, None
-        polygon = self.corners * [width, height] + shift
+        polygon = self.crop_hull * [width, height] + shift
         margin = round(max(width, height) * 0.055)
         left, top = np.floor(polygon.min(axis=0)).astype(int) - margin
         right, bottom = np.ceil(polygon.max(axis=0)).astype(int) + margin
@@ -132,7 +135,8 @@ class BatchedDetector(Detector):
             (x0, y0, x1, y1), polygon = self._region(frame, index)
             crop = frame[y0:y1, x0:x1]
             first_pass.append(((index, x0, y0), crop))
-            if self.enable_tiles and self.frames_seen % self.tile_every == 0:
+            if (self.enable_tiles and self.frames_seen % self.tile_every == 0
+                    and (polygon is not None or not self.tiles_require_roi)):
                 tiles.append((index, crop, x0, y0, polygon))
             self.frames_seen += 1
         for (index, x, y), d in self._predict(first_pass):
@@ -174,15 +178,27 @@ def thumbnail(frame):
     return cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (160, 90)).astype(np.float32)
 
 
+def normalized_polygon(value):
+    """Vérifie un contour normalisé utilisable pour limiter le traitement."""
+    try:
+        points = np.asarray(value, dtype=np.float32)
+    except (TypeError, ValueError):
+        return None
+    if (points.ndim != 2 or points.shape[1] != 2 or not 4 <= len(points) <= 64
+            or not np.isfinite(points).all() or (points < 0).any() or (points > 1).any()
+            or cv2.contourArea(points) < 0.01):
+        return None
+    return points
+
+
 def normalized_corners(options):
-    """Accepte quatre coins ordonnés TL, TR, BR, BL, exprimés entre zéro et un."""
-    corners = np.asarray(options.get("corners"), dtype=np.float32)
-    if (corners.shape != (4, 2) or not np.isfinite(corners).all()
-            or (corners < 0).any() or (corners > 1).any()):
+    """Ne fait une homographie rectangulaire qu’avec quatre coins fiables."""
+    corners = normalized_polygon(options.get("corners", options.get("polygon")))
+    if corners is None or len(corners) != 4 or not cv2.isContourConvex(corners):
         return None
-    if not cv2.isContourConvex(corners) or cv2.contourArea(corners, oriented=True) < 0.01:
-        return None
-    return corners
+    if cv2.contourArea(corners, oriented=True) < 0:
+        corners = corners[::-1]
+    return np.roll(corners, -int(np.argmin(corners.sum(axis=1))), axis=0)
 
 
 def project_fixed(result, detector, options, info):
@@ -226,7 +242,7 @@ def analyze(source: Path, output: Path, options: dict) -> dict:
     fps = float(info.fps or 25)
     detector = BatchedDetector(options, source, fps)
     track_started = time.monotonic()
-    polygon = detector.corners.tolist() if detector.corners is not None else None
+    polygon = detector.polygon.tolist() if detector.polygon is not None else None
     pitch = PitchSpec(strategy="polygon", polygon=polygon, reference_ms=options.get("reference_ms", 0),
                       fixed_camera=options.get("camera") == "fixed") if polygon else None
     venue_map = VenueMap.from_json(options["venue_map"]) if options.get("venue_map") else None
@@ -235,6 +251,18 @@ def analyze(source: Path, output: Path, options: dict) -> dict:
                         venue_map=venue_map, landmarks=options.get("landmarks"),
                         match_format=options.get("match_format"))
     project_fixed(result, detector, options, info)
+    if options.get("web_results"):
+        from zipfile import ZIP_DEFLATED, ZipFile
+
+        from eav.studio.analysis import build_studio
+        from eav.web_results import web_payloads
+
+        data = build_studio(result, proxy=source, venue_map=venue_map, fps=fps,
+                            step_fps=max(1, min(15, float(options.get("sample_fps", 5)))),
+                            width=int(info.width), height=int(info.height))
+        with ZipFile(output / "web-results.zip", "w", compression=ZIP_DEFLATED) as archive:
+            for name, body in web_payloads(data).items():
+                archive.writestr(name, body)
     if detector.sample:
         (output / "predictions.json").write_text(json.dumps(detector.predictions), encoding="utf-8")
     result.summary["inference"] = {

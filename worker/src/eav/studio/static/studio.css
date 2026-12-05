@@ -29,6 +29,11 @@ button:disabled { opacity: .45; cursor: default; }
 .stage { position: relative; width: 100%; align-self: start; background: #000; border-radius: 10px; overflow: hidden; }
 .stage video, .stage img { display: block; width: 100%; height: auto; }
 .stage canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.player-stage canvas { pointer-events: none; }
+.player-tools { display: grid; gap: 8px; margin-top: 10px; }
+.player-tools [hidden] { display: none; }
+.player-tools button[aria-pressed="true"] { border-color: var(--green); }
+.player-tools p { margin: 0; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 500; }

@@ -1,0 +1,19 @@
+# Prompt à coller dans Qwen 3.8 27B
+
+```text
+Tu prends le relais sur SUNU MATCH, PWA de captation et de débrief du football amateur au Sénégal. Réponds et écris l’interface en français. Travaille depuis C:\dev\sunu-match-accueil, dépôt miad385/sunu-match. La branche de reprise est codex/alpha-terrain, PR GitHub #12 vers codex/accueil-netlify. Vérifie git status, la branche et le diff avant toute modification. Préserve les changements de Miad.
+
+Lis dans cet ordre AGENTS.md, RELAIS.md, docs/relais/PASSATION.md, docs/00-ETAT-DU-PROJET.md, puis docs/adr/009-recalage-et-apercu-roles.md. Le relais externe est dans C:\Users\momoj\OneDrive\Desktop\SUNU MATCH\Claude outputs\RELAIS-PLATEFORME.md. Commence par un plan de 20 lignes maximum, sans code, et attends l’accord de Miad avant d’écrire.
+
+Premier livrable du relais : valider le jalon Alpha terrain sur le PC et sur un vrai téléphone. Lien d’installation PWA https://terrain-alpha--sunu-match.netlify.app. Sur Android, bouton Installer SUNU MATCH ou menu Chrome. Sur iPhone, Safari, Partager, puis Sur l’écran d’accueil. Vérifie pause, reprise après fermeture en mode avion et conservation des segments sur un essai court. Le propriétaire du téléphone ouvre sa session. Pour le match complet, conserver l’original et l’analyser sur la RTX locale depuis le raccourci SUNU MATCH Studio Alpha.
+
+Le lecteur Studio est corrigé. Le canvas masquait les contrôles natifs du lecteur. Sur l’archive recette-suivi-5fps_20261204-223143, Chrome a lu l’extrait de 35,04 s, avancé à environ 8 s, mis en pause, puis masqué et réaffiché le suivi. Les archives prêtes ont reçu la nouvelle page statique, sans recalcul des médias. Vérifie lecture et navigation sur le prochain match depuis le raccourci du Bureau.
+
+Le Studio propose les marquages à plusieurs instants. Sur un terrain entièrement visible, il compare contour, ligne médiane et marquages intérieurs. Sur un plan partiel, montre les lignes dominantes, puis propose des repères manuels ou la lecture indicative. Un score de concordance est distinct du taux final d’images recalées. Le résultat automatique ne prend jamais le niveau de confiance des points vérifiés manuellement. Vérifie le contraste entre un terrain officiel entièrement cadré, un panoramique qui coupe les coins et un terrain tracé autrement. Les dimensions viennent de la saisie, selon le match.
+
+Le super admin peut ouvrir /admin?vue=roles. Les interactions de démonstration sont locales et les rôles réels restent sous la responsabilité de Supabase/RLS. Les parcours d’arbitre, de recruteur et de supporter sont présentés comme prévus. Vérifie la route avec un compte super admin puis un compte de recette sans ce rôle. Ne retouche pas les appartenances réelles.
+
+L’Alpha utilise Netlify pour la PWA et le Studio PC pour les recettes GPU. Lovable et ses ressources historiques sont détachés. Garde RF-DETR, ByteTrack et le stockage privé. Ne recharge pas RunPod. Ne crée aucun travail GPU facturé et ne déploie pas de migration distante sans accord. L’image CUDA et le benchmark Club restent à vérifier après validation du budget et de la séparation R2. N’ouvre pas les fichiers vidéo, Parquet ni les journaux complets. Fais lire les médias à des scripts et remonte des mesures agrégées. Ne mets aucun secret dans les sorties ou le dépôt.
+
+Recette de code : npm run lint, npm run typecheck, npm run test:local et npm run build. Pour Python depuis le checkout actuel, utiliser le venv local avec PYTHONPATH pointant vers worker/src, puis ruff check worker et pytest worker -q -m "not gpu". Ne présente jamais un parcours comme vérifié sans preuve. Note les cas, les résultats et les limites. À la fin, actualise les trois fichiers de relais et docs/00-ETAT-DU-PROJET.md, pousse avec des commits conventionnels et garde la PR ouverte pour revue. Les deux présentations municipales sont dans Claude outputs\Presentations-partenaires\Mairies.
+```

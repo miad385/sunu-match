@@ -349,13 +349,16 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         "tracks_in_match": len(local_pos),
         "indicative": indicative,
         "confidence": base_conf,
-        "notes": [
-            "Équipes devinées à la couleur des maillots : à valider dans le lecteur.",
-            "Ballon supposé au sol : un ballon en l'air est mal placé.",
-            "Pas de changement de côté supposé pendant la vidéo.",
-        ] + (["Calibration < 60 % du temps ou pistes courtes : chiffres indicatifs."]
-             if indicative else []),
+        "notes": [],
     }
+    if result.tracks:
+        quality["notes"].append("Équipes estimées à la couleur des maillots. Vérifie-les dans le lecteur.")
+    else:
+        quality["notes"].append("Aucune trajectoire de joueur confirmée. Les statistiques individuelles ne sont pas mesurables.")
+    if calibrated_rate:
+        quality["notes"].append("Le calcul projette le ballon au sol et suppose que les équipes gardent le même côté.")
+    if indicative:
+        quality["notes"].append("Calibration inférieure à 60 % du temps ou pistes trop courtes. Les chiffres disponibles sont indicatifs.")
     if mf is None:
         quality["notes"].append("Sans terrain loué délimité : distances, passes et tirs non mesurables.")
 

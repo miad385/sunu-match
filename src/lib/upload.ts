@@ -11,6 +11,9 @@
 import * as tus from 'tus-js-client'
 import { supabase, resumableUploadUrl } from './supabase'
 import { fileSizeError } from './upload-limit'
+import { canUpload, connection } from './uploadPolicy'
+import { syncQueuedMatch } from './fieldDraft'
+import { readCapture } from './localCapture'
 
 const DB_NAME = 'sunu-match-uploads'
 const STORE = 'queue'
@@ -33,7 +36,8 @@ export interface QueueItem {
   attempts: number
   error?: string
   blob?: Blob
-  kind?: 'sensors'
+  kind?: 'sensors' | 'complete'
+  ownerId?: string
   final?: boolean
   stored?: boolean
 }
@@ -89,17 +93,6 @@ async function removeItem(id: string): Promise<void> {
   await tx('readwrite', (s) => s.delete(id) as unknown as IDBRequest<undefined>)
 }
 
-/** Réseau jugé économe : on diffère l'envoi si l'utilisateur a choisi « Wi-Fi seulement ». */
-export function isMeteredConnection(): boolean {
-  const c = (navigator as Navigator & {
-    connection?: { type?: string; effectiveType?: string; saveData?: boolean }
-  }).connection
-  if (!c) return false
-  if (c.saveData) return true
-  if (c.type && c.type !== 'wifi' && c.type !== 'ethernet') return true
-  return ['slow-2g', '2g', '3g'].includes(c.effectiveType ?? '')
-}
-
 export interface UploadProgress {
   id: string
   sent: number
@@ -114,26 +107,31 @@ let running = false
  * à chaque retour au premier plan, ou toutes les 30 secondes.
  */
 export async function processQueue(opts?: {
-  wifiOnly?: boolean
+  manual?: boolean
+  matchId?: string
   onProgress?: (p: UploadProgress) => void
   onItemDone?: (item: QueueItem) => void
 }): Promise<void> {
   if (running) return
-  if (!navigator.onLine) return
-  if (opts?.wifiOnly && isMeteredConnection()) return
+  if (!canUpload(opts?.manual)) return
   running = true
   try {
     const all = await tx<QueueItem[]>('readonly', (s) => s.getAll() as IDBRequest<QueueItem[]>)
     const pending = all
-      .filter((i) => i.attempts < 10 && i.blob)
+      .filter((i) => !opts?.matchId || i.matchId === opts.matchId)
+      .filter((i) => (i.attempts < 10 || opts?.manual) && (i.blob || i.kind === 'complete'))
       .sort((a, b) => a.idx - b.idx)
 
     const { data: session } = await supabase.auth.getSession()
     const token = session.session?.access_token
-    if (!token) return
+    const owner = session.session?.user.id
+    if (!token || !owner) return
+    const prepared = new Set<string>()
 
     for (const item of pending) {
-      const sizeError = fileSizeError(item.blob!.size)
+      if (!canUpload(opts?.manual)) break
+      if (item.ownerId && item.ownerId !== owner) continue
+      const sizeError = item.blob ? fileSizeError(item.blob.size) : null
       if (sizeError) {
         if (item.status !== 'error' || item.error !== sizeError) {
           await patchItem(item.id, { status: 'error', error: sizeError })
@@ -142,21 +140,26 @@ export async function processQueue(opts?: {
       }
       await patchItem(item.id, { status: 'uploading', error: undefined })
       try {
-        if (!item.stored) {
+        if (!prepared.has(item.recordingId)) {
+          await prepareRecording(item, owner)
+          prepared.add(item.recordingId)
+        }
+        if (item.kind !== 'complete' && !item.stored) {
           const storage = supabase.storage.from(item.bucket)
           const existing = item.status === 'pending' && item.attempts === 0 ? null : await storage.info(item.path)
-          if (existing?.data?.size !== item.bytes) await uploadOne(item, token, opts?.onProgress)
+          if (existing?.data?.size !== item.bytes) await uploadOne(item, token, opts?.onProgress, opts?.manual)
           await patchItem(item.id, { stored: true })
         }
-        if (item.kind !== 'sensors') await markSegmentUploaded(item)
-        if (item.final) {
+        if (!item.kind) await markSegmentUploaded(item)
+        if (item.final || item.kind === 'complete') {
           const outstanding = (await listQueue(item.recordingId)).some((segment) => segment.id !== item.id && segment.kind !== 'sensors')
           if (outstanding) {
             await patchItem(item.id, { status: 'pending' })
             continue
           }
+          const details = readCapture(item.recordingId, owner)
           const { error: recordingError } = await supabase.from('recordings')
-            .update({ status: 'uploaded' }).eq('id', item.recordingId).eq('status', 'uploading')
+            .update({ status: 'uploaded', ...(details && { duration_ms: details.durationMs, capture_profile: details.camera }) }).eq('id', item.recordingId).eq('status', 'uploading')
           if (recordingError) throw recordingError
           const { error: matchError } = await supabase.from('matches')
             .update({ status: 'uploaded' }).eq('id', item.matchId).eq('status', 'recording')
@@ -173,6 +176,7 @@ export async function processQueue(opts?: {
         // Le fichier local n'est supprimé qu'après confirmation serveur.
         await removeItem(item.id)
       } catch (e) {
+        if (!canUpload(opts?.manual)) { await patchItem(item.id, { status: 'pending' }); break }
         await patchItem(item.id, {
           status: 'error',
           attempts: item.attempts + 1,
@@ -189,9 +193,20 @@ function uploadOne(
   item: QueueItem,
   token: string,
   onProgress?: (p: UploadProgress) => void,
+  manual = false,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     if (!item.blob) return reject(new Error('segment absent du stockage local'))
+    const c = connection()
+    const clean = () => {
+      window.removeEventListener('offline', stopIfNeeded)
+      window.removeEventListener('sunu-upload-policy', stopIfNeeded)
+      c?.removeEventListener('change', stopIfNeeded)
+    }
+    const failed = (error: Error) => { clean(); reject(error) }
+    const stopIfNeeded = () => {
+      if (!canUpload(manual)) void upload.abort(false).finally(() => failed(new Error('Envoi mis en pause.')))
+    }
     const upload = new tus.Upload(item.blob, {
       endpoint: resumableUploadUrl,
       retryDelays: [0, 3000, 10000, 30000, 60000],
@@ -207,16 +222,20 @@ function uploadOne(
         cacheControl: '3600',
       },
       chunkSize: 6 * 1024 * 1024, // la taille attendue par le Storage Supabase
-      onError: (error) => reject(error),
+      onError: failed,
       onProgress: (sent, total) =>
         onProgress?.({ id: item.id, sent, total, percent: total ? Math.round((sent / total) * 100) : 0 }),
-      onSuccess: () => resolve(),
+      onSuccess: () => { clean(); resolve() },
     })
     // Reprise d'un upload interrompu s'il en existe un.
+    window.addEventListener('offline', stopIfNeeded)
+    window.addEventListener('sunu-upload-policy', stopIfNeeded)
+    c?.addEventListener('change', stopIfNeeded)
     upload.findPreviousUploads().then((prev) => {
+      if (!canUpload(manual)) { failed(new Error('Envoi mis en pause.')); return }
       if (prev.length) upload.resumeFromPreviousUpload(prev[0])
       upload.start()
-    }).catch(reject)
+    }).catch(failed)
   })
 }
 
@@ -232,16 +251,46 @@ async function markSegmentUploaded(item: QueueItem): Promise<void> {
   if (error) throw error
 }
 
-/** Démarre les reprises automatiques : retour du réseau, retour au premier plan, et toutes les 30 s. */
-export function startQueueWatcher(opts?: { wifiOnly?: boolean }): () => void {
-  const tick = () => void processQueue(opts)
+/** Inscrit la fin de capture même si un dernier segment n’est pas nécessaire. */
+export async function enqueueEnd(item: Pick<QueueItem, 'recordingId' | 'matchId' | 'ownerId'>) {
+  await enqueueSegment({
+    ...item, id: item.recordingId + '-end', kind: 'complete', idx: Number.MAX_SAFE_INTEGER,
+    bytes: 0, startedAt: Date.now(), durationMs: 0, bucket: 'segments', path: '', mimeType: '',
+  })
+}
+
+async function prepareRecording(item: QueueItem, owner: string) {
+  const details = readCapture(item.recordingId, owner)
+  if (!details) return
+  await syncQueuedMatch(item.matchId, owner)
+  const { error } = await supabase.from('recordings').upsert({
+    id: details.id, match_id: item.matchId, source: details.source, position: details.position,
+    capture_profile: details.camera, started_at: new Date(details.createdAt).toISOString(),
+    status: 'uploading',
+  }, { onConflict: 'id', ignoreDuplicates: true })
+  if (error) throw error
+  const response = await supabase.from('matches').update({ status: 'recording' })
+    .eq('id', item.matchId).eq('status', 'draft')
+  if (response.error) throw response.error
+}
+
+/** Reprend les uploads autorisés lorsque le réseau ou la visibilité changent. */
+export function startQueueWatcher(): () => void {
+  const tick = () => {
+    if (!document.hidden) void processQueue().catch(() => undefined)
+  }
+  const c = connection()
   window.addEventListener('online', tick)
+  window.addEventListener('sunu-upload-policy', tick)
   document.addEventListener('visibilitychange', tick)
+  c?.addEventListener('change', tick)
   const interval = window.setInterval(tick, 30_000)
   tick()
   return () => {
     window.removeEventListener('online', tick)
+    window.removeEventListener('sunu-upload-policy', tick)
     document.removeEventListener('visibilitychange', tick)
+    c?.removeEventListener('change', tick)
     clearInterval(interval)
   }
 }

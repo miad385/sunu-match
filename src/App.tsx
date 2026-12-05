@@ -1,8 +1,9 @@
-import { Suspense, lazy, useEffect } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useApp } from './store'
 import { startQueueWatcher } from './lib/upload'
 import AdminBanner from './components/AdminBanner'
+import InstallPwa from './components/InstallPwa'
 import Home from './routes/Home'
 import Login from './routes/Login'
 // Chargement à la demande : un visiteur qui arrive sur l'accueil en 3G ne doit
@@ -46,34 +47,45 @@ function Shell({ children }: { children: React.ReactNode }) {
         )}
       </header>
       <AdminBanner />
+      {loc.pathname === '/' && <InstallPwa />}
       <main className="flex-1 px-4 py-5">{children}</main>
       <footer className="px-4 pb-6 pt-2 text-center text-[11px] text-white/35">
         Tous les prix sont indiqués hors taxes. Les statistiques sont produites automatiquement et
         affichent leur niveau de confiance.
+        <div className="mt-1">Version PWA {import.meta.env.VITE_SUNU_BUILD}</div>
       </footer>
     </div>
   )
 }
 
-function Protected({ children }: { children: React.ReactNode }) {
-  const { session, loading } = useApp()
+function Protected({ children, offline = false }: { children: React.ReactNode; offline?: boolean }) {
+  const { session, loading, offlineOwnerId } = useApp()
+  if (offline && !navigator.onLine && offlineOwnerId) return <>{children}</>
   if (loading) return <p className="text-white/50">Chargement…</p>
   if (!session) return <Navigate to="/login" replace />
   return <>{children}</>
 }
 
 export default function App() {
-  const { init, wifiOnly, session } = useApp()
+  const { init, session, offlineOwnerId } = useApp()
+  const [online, setOnline] = useState(navigator.onLine)
   const { pathname } = useLocation()
   useEffect(() => {
     void init()
   }, [init])
-  useEffect(() => startQueueWatcher({ wifiOnly }), [wifiOnly])
+  useEffect(() => startQueueWatcher(), [])
+  useEffect(() => {
+    const refresh = () => setOnline(navigator.onLine)
+    window.addEventListener('online', refresh)
+    window.addEventListener('offline', refresh)
+    return () => { window.removeEventListener('online', refresh); window.removeEventListener('offline', refresh) }
+  }, [])
 
-  if ((!session && pathname === '/') || pathname === '/tarifs' || pathname === '/roadmap') {
+  if ((!session && (online || !offlineOwnerId) && pathname === '/') || pathname === '/tarifs' || pathname === '/roadmap') {
     return (
       <Suspense fallback={<p className="p-4 text-white/60">Chargement…</p>}>
         <PublicLanding />
+        <p className="bg-night p-3 text-center text-xs text-white/60">Version PWA {import.meta.env.VITE_SUNU_BUILD}</p>
       </Suspense>
     )
   }
@@ -85,10 +97,10 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />
         <Route path="/complexes/nouveau" element={<Protected><VenueMap /></Protected>} />
-        <Route path="/match/nouveau" element={<Protected><NewMatch /></Protected>} />
+        <Route path="/match/nouveau" element={<Protected offline><NewMatch /></Protected>} />
         <Route path="/match/:id" element={<MatchPage />} />
         <Route path="/match/:id/rapport" element={<MatchReport />} />
-        <Route path="/match/:id/filmer" element={<Protected><Record /></Protected>} />
+        <Route path="/match/:id/filmer" element={<Protected offline><Record /></Protected>} />
         <Route path="/rejoindre" element={<Join />} />
         <Route path="/espaces" element={<Protected><Spaces /></Protected>} />
         <Route path="/inviter" element={<Protected><Invite /></Protected>} />

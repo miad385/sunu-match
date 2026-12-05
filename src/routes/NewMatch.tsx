@@ -1,248 +1,196 @@
-import { useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { VenueSelect, emptyMap } from '../components/VenueSelect'
-import { supabase } from '../lib/supabase'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { VenueSelect, type MatchMap } from '../components/VenueSelect'
+import { draftError, newDraft, readDraft, saveDraft, syncDraft, type FieldDraft, type DraftTeam } from '../lib/fieldDraft'
+import { FORMAT_PRESETS, MARKINGS, SURFACES, presetFor } from '../lib/formats'
 import { useApp } from '../store'
-import { FORMAT_PRESETS, MARKINGS, SURFACES, expectedConfidence, presetFor } from '../lib/formats'
-import type { MatchFormat, PitchMarking, Surface, Visibility } from '../lib/types'
 
-/** Objectif de conception : un match créé en moins de 60 secondes, au bord du terrain, au pouce. */
+const stages = ['Équipes', 'Terrain', 'Capture'] as const
+
+/** Guide la création terrain et garde le brouillon sur l’appareil à chaque étape. */
 export default function NewMatch() {
-  const { session } = useApp()
+  const owner = useApp((s) => s.session?.user.id ?? s.offlineOwnerId)
   const nav = useNavigate()
-  const [params] = useSearchParams()
-  const [map, setMap] = useState(emptyMap)
-  const [format, setFormat] = useState<MatchFormat>('11v11')
-  const preset = useMemo(() => presetFor(format), [format])
-  const [lengthM, setLengthM] = useState(preset.length_m)
-  const [widthM, setWidthM] = useState(preset.width_m)
-  const [marking, setMarking] = useState<PitchMarking>(preset.marking)
-  const [surface, setSurface] = useState<Surface>('grass')
-  const [halfMinutes, setHalfMinutes] = useState(preset.halfMinutes)
-  const [labelA, setLabelA] = useState('Équipe A')
-  const [labelB, setLabelB] = useState('Équipe B')
-  const [colorA, setColorA] = useState('#f2b01e')
-  const [colorB, setColorB] = useState('#3b82f6')
-  const [visibility, setVisibility] = useState<Visibility>('link')
+  const [params, setParams] = useSearchParams()
+  const [draft, setDraft] = useState(() => {
+    const id = params.get('brouillon')
+    return (id && readDraft(id, owner ?? '')) || newDraft(owner ?? '')
+  })
+  const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [created, setCreated] = useState<{ id: string; code: string; qr: string } | null>(null)
+  const step = draft.step
+  const patch = (values: Partial<FieldDraft>) => setDraft((d) => ({ ...d, ...values }))
+  const changeMap = useCallback((map: MatchMap) => setDraft((d) => ({ ...d, map })), [])
+  const online = navigator.onLine
 
-  function applyFormat(f: MatchFormat) {
-    const p = presetFor(f)
-    setFormat(f)
-    setLengthM(p.length_m)
-    setWidthM(p.width_m)
-    setMarking(p.marking)
-    setHalfMinutes(p.halfMinutes)
+  useEffect(() => {
+    if (!draft.ownerId || draft.saved) return
+    try { saveDraft(draft) } catch { setMessage('Brouillon non enregistré. Vérifie le stockage du navigateur.') }
+  }, [draft])
+
+  useEffect(() => {
+    if (params.get('brouillon') === draft.id) return
+    const nextParams = new URLSearchParams(params)
+    nextParams.set('brouillon', draft.id)
+    setParams(nextParams, { replace: true })
+  }, [draft.id, params, setParams])
+
+  function updateTeam(index: number, values: Partial<DraftTeam>) {
+    setDraft((d) => {
+      const teams = [...d.teams] as FieldDraft['teams']
+      teams[index] = { ...teams[index], ...values }
+      return { ...d, teams }
+    })
   }
-
-  const confidence = expectedConfidence(marking, 1, false)
 
   async function create() {
-    if (!session) return
+    const error = draftError(draft)
+    if (error) { setMessage(error); return }
     setBusy(true)
-    setError(null)
+    const ready = { ...draft, saved: true }
     try {
-      const { data: pitch, error: ePitch } = await supabase
-        .from('pitch_profiles')
-        .insert({
-          label: `${format} ${lengthM}×${widthM} m`,
-          length_m: lengthM,
-          width_m: widthM,
-          marking,
-          surface,
-          is_estimated: marking === 'none',
-          created_by: session.user.id,
-        })
-        .select('id')
-        .single()
-      if (ePitch) throw ePitch
-
-      // La politique de lecture s'appuie sur le match en base. La relire dans
-      // une requête distincte rend la création possible hors mode admin.
-      const matchId = crypto.randomUUID()
-      const { error: eMatch } = await supabase
-        .from('matches')
-        .insert({
-          id: matchId,
-          format,
-          pitch_profile_id: pitch!.id,
-          ...map,
-          kickoff_at: new Date().toISOString(),
-          half_minutes: halfMinutes,
-          visibility,
-          owner_id: session.user.id,
-          status: 'draft',
-        })
-      if (eMatch) throw eMatch
-      const { data: match, error: eReadMatch } = await supabase
-        .from('matches').select('join_code').eq('id', matchId).single()
-      if (eReadMatch) throw eReadMatch
-
-      const { error: eTeams } = await supabase.from('match_teams').insert([
-        { match_id: matchId, side: 'A', label: labelA, color: colorA },
-        { match_id: matchId, side: 'B', label: labelB, color: colorB },
-      ])
-      if (eTeams) throw eTeams
-
-      const code = (match as { join_code: string }).join_code
-      const { default: QRCode } = await import('qrcode')
-      const qr = await QRCode.toDataURL(`${window.location.origin}/rejoindre?code=${code}`, {
-        margin: 1,
-        width: 320,
-        color: { dark: '#0a0f0d', light: '#ffffff' },
-      })
-      setCreated({ id: matchId, code, qr })
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
+      saveDraft(ready)
+    } catch {
+      setMessage('Le stockage local est indisponible. Libère de l’espace pour sauvegarder ce match.')
       setBusy(false)
+      return
     }
-  }
-
-  if (created) {
-    return (
-      <div className="space-y-4">
-        <h1 className="text-2xl font-bold">Match créé</h1>
-        <div className="card space-y-3 text-center">
-          <p className="text-sm text-white/60">
-            Fais scanner ce code aux joueurs : ils se rattachent au match et récupéreront leurs clips.
-          </p>
-          <img src={created.qr} alt="QR code du match" className="mx-auto w-48 rounded-xl bg-white p-2" />
-          <div className="text-2xl font-bold tracking-[0.2em]">{created.code}</div>
-        </div>
-        <button className="btn-primary w-full" onClick={() => nav(`/match/${created.id}/filmer`)}>
-          Filmer maintenant
-        </button>
-        <button className="btn-ghost w-full" onClick={() => nav(`/match/${created.id}`)}>
-          Voir la page du match
-        </button>
-      </div>
-    )
+    if (online) void syncDraft(ready).catch(() => undefined)
+    nav(`/match/${ready.id}/filmer`)
   }
 
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold">Nouveau match</h1>
-      <VenueSelect value={map} change={setMap} userId={session?.user.id} initialVenue={params.get("complexe")}/>
+      <header>
+        <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-white/55">Étape {step + 1} sur {stages.length}</p>
+        <h1 className="text-3xl font-bold">Nouveau match</h1>
+        <p className="mt-1 text-sm text-white/70">{online ? 'Brouillon sauvegardé sur cet appareil.' : 'Hors ligne · le match est enregistré sur cet appareil.'}</p>
+      </header>
+      <nav aria-label="Étapes de création" className="grid grid-cols-3 gap-2">
+        {stages.map((name, i) => <button type="button" key={name} aria-current={i === step ? 'step' : undefined}
+          onClick={() => { patch({step: i}); setMessage('') }}
+          className={`rounded-xl border px-2 py-2 text-sm ${i === step ? 'border-pitch bg-pitch/30 font-bold' : 'border-line text-white/70'}`}>{name}</button>)}
+      </nav>
 
-      <section className="space-y-2">
-        <span className="label">Format</span>
-        <div className="grid grid-cols-3 gap-2">
-          {FORMAT_PRESETS.map((p) => (
-            <button
-              key={p.format}
-              onClick={() => applyFormat(p.format)}
-              className={`rounded-xl border px-2 py-3 text-sm font-semibold ${
-                format === p.format ? 'border-pitch bg-pitch/20 text-white' : 'border-line bg-card text-white/70'
-              }`}
-            >
-              {p.format}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="card space-y-3">
-        <span className="label">Terrain</span>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="label" htmlFor="len">Longueur (m)</label>
-            <input id="len" className="input" type="number" inputMode="numeric" value={lengthM}
-              onChange={(e) => setLengthM(Number(e.target.value))} />
-          </div>
-          <div>
-            <label className="label" htmlFor="wid">Largeur (m)</label>
-            <input id="wid" className="input" type="number" inputMode="numeric" value={widthM}
-              onChange={(e) => setWidthM(Number(e.target.value))} />
-          </div>
-        </div>
-        <p className="text-[11px] text-white/45">
-          Ces dimensions servent d'échelle réelle à l'analyse : des distances et des vitesses justes
-          en dépendent. Si tu ne sais pas, laisse la valeur proposée, on corrigera.
-        </p>
-        <div>
-          <span className="label">Marquage</span>
-          <div className="grid grid-cols-2 gap-2">
-            {MARKINGS.map((m) => (
-              <button key={m.value} onClick={() => setMarking(m.value)}
-                className={`rounded-xl border px-3 py-2 text-left text-sm ${
-                  marking === m.value ? 'border-pitch bg-pitch/20' : 'border-line bg-night'
-                }`}>
-                <div className="font-semibold">{m.label}</div>
-                <div className="text-[11px] text-white/50">{m.hint}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <label className="label" htmlFor="surf">Surface</label>
-          <select id="surf" className="input" value={surface} onChange={(e) => setSurface(e.target.value as Surface)}>
-            {SURFACES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="label" htmlFor="half">Durée d'une mi-temps (min)</label>
-          <input id="half" className="input" type="number" inputMode="numeric" value={halfMinutes}
-            onChange={(e) => setHalfMinutes(Number(e.target.value))} />
-        </div>
-      </section>
-
-      <section className="card space-y-3">
-        <span className="label">Équipes</span>
-        {([['A', labelA, setLabelA, colorA, setColorA], ['B', labelB, setLabelB, colorB, setColorB]] as const).map(
-          ([side, label, setLabel, color, setColor]) => (
-            <div key={side} className="flex items-center gap-2">
-              <input
-                className="input flex-1"
-                value={label}
-                onChange={(e) => (setLabel as (v: string) => void)(e.target.value)}
-                aria-label={`Nom de l'équipe ${side}`}
-              />
-              <input
-                type="color"
-                className="h-12 w-12 rounded-xl border border-line bg-night"
-                value={color}
-                onChange={(e) => (setColor as (v: string) => void)(e.target.value)}
-                aria-label={`Couleur de l'équipe ${side}`}
-              />
+      {step === 0 && <section className="card space-y-4" aria-labelledby="teams-title">
+        <h2 className="font-semibold" id="teams-title">Équipes et composition</h2>
+        {draft.teams.map((team, i) => {
+          const side = i === 0 ? 'A' : 'B'
+          return <fieldset key={side} className="min-w-0 space-y-2">
+            <legend className="label">Équipe {side}</legend>
+            <div className="flex items-center gap-2">
+              <input aria-label={`Nom équipe ${side}`} className="input min-w-0 flex-1" value={team.label}
+                maxLength={60} onChange={(e) => updateTeam(i, {label: e.target.value})} />
+              <input aria-label={`Couleur du maillot ${side}`} type="color" className="h-12 w-14 rounded-lg bg-night"
+                value={team.color} onChange={(e) => updateTeam(i, {color: e.target.value})} />
             </div>
-          ),
-        )}
-        <p className="text-[11px] text-white/45">
-          Les couleurs servent à l'IA pour séparer les deux équipes. Choisis au plus près des maillots réels.
-        </p>
-      </section>
+            <label className="label">Composition facultative de l’équipe {side}
+              <textarea className="input mt-1" rows={3} value={team.roster}
+                placeholder={'7 Awa\n10 Moussa'} onChange={(e) => updateTeam(i, {roster: e.target.value})} />
+            </label>
+          </fieldset>
+        })}
+        <label className="label">Coup d’envoi
+          <input className="input mt-1" type="datetime-local" value={draft.kickoff}
+            onChange={(e) => patch({kickoff: e.target.value})} />
+        </label>
+      </section>}
 
-      <section className="card space-y-2">
-        <span className="label">Qui peut voir ce match</span>
-        {(
-          [
-            ['link', 'Par lien', 'Seules les personnes qui ont le code y accèdent'],
-            ['public', 'Public', 'Visible de tous — interdit si un mineur sans autorisation est aligné'],
-            ['private', 'Privé', 'Toi et les joueurs alignés seulement'],
-          ] as const
-        ).map(([v, label, hint]) => (
-          <button key={v} onClick={() => setVisibility(v)}
-            className={`w-full rounded-xl border px-3 py-2 text-left text-sm ${
-              visibility === v ? 'border-pitch bg-pitch/20' : 'border-line bg-night'
-            }`}>
-            <div className="font-semibold">{label}</div>
-            <div className="text-[11px] text-white/50">{hint}</div>
-          </button>
-        ))}
-      </section>
+      {step === 1 && <div className="space-y-4">
+        <section className="card grid grid-cols-2 gap-3" aria-labelledby="pitch-title">
+          <h2 className="col-span-2 font-semibold" id="pitch-title">Format et terrain</h2>
+          <label className="label col-span-2">Format
+            <select className="input mt-1" value={draft.format} onChange={(e) => {
+              const p = presetFor(e.target.value as FieldDraft['format'])
+              patch({format: p.format, length: p.length_m, width: p.width_m, minutes: p.halfMinutes, marking: p.marking, estimated: true})
+            }}>{FORMAT_PRESETS.map((p) => <option key={p.format} value={p.format}>{p.label}</option>)}</select>
+          </label>
+          <label className="label">Longueur (m)
+            <input className="input mt-1" type="number" min="10" max="130" step="0.1" value={draft.length}
+              onChange={(e) => patch({length: Number(e.target.value)})} />
+          </label>
+          <label className="label">Largeur (m)
+            <input className="input mt-1" type="number" min="5" max="100" step="0.1" value={draft.width}
+              onChange={(e) => patch({width: Number(e.target.value)})} />
+          </label>
+          <label className="col-span-2 flex items-center gap-2 text-sm text-white/75">
+            <input type="checkbox" checked={draft.estimated} onChange={(e) => patch({estimated: e.target.checked})} /> Dimensions estimées
+          </label>
+          <label className="label">Surface
+            <select className="input mt-1" value={draft.surface}
+              onChange={(e) => patch({surface: e.target.value as FieldDraft['surface']})}>
+              {SURFACES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </select>
+          </label>
+          <label className="label">Marquage
+            <select className="input mt-1" value={draft.marking}
+              onChange={(e) => patch({marking: e.target.value as FieldDraft['marking']})}>
+              {MARKINGS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+            </select>
+          </label>
+          <label className="label">Périodes
+            <select className="input mt-1" value={draft.halves} onChange={(e) => patch({halves: Number(e.target.value)})}>
+              {[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}
+            </select>
+          </label>
+          <label className="label">Minutes par période
+            <input className="input mt-1" type="number" min="1" max="60" value={draft.minutes}
+              onChange={(e) => patch({minutes: Number(e.target.value)})} />
+          </label>
+        </section>
+        {online && <VenueSelect value={draft.map} change={changeMap} userId={owner ?? undefined} initialVenue={params.get('complexe')} />}
+      </div>}
 
-      <div className="card text-sm text-white/70">
-        Fiabilité attendue de l'analyse avec un téléphone : <strong>{Math.round(confidence * 100)} %</strong>.
-        Place le téléphone en hauteur et au milieu de la touche pour gagner environ 6 points.
+      {step === 2 && <section className="card space-y-3" aria-labelledby="capture-title">
+        <h2 id="capture-title" className="font-semibold">Préparer la captation</h2>
+        <label className="label">Matériel
+          <select className="input mt-1" value={draft.source} onChange={(e) => patch({source: e.target.value as FieldDraft['source']})}>
+            <option value="phone_upload">Téléphone</option>
+            <option value="action_cam">Caméra d’action</option>
+            <option value="panoramic">Caméra tactique ou panoramique</option>
+            <option value="veo">Veo</option>
+            <option value="drone">Drone</option>
+            <option value="screen_capture">Autre fichier vidéo</option>
+          </select>
+        </label>
+        <label className="label">Position de la caméra
+          <select className="input mt-1" value={draft.position} onChange={(e) => patch({position: e.target.value as FieldDraft['position']})}>
+            <option value="unknown">À préciser</option>
+            <option value="sideline_center">Milieu de la touche</option>
+            <option value="sideline_offset">Le long de la touche</option>
+            <option value="elevated">En hauteur</option>
+            <option value="behind_goal">Derrière le but</option>
+            <option value="corner">Au coin du terrain</option>
+            <option value="handheld">À la main</option>
+          </select>
+        </label>
+        <label className="label">Cadrage
+          <select className="input mt-1" value={draft.camera} onChange={(e) => patch({camera: e.target.value as FieldDraft['camera']})}>
+            <option value="unknown">À préciser après la vidéo</option>
+            <option value="fixed_wide">Plan fixe large</option>
+            <option value="handheld">Caméra mobile ou à la main</option>
+            <option value="closed">Terrain fermé</option>
+            <option value="multi_cam">Plusieurs caméras</option>
+          </select>
+        </label>
+        <label className="label">Visibilité du match
+          <select className="input mt-1" value={draft.visibility} onChange={(e) => patch({visibility: e.target.value as FieldDraft['visibility']})}>
+            <option value="private">Privé</option><option value="link">Par lien</option><option value="public">Public</option>
+          </select>
+        </label>
+        {draft.visibility !== 'private' && <p className="text-sm text-white/65">Vérifie les autorisations de captation et de partage avant de rendre le match accessible.</p>}
+        <p className="text-sm text-white/65">{draft.teams[0].label} – {draft.teams[1].label} · {draft.format} · {draft.halves} × {draft.minutes} min.</p>
+        <p className="text-sm text-white/65">Après création, tu pourras filmer ou importer. Les repères se placent sur un aperçu réel de la vidéo.</p>
+      </section>}
+
+      {message && <p className="text-sm text-alert" role="alert">{message}</p>}
+      <div className="flex flex-wrap gap-2 pb-3">
+        {step > 0 && <button className="btn-ghost flex-1" onClick={() => { patch({step: step - 1}); setMessage('') }}>Précédent</button>}
+        {step < 2
+          ? <button className="btn-primary flex-1" onClick={() => { patch({step: step + 1}); setMessage('') }}>Suivant</button>
+          : <button className="btn-primary flex-1" disabled={busy} onClick={() => void create()}>Créer et préparer la vidéo</button>}
       </div>
-
-      {error && <p className="text-sm text-alert">{error}</p>}
-      <button className="btn-primary w-full" disabled={busy} onClick={() => void create()}>
-        {busy ? 'Création…' : 'Créer le match'}
-      </button>
+      <Link to="/" className="btn-ghost w-full">Quitter et garder le brouillon</Link>
     </div>
   )
 }

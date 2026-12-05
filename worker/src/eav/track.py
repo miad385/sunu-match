@@ -245,7 +245,8 @@ def track_detections_bytetrack(
 
     if tracker is None:
         tracker = ByteTrackTracker(
-            lost_track_buffer=max(1, round(lost_seconds * frame_rate)),
+            # La bibliothèque exprime le tampon en images à 30 i/s, quelle que soit la cadence réelle.
+            lost_track_buffer=max(0, round(lost_seconds * 30)),
             frame_rate=frame_rate,
             track_activation_threshold=activation_conf,
             high_conf_det_threshold=high_conf,

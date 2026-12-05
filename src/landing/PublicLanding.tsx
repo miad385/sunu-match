@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/bricolage-grotesque";
 
+import InstallPwa from "../components/InstallPwa";
 import { Footer } from "./Footer";
 import { Header } from "./Header";
 import { HomePage } from "./HomePage";
@@ -30,6 +31,7 @@ function PublicPage() {
   return (
     <div className="sunumatch-landing min-h-dvh">
       <Header />
+      {pathname === "/" && <div className="shell"><InstallPwa /></div>}
       <main id="contenu">
         {page}
       </main>

@@ -1,301 +1,325 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { supabase } from '../lib/supabase'
-import { useApp } from '../store'
-import { SegmentedRecorder, detectPlatform, type RecorderState } from '../lib/capture'
-import { enqueueSegment, listQueue, processQueue, type QueueItem } from '../lib/upload'
-import { fileSizeError } from '../lib/upload-limit'
 import { CaptureProfileQuestion } from '../components/CaptureProfileQuestion'
-import { profileUpdateOrNull, type CaptureProfile } from '../lib/pitchPolygon'
-
+import { SegmentedRecorder, detectPlatform, type RecorderState } from '../lib/capture'
 import { captureSensors } from '../lib/captureSensors'
+import { readDraft, syncQueuedMatch } from '../lib/fieldDraft'
+import { currentCapture, saveCapture, type LocalCapture } from '../lib/localCapture'
+import type { CaptureProfile } from '../lib/pitchPolygon'
+import { supabase } from '../lib/supabase'
+import { enqueueEnd, enqueueSegment, listQueue, processQueue, type QueueItem } from '../lib/upload'
+import { canUpload, readUploadMode, setUploadMode, type UploadMode } from '../lib/uploadPolicy'
+import { useApp } from '../store'
 
-const CHECKLIST = [
-  'Téléphone branché ou batterie au-dessus de 80 %',
-  'Posé en hauteur, au milieu de la touche si possible',
-  'Mode avion si tu veux envoyer la vidéo plus tard en Wi-Fi',
-  'Objectif propre, écran vers toi, caméra vers le terrain',
-]
+const modeLabels: Record<UploadMode, string> = {
+  wifi: 'Wi-Fi uniquement',
+  mobile: 'Wi-Fi et données mobiles',
+  manual: 'Envoi manuel',
+}
 
+/** Filme ou importe sur l'appareil et reprend les segments après une fermeture. */
 export default function Record() {
-  const { id: matchId } = useParams<{ id: string }>()
-  const { session, wifiOnly, setWifiOnly } = useApp()
-  const platform = useRef(detectPlatform()).current
-  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const { id: matchId = '' } = useParams<{ id: string }>()
+  const { session, offlineOwnerId } = useApp()
+  const owner = session?.user.id ?? offlineOwnerId ?? ''
+  const [platform] = useState(detectPlatform)
+  const draft = readDraft(matchId, owner)
+  const [capture, setCapture] = useState(() => currentCapture(matchId, owner))
+  const current = useRef(capture)
+  const videoRef = useRef<HTMLVideoElement>(null)
   const recorderRef = useRef<SegmentedRecorder | null>(null)
-  const [recordingId, setRecordingId] = useState<string | null>(null)
-  const [state, setState] = useState<RecorderState>('idle')
-  const [elapsed, setElapsed] = useState(0)
-  const [half, setHalf] = useState(1)
-  const [queue, setQueue] = useState<QueueItem[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [score, setScore] = useState<{ a: number; b: number }>({ a: 0, b: 0 })
-  const [importing, setImporting] = useState(false)
-  const [useSensors, setUseSensors] = useState(false)
   const sensors = useRef<ReturnType<typeof captureSensors> | null>(null)
-  useEffect(() => () => { sensors.current?.stop() }, [])
+  const [state, setState] = useState<RecorderState>('idle')
+  const [error, setError] = useState('')
+  const [mode, setMode] = useState(readUploadMode)
+  const [working, setWorking] = useState(false)
+  const [useSensors, setUseSensors] = useState(false)
+  const [half, setHalf] = useState(1)
+  const [score, setScore] = useState({ a: 0, b: 0 })
+  const [elapsed, setElapsed] = useState(() => Math.floor((capture?.durationMs ?? 0) / 1000))
+  const [queue, setQueue] = useState<QueueItem[]>([])
+  const [progress, setProgress] = useState<number | null>(null)
+  const [online, setOnline] = useState(navigator.onLine)
+  const [sharing, setSharing] = useState<{ code: string; url: string; qr: string } | null>(null)
 
-  const refreshQueue = useCallback(async () => {
-    const items = await listQueue()
-    setQueue(items.filter((item) => item.matchId === matchId))
-  }, [matchId])
+  const refresh = useCallback(async () => {
+    try {
+      const items = await listQueue()
+      setQueue(items.filter((i) => i.matchId === matchId && (!i.ownerId || i.ownerId === owner)))
+    } catch {
+      setError('La file locale est indisponible dans ce navigateur.')
+    }
+  }, [matchId, owner])
 
   useEffect(() => {
-    void refreshQueue()
-    const t = window.setInterval(() => {
-      if (state === 'recording' || state === 'rotating') setElapsed((e) => e + 1)
-      void refreshQueue()
+    void refresh()
+    const timer = window.setInterval(() => {
+      void refresh()
+      setOnline(navigator.onLine)
+      if (state === 'recording') setElapsed((n) => n + 1)
     }, 1000)
-    return () => clearInterval(t)
-  }, [state, refreshQueue])
+    return () => window.clearInterval(timer)
+  }, [refresh, state])
 
-  async function createRecording(source: 'phone_app' | 'phone_upload') {
-    const { data, error } = await supabase
-      .from('recordings')
-      .insert({
-        match_id: matchId,
-        source,
-        position: 'sideline_center',
-        device_label: navigator.userAgent.slice(0, 120),
-        started_at: new Date().toISOString(),
-        status: 'uploading',
-      })
-      .select('id')
-      .single()
-    if (error) throw error
-    await supabase.from('matches').update({ status: 'recording' }).eq('id', matchId!)
-    return data!.id as string
+  useEffect(() => {
+    return () => {
+      void recorderRef.current?.stop(false)
+      sensors.current?.stop()
+    }
+  }, [])
+
+  function remember(value: LocalCapture) {
+    saveCapture(value)
+    current.current = value
+    setCapture(value)
+  }
+
+  function blank(source: LocalCapture['source']): LocalCapture {
+    return {
+      id: crypto.randomUUID(), ownerId: owner, matchId, source, position: draft?.position ?? 'unknown',
+      camera: draft?.camera ?? 'unknown', createdAt: Date.now(), nextIdx: 0, durationMs: 0, finished: false,
+    }
+  }
+
+  async function saveVideoPart(details: LocalCapture, blob: Blob, startedAt: number, durationMs: number, ext: string) {
+    const idx = details.nextIdx
+    await enqueueSegment({
+      id: `${details.id}-${idx}`, ownerId: owner, matchId, recordingId: details.id, idx,
+      bucket: 'segments', mimeType: blob.type.split(';')[0] || 'video/mp4',
+      path: `${matchId}/${details.id}/${String(idx).padStart(4, '0')}.${ext}`,
+      bytes: blob.size, startedAt, durationMs, blob,
+    })
+    remember({ ...details, nextIdx: idx + 1, durationMs: details.durationMs + durationMs })
+    void processQueue().catch(() => undefined)
+    void refresh()
   }
 
   async function start() {
-    setError(null)
+    if (!owner || working) return
+    setWorking(true)
+    setError('')
     try {
-      if (useSensors) sensors.current = captureSensors(window, (window as Window & {DeviceOrientationEvent?: {requestPermission?:()=>Promise<string>}}).DeviceOrientationEvent)
-      const rid = await createRecording('phone_app')
-      setRecordingId(rid)
-      const rec = new SegmentedRecorder({
-        onStateChange: (next) => {
-          if (next === 'recording') sensors.current?.start()
-          setState(next)
+      void navigator.storage?.persist?.().catch(() => undefined)
+      if (useSensors && !sensors.current) {
+        sensors.current = captureSensors(window, (window as Window & {
+          DeviceOrientationEvent?: { requestPermission?: () => Promise<string> }
+        }).DeviceOrientationEvent)
+      }
+      const prior = current.current
+      const details = prior && !prior.finished && prior.source === 'phone_app' ? prior : blank('phone_app')
+      const local = await listQueue(details.id)
+      const next = Math.max(details.nextIdx, ...local.filter((q) => !q.kind).map((q) => q.idx + 1))
+      remember({ ...details, nextIdx: next })
+      setElapsed(Math.floor(details.durationMs / 1000))
+      const recorder = new SegmentedRecorder({
+        onStateChange: (nextState) => {
+          setState(nextState)
+          if (nextState === 'recording') sensors.current?.start()
         },
-        onError: (e) => setError(e.message),
-        onSegment: async (seg) => {
-          // La file protège le segment localement avant toute écriture réseau.
-          const mimeType = seg.mimeType.split(';', 1)[0] || 'video/webm'
-          const ext = mimeType === 'video/mp4' ? 'mp4' : 'webm'
-          await enqueueSegment({
-            id: `${rid}-${seg.idx}`,
-            matchId: matchId!,
-            recordingId: rid,
-            idx: seg.idx,
-            bucket: 'segments',
-            path: `${matchId}/${rid}/${String(seg.idx).padStart(4, '0')}.${ext}`,
-            mimeType,
-            bytes: seg.blob.size,
-            startedAt: seg.startedAt,
-            durationMs: seg.durationMs,
-            blob: seg.blob,
-            final: seg.final,
-          })
-          if (seg.final) {
-            const samples = sensors.current?.stop()
-            sensors.current = null
-            if (samples) {
-              const blob = new Blob([JSON.stringify(samples)], { type: 'application/json' })
-              await enqueueSegment({ id: rid+'-sensors', recordingId: rid, matchId: matchId!, kind: 'sensors', idx: -1,
-                bucket: 'segments', path: matchId+'/'+rid+'/sensors.json', mimeType: blob.type, bytes: blob.size,
-                startedAt: seg.startedAt, durationMs: 0, blob })
-            }
-          } else void processQueue({ wifiOnly })
-          void refreshQueue()
+        onError: (err) => {
+          setError(`${err.message} Les segments déjà enregistrés sont conservés.`)
+          void recorderRef.current?.stop(false)
+        },
+        onSegment: async (part) => {
+          const ext = part.mimeType.startsWith('video/mp4') ? 'mp4' : 'webm'
+          const active = current.current
+          if (active?.id === details.id) await saveVideoPart(active, part.blob, part.startedAt, part.durationMs, ext)
         },
       })
-      recorderRef.current = rec
-      const stream = await rec.start()
+      recorderRef.current = recorder
+      const stream = await recorder.start()
       if (videoRef.current) {
         videoRef.current.srcObject = stream
         await videoRef.current.play().catch(() => undefined)
       }
-    } catch (e) {
-      sensors.current?.stop()
-      sensors.current = null
-      setError((e as Error).message)
+    } catch (err) {
+      await recorderRef.current?.stop(false)
+      setError((err as Error).message)
+    } finally {
+      setWorking(false)
     }
+  }
+
+  async function pause() {
+    setWorking(true)
+    try {
+      await recorderRef.current?.stop(false)
+      recorderRef.current = null
+      if (videoRef.current) videoRef.current.srcObject = null
+      setState('stopped')
+    } finally { setWorking(false) }
+  }
+
+  async function finish(details: LocalCapture) {
+    if (!details.nextIdx) { setError('Aucun segment enregistré pour le moment.'); return }
+    const samples = sensors.current?.stop()
+    sensors.current = null
+    if (samples) {
+      const blob = new Blob([JSON.stringify(samples)], { type: 'application/json' })
+      await enqueueSegment({
+        id: details.id + '-sensors', ownerId: owner, matchId, recordingId: details.id, idx: -1, kind: 'sensors',
+        bucket: 'segments', path: `${matchId}/${details.id}/sensors.json`, mimeType: blob.type, bytes: blob.size,
+        startedAt: details.createdAt, durationMs: 0, blob,
+      })
+    }
+    await enqueueEnd({ ownerId: owner, matchId, recordingId: details.id })
+    remember({ ...details, finished: true })
+    setState('stopped')
+    void processQueue().catch(() => undefined)
+    await refresh()
   }
 
   async function stop() {
-    await recorderRef.current?.stop()
-    recorderRef.current = null
-    if (recordingId) {
-      await supabase
-        .from('recordings')
-        .update({ duration_ms: elapsed * 1000 })
-        .eq('id', recordingId)
-    }
-    void processQueue({ wifiOnly })
+    setWorking(true)
+    try {
+      await recorderRef.current?.stop(false)
+      recorderRef.current = null
+      if (videoRef.current) videoRef.current.srcObject = null
+      if (current.current) await finish(current.current)
+    } catch (err) { setError((err as Error).message) }
+    finally { setWorking(false) }
+  }
+
+  async function importVideo(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || working) return
+    setWorking(true)
+    setError('')
+    try {
+      const details = blank(draft?.source ?? 'phone_upload')
+      remember(details)
+      const ext = file.name.split('.').pop()?.toLowerCase().match(/^(mp4|webm|mov|m4v|mkv)$/)?.[0] ?? 'mp4'
+      await saveVideoPart(details, file, Date.now(), 0, ext)
+      if (current.current) await finish(current.current)
+    } catch (err) {
+      setError(`Impossible d’enregistrer la copie sur cet appareil. ${(err as Error).message}`)
+    } finally { setWorking(false) }
   }
 
   async function goal(side: 'A' | 'B') {
-    const { error } = await supabase.rpc('add_manual_event', {
-      p_match: matchId,
-      p_t_ms: elapsed * 1000,
-      p_type: 'goal',
-      p_side: side,
-      p_half: half,
+    const { error: problem } = await supabase.rpc('add_manual_event', {
+      p_match: matchId, p_t_ms: elapsed * 1000, p_type: 'goal', p_side: side, p_half: half,
     })
-    if (error) setError(error.message)
-    else setScore((s) => (side === 'A' ? { ...s, a: s.a + 1 } : { ...s, b: s.b + 1 }))
+    if (problem) setError(problem.message)
+    else setScore((s) => side === 'A' ? { ...s, a: s.a + 1 } : { ...s, b: s.b + 1 })
   }
 
   async function undo() {
-    const { error } = await supabase.rpc('undo_last_manual_event', { p_match: matchId })
-    if (error) setError(error.message)
+    const { error: problem } = await supabase.rpc('undo_last_manual_event', { p_match: matchId })
+    if (problem) setError(problem.message)
   }
 
-  /** Importe une vidéo existante. Sur iOS, l’entrée permet aussi la capture native. */
-  async function onNativeFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file || !session || importing) return
-    setError(null)
-    setImporting(true)
+  function chooseProfile(camera: CaptureProfile) {
+    const details = current.current
+    if (!details) return
+    remember({ ...details, camera })
+    if (online) void supabase.from('recordings').update({ capture_profile: camera }).eq('id', details.id)
+  }
+
+  async function showInvitation() {
+    setError('')
     try {
-      const tooLarge = fileSizeError(file.size)
-      const rid = tooLarge ? crypto.randomUUID() : await createRecording('phone_upload')
-      // D-25 : la question « Comment as-tu filmé ? » s'affiche aussi après un import.
-      if (!tooLarge) setRecordingId(rid)
-      await enqueueSegment({
-        id: `${rid}-0`,
-        matchId: matchId!,
-        recordingId: rid,
-        idx: 0,
-        bucket: 'segments',
-        path: `${matchId}/${rid}/0000.${file.name.split('.').pop() ?? 'mp4'}`,
-        mimeType: file.type || 'video/mp4',
-        bytes: file.size,
-        startedAt: Date.now(),
-        durationMs: 0,
-        blob: file,
-        final: true,
-      })
-      if (!tooLarge) void processQueue({ wifiOnly })
-      await refreshQueue()
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setImporting(false)
-    }
+      await syncQueuedMatch(matchId, owner)
+      const { data, error: issue } = await supabase.from('matches').select('join_code').eq('id', matchId).single()
+      if (issue || !data?.join_code) throw new Error(issue?.message || 'Code de partage indisponible.')
+      const url = new URL('/rejoindre', window.location.origin)
+      url.searchParams.set('code', data.join_code)
+      const { default: QRCode } = await import('qrcode')
+      setSharing({ code: data.join_code, url: url.href, qr: await QRCode.toDataURL(url.href, { margin: 1, width: 256 }) })
+    } catch (err) { setError((err as Error).message) }
   }
 
-  /** D-25 : le choix du profil est enregistré sans jamais bloquer l'envoi. */
-  async function chooseProfile(profile: CaptureProfile) {
-    const update = profileUpdateOrNull(profile)
-    if (!update || !recordingId) return
-    await supabase.from('recordings').update(update).eq('id', recordingId)
-  }
-
-  const mmss = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`
-  const pending = queue.filter((q) => q.status === 'pending' || q.status === 'uploading').length
-  const failures = queue.filter((q) => q.status === 'error')
-  const uploading = queue.find((q) => q.status === 'uploading')
-
+  const capturing = state === 'recording' || state === 'rotating'
+  const paused = !capturing && capture && !capture.finished && capture.nextIdx > 0
+  const queued = queue.filter((item) => !item.kind)
+  const activeUpload = queue.some((q) => q.status === 'uploading') || progress !== null
+  const hasWork = queue.length > 0
+  const timer = [Math.floor(elapsed / 60), elapsed % 60].map((v) => String(v).padStart(2, '0')).join(':')
   return (
     <div className="space-y-4">
-      <div className="card text-sm">
-        <p className="font-semibold">{platform.recommendedMode === 'native' ? 'Mode caméra du téléphone' : 'Mode enregistrement intégré'}</p>
-        <p className="mt-1 text-white/60">{platform.reason}</p>
-      </div>
-
-      {state === 'idle' && (
-        <div className="card space-y-2">
-          <p className="font-semibold">Avant le coup d'envoi</p>
-          <ul className="space-y-1 text-sm text-white/70">
-            {CHECKLIST.map((c) => <li key={c}>• {c}</li>)}
-          </ul>
-          <label className="mt-2 flex items-center gap-2 text-sm text-white/70">
-            <input type="checkbox" checked={wifiOnly} onChange={(e) => setWifiOnly(e.target.checked)} />
-            Envoyer la vidéo seulement en Wi-Fi
-          </label>
-          {platform.recommendedMode === 'segmented' && <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={useSensors} onChange={e=>setUseSensors(e.target.checked)}/>
-            Aider la calibration avec l’orientation et une position GPS approximative au départ
-          </label>}
+      <header>
+        <p className="text-xs uppercase tracking-widest text-white/55">{online ? 'Appareil connecté' : 'Hors ligne'}</p>
+        <h1 className="text-2xl font-bold">{draft ? `${draft.teams[0].label} – ${draft.teams[1].label}` : 'Captation du match'}</h1>
+      </header>
+      <section className="card space-y-2 text-sm">
+        <h2 className="font-semibold">Avant le coup d’envoi</h2>
+        <p className="text-white/70">Stabilise la caméra en hauteur, libère de l’espace et garde une alimentation à portée.</p>
+        <p className="text-white/70">{platform.reason}</p>
+        <p className="text-white/70">Sur Android, garde SUNU MATCH au premier plan. Si le système interrompt la caméra, reprends depuis le dernier segment sauvegardé.</p>
+        {!capturing && platform.recommendedMode === 'segmented' && <label className="flex items-center gap-2">
+          <input type="checkbox" checked={useSensors} onChange={(e) => setUseSensors(e.target.checked)} />
+          Aider le recalage avec l’orientation et une position approximative
+        </label>}
+      </section>
+      {platform.recommendedMode === 'segmented' && <section className="space-y-3">
+        <video ref={videoRef} muted playsInline className="aspect-video w-full rounded-xl border border-line bg-black" />
+        <div className="flex justify-between">
+          <p className="text-3xl font-semibold tabular-nums">{timer}</p>
+          <button onClick={() => setHalf((v) => v % (draft?.halves ?? 2) + 1)} className="btn-ghost">Période {half}</button>
         </div>
-      )}
-
-      {platform.recommendedMode === 'segmented' ? (
-        <>
-          <div className="overflow-hidden rounded-2xl border border-line bg-black">
-            <video ref={videoRef} muted playsInline className="block aspect-video w-full object-cover" />
+        {capturing ? <>
+          <div className="grid grid-cols-2 gap-2">
+            <button className="btn-ghost" disabled={!online} onClick={() => void goal('A')}>But A ({score.a})</button>
+            <button className="btn-ghost" disabled={!online} onClick={() => void goal('B')}>But B ({score.b})</button>
           </div>
-          <div className="flex items-center justify-between">
-            <div className="text-3xl font-bold tabular-nums">{mmss}</div>
-            <div className="text-sm text-white/60">
-              {half === 1 ? '1re' : '2e'} mi-temps ·{' '}
-              <button className="underline" onClick={() => setHalf((h) => (h === 1 ? 2 : 1))}>changer</button>
-            </div>
+          {online && <button className="btn-ghost w-full" onClick={() => void undo()}>Annuler la dernière saisie</button>}
+          <div className="grid grid-cols-2 gap-2">
+            <button className="btn-ghost" disabled={working} onClick={() => void pause()}>Mettre en pause</button>
+            <button className="btn-danger" disabled={working} onClick={() => void stop()}>Terminer</button>
           </div>
-          {state === 'idle' ? (
-            <button className="btn-primary w-full text-lg" onClick={() => void start()}>Démarrer l'enregistrement</button>
-          ) : state === 'recording' || state === 'rotating' ? (
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                <button className="btn-ghost" onClick={() => void goal('A')}>But A ({score.a})</button>
-                <button className="btn-ghost" onClick={() => void goal('B')}>But B ({score.b})</button>
-              </div>
-              <button className="btn-ghost w-full" onClick={() => void undo()}>Annuler la dernière saisie</button>
-              <button className="btn-danger w-full" onClick={() => void stop()}>Arrêter</button>
-            </div>
-          ) : null}
-        </>
-      ) : null}
-
-      {state === 'idle' && (
-        <div className="card space-y-3">
-          <label htmlFor="video-import" className="label">Importer une vidéo</label>
-          <input
-            id="video-import"
-            type="file"
-            accept="video/*"
-            capture={platform.recommendedMode === 'native' ? 'environment' : undefined}
-            disabled={importing}
-            onChange={(e) => void onNativeFile(e)}
-            className="input"
-          />
-        </div>
-      )}
-
-      {/* D-25 : question facultative, un geste, dès qu'une vidéo existe. */}
-      {recordingId && (
-        <CaptureProfileQuestion onChoose={(p) => { void chooseProfile(p) }} />
-      )}
-
-      {(pending > 0 || failures.length > 0) && (
-        <div className="card space-y-1 text-sm">
-          <p className="font-semibold">Envoi de la vidéo</p>
-          {pending > 0 && <p className="text-white/60">
-            {pending} segment{pending > 1 ? 's' : ''} en attente
-            {uploading ? ' · envoi en cours' : wifiOnly ? ' · en attente de Wi-Fi' : ''}
-          </p>}
-          {failures.length > 0 && (
-            <ul className="space-y-1 text-alert" role="status">
-              {failures.map((item) => (
-                <li key={item.id}>Segment {item.idx + 1} — {item.error || 'Envoi en erreur'}</li>
-              ))}
-            </ul>
-          )}
-          <p className="text-[11px] text-white/45">
-            Rien n'est supprimé de ton téléphone avant confirmation du serveur. Tu peux fermer
-            l'application : l'envoi reprendra.
-          </p>
-        </div>
-      )}
-
-      {matchId && (state === 'stopped' || (state === 'idle' && !importing)) && (
-        <Link to={`/match/${matchId}`} className="btn-ghost w-full">Voir la fiche du match</Link>
-      )}
-
-      {error && <p className="text-sm text-alert">{error}</p>}
+        </> : <button className="btn-primary w-full" disabled={working} onClick={() => void start()}>
+          {paused ? 'Reprendre l’enregistrement' : 'Démarrer l’enregistrement'}
+        </button>}
+      </section>}
+      {paused && <section className="card space-y-2 text-sm">
+        <p>{capture.nextIdx} segment(s) sauvegardé(s). Tu peux reprendre ou terminer cette vidéo.</p>
+        <button className="btn-ghost w-full" disabled={working} onClick={() => void stop()}>Terminer la vidéo sauvegardée</button>
+      </section>}
+      {!capturing && !paused && <section className="card space-y-3">
+        <label className="label">Importer une vidéo
+          <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
+        </label>
+        {platform.isIOS && <label className="label">Ouvrir la caméra iPhone
+          <input type="file" accept="video/*" capture="environment" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
+        </label>}
+      </section>}
+      {capture && <CaptureProfileQuestion onChoose={chooseProfile} />}
+      <section className="card space-y-2 text-sm">
+        <label className="label">Mode d’envoi
+          <select className="input mt-1" value={mode} onChange={(e) => {
+            const next = e.target.value as UploadMode
+            setMode(next)
+            setUploadMode(next)
+          }}>
+            {Object.entries(modeLabels).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+          </select>
+        </label>
+        <p role="status">{queued.length} segment(s) sur cet appareil{activeUpload ? ' · Envoi en cours' : ''}
+          {progress !== null ? ` · ${progress} %` : ''}</p>
+        {mode === 'wifi' && online && !canUpload() && <p className="text-white/65">
+          Wi-Fi non confirmé par le navigateur. Les vidéos restent ici. Si tu as vérifié le réseau, tu peux choisir l’envoi manuel.
+        </p>}
+        {hasWork && <button className="btn-ghost w-full" disabled={!online || activeUpload || (mode === 'wifi' && !canUpload())}
+          onClick={async () => {
+            try { await processQueue({ manual: true, matchId, onProgress: ({ percent }) => setProgress(percent) }) }
+            catch (err) { setError((err as Error).message) }
+            finally { setProgress(null); await refresh() }
+          }}>Envoyer ou reprendre maintenant</button>}
+        {queue.filter((item) => item.status === 'error').map((item) => <p key={item.id} className="text-alert">{item.error}</p>)}
+        <p className="text-white/65">Une fois un segment sauvegardé, il reste disponible après fermeture, jusqu’à confirmation de l’envoi.</p>
+      </section>
+      {!capturing && online && draft?.visibility !== 'private' && <section className="card space-y-3">
+        <h2 className="font-semibold">Inviter les participants</h2>
+        {sharing ? <div className="space-y-2 text-center">
+          <img src={sharing.qr} alt="QR d’invitation au match" className="mx-auto w-36 rounded bg-white p-2" />
+          <a href={sharing.url} className="block font-semibold underline">Code du match {sharing.code}</a>
+        </div> : <button className="btn-ghost w-full" onClick={() => void showInvitation()}>Afficher le code du match</button>}
+      </section>}
+      {!capturing && <Link to={online ? `/match/${matchId}` : '/'} className="btn-ghost w-full">
+        {online ? 'Voir la fiche du match' : 'Retour aux matchs de cet appareil'}
+      </Link>}
+      {error && <p role="alert" className="text-sm text-alert">{error}</p>}
     </div>
   )
 }

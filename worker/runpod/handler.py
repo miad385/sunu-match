@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 from engine import analyze
 
-ARTIFACTS = ("summary.json", "tracks.parquet", "detections.parquet", "predictions.json")
+ARTIFACTS = ("summary.json", "tracks.parquet", "detections.parquet", "predictions.json", "web-results.zip")
 
 
 def signed_r2_url(value: str) -> str:
@@ -39,6 +39,8 @@ def handler(job: dict) -> dict:
         required = set(ARTIFACTS[:3])
         if options.get("annotated_frames"):
             required.add("predictions.json")
+        if options.get("web_results"):
+            required.add("web-results.zip")
         if not required.issubset(urls):
             return {"error": "URLs de sortie manquantes"}
         with TemporaryDirectory(prefix="sunu-") as directory, httpx.Client(

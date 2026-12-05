@@ -113,7 +113,7 @@
 
   /** Méthode de recalage en mots simples. */
   function calibLabel(m) {
-    return { landmarks: "repères touchés", reperes: "repères touchés", lines: "lignes du terrain",
+    return { auto: "recalage automatique", landmarks: "repères touchés", reperes: "repères touchés", lines: "lignes du terrain",
              lignes: "lignes du terrain", spot: "poste connu", none: "aucun" }[m] || m || "—";
   }
 

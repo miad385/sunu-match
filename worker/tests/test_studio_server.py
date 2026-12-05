@@ -96,6 +96,34 @@ def test_config_debloque_l_analyse(studio):
     assert err.value.code == 409
 
 
+def test_echec_d_ecriture_ne_bloque_pas_un_nouvel_essai(studio, monkeypatch):
+    state, base = studio
+    body = {"capture_profile": "fixed_wide", "venue": VENUE, "landmarks": []}
+
+    def disk_full(*_args):
+        raise OSError("disque indisponible")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("eav.studio.server.save_json", disk_full)
+        with pytest.raises(urllib.error.HTTPError) as err:
+            _post(base + "/api/config", body)
+        assert err.value.code == 500
+    assert state.phase == "setup" and not state.config_ready.is_set()
+    assert _post(base + "/api/config", body).status == 200
+
+
+def test_brouillon_retrouve_les_reperes_apres_redemarrage(studio):
+    state, base = studio
+    draft = {"step": 3, "landmarks": [{"name": "center", "frame": 0}, {"name": "center", "frame": 8}]}
+    assert _post(base + "/api/draft", draft).status == 200
+    restored = StudioState(state.out_dir, state.proxy, state.info, VENUE)
+    assert restored.draft == draft
+    assert json.loads(_get(base + "/api/setup").read())["draft"] == draft
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _get(base + "/brouillon.json")
+    assert err.value.code == 404
+
+
 def test_equipes_avant_et_apres_analyse(studio):
     state, base = studio
     with pytest.raises(urllib.error.HTTPError):

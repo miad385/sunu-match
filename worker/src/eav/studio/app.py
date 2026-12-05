@@ -22,7 +22,7 @@ from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 from .__main__ import _prepare_proxy, run_analysis
-from .server import HOST, STATIC, StudioState, make_handler, serve
+from .server import HOST, SOURCE_FILE, STATIC, StudioState, make_handler, save_json, serve
 
 PORT = 48763
 REPO = Path(__file__).resolve().parents[4]
@@ -149,11 +149,24 @@ def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
+def studio_revision() -> str:
+    """Retourne le commit du code ouvert par le raccourci Windows."""
+    try:
+        opts = {"cwd": REPO, "text": True, "timeout": 3,
+                "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+        revision = subprocess.check_output(["git", "rev-parse", "--short=12", "HEAD"], **opts).strip()
+        changes = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], **opts)
+    except (OSError, subprocess.SubprocessError):
+        return "indisponible"
+    return f"{revision}+local" if changes else revision
+
+
 class StudioApp:
     """Gère la bibliothèque et une analyse locale à la fois."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self.revision = studio_revision()
         self.analyses = root / "analyses"
         self.venues = root / "complexes"
         self.analyses.mkdir(parents=True, exist_ok=True)
@@ -197,55 +210,72 @@ class StudioApp:
                 analyses.append({"id": folder.name, **manifest})
             except (ValueError, OSError):
                 continue
-        return {"analyses": analyses, "venues": [path.name for path in sorted(self.venues.glob("*.json"))]}
+        return {"analyses": analyses, "venues": [path.name for path in sorted(self.venues.glob("*.json"))],
+                "revision": self.revision}
 
-    def start(self, venue_file: str | None) -> None:
+    def start(self, venue_file: str | None, analysis: str | None = None) -> None:
         """Démarre le sélecteur natif et la préparation dans un fil dédié."""
         with self.lock:
             if self.busy:
                 raise ValueError("Une analyse est déjà en cours.")
             venue = read_json(self.find(self.venues, venue_file)) if venue_file else None
+            folder = self.find(self.analyses, analysis) if analysis else None
+            if folder and read_json(folder / "analyse.json").get("phase") == "ready":
+                raise ValueError("Cette analyse est terminée. Ouvre le lecteur ou le rapport.")
             self.busy = True
             self.cancel.clear()
             self.status = {"phase": "choosing", "message": "Choisis la vidéo dans la fenêtre Windows."}
-            threading.Thread(target=self._run, args=(venue,), daemon=True).start()
+            threading.Thread(target=self._run, args=(venue, folder), daemon=True).start()
 
-    def _run(self, venue: dict | None) -> None:
+    def _run(self, venue: dict | None, folder: Path | None) -> None:
         state = None
         manifest = {}
-        folder = None
         try:
-            video = choose_video()
+            source_file = folder / SOURCE_FILE if folder else None
+            source = read_json(source_file) if source_file and source_file.is_file() else {}
+            if folder:
+                manifest = read_json(folder / "analyse.json")
+                venue = source.get("venue")
+                previous = self.sessions.pop(folder.name, None)
+                if previous:
+                    previous[1].shutdown()
+                    previous[1].server_close()
+            original = Path(source["path"]) if source.get("path") else None
+            video = original if original and original.is_file() else choose_video()
             if video is None or self.cancel.is_set():
                 self.status = {"phase": "idle", "message": "Choix de vidéo annulé."}
                 return
-            slug = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", video.stem).rstrip(". ")[:90] or "match"
-            stem = slug + datetime.now().strftime("_%Y%m%d-%H%M")
-            folder = self.analyses / stem
-            ordinal = 2
-            while folder.exists():
-                folder = self.analyses / f"{stem}-{ordinal}"
-                ordinal += 1
-            folder.mkdir()
-            manifest = {"title": video.name, "date": datetime.now().isoformat(timespec="minutes"),
-                        "phase": "interrupted"}
+            from ..ingest import probe
+
+            if folder:
+                if video.name != manifest.get("title") or (manifest.get("duration_ms") and original != video
+                        and abs(probe(video).duration_s * 1000 - manifest["duration_ms"]) > 1000):
+                    raise ValueError("Sélectionne la vidéo originale de cette analyse.")
+            else:
+                slug = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", video.stem).rstrip(". ")[:90] or "match"
+                stem = slug + datetime.now().strftime("_%Y%m%d-%H%M")
+                folder = self.analyses / stem
+                ordinal = 2
+                while folder.exists():
+                    folder = self.analyses / f"{stem}-{ordinal}"
+                    ordinal += 1
+                folder.mkdir()
+                manifest = {"title": video.name, "date": datetime.now().isoformat(timespec="minutes")}
+            manifest["phase"] = "interrupted"
+            save_json(folder / "analyse.json", manifest)
+            save_json(folder / SOURCE_FILE, {"path": str(video), "venue": venue})
             self.status = {"phase": "preparing", "message": "Préparation de l’aperçu",
                            "percent": 0, "remaining_s": None}
-            preparation_started = time.monotonic()
-
             def prepare_progress(fraction: float, message: str) -> None:
                 if self.cancel.is_set():
                     raise Cancelled()
-                elapsed = time.monotonic() - preparation_started
                 self.status = {"phase": "preparing", "message": "Préparation · " + message,
                                "percent": round(fraction * 100),
-                               "remaining_s": round(elapsed * (1 - fraction) / fraction) if fraction else None}
+                               "remaining_s": None}
 
             proxy, peaks = _prepare_proxy(video, folder, progress=prepare_progress)
             if self.cancel.is_set():
                 raise Cancelled()
-            from ..ingest import probe
-
             info = probe(proxy)
             state = StudioState(folder, proxy, {"video_name": video.name,
                                 "width": int(info.width), "height": int(info.height),
@@ -259,22 +289,37 @@ class StudioApp:
             url = f"http://{HOST}:{httpd.server_port}"
             self.status = {"phase": "setup", "message": "Configuration du match", "url": url}
             manifest["duration_ms"] = state.info["duration_ms"]
+            save_json(folder / "analyse.json", manifest)
             while not state.config_ready.wait(0.25):
                 if state.stop.is_set() or self.cancel.is_set():
                     raise Cancelled()
                 if time.monotonic() - max(self.last_activity, state.last_activity) > IDLE_SECONDS:
                     raise Cancelled()
 
-            start = time.monotonic()
+            detection_start = None
 
             def progress(fraction: float, message: str) -> None:
+                nonlocal detection_start
                 if state.stop.is_set() or self.cancel.is_set():
                     raise Cancelled()
-                stats = message == "Calcul des statistiques"
-                eta = round((time.monotonic() - start) * (1 - fraction) / fraction) if 0 < fraction < 0.94 else None
-                state.progress = {"percent": round(100 * fraction), "remaining_s": eta,
-                                  "stage": "statistiques" if stats else "détection"}
+                eta = percent = None
+                if message == "Chargement du détecteur local":
+                    stage = "1/4 · Chargement du détecteur"
+                elif fraction < 0.95 and message != "Calcul des statistiques":
+                    stage = "2/4 · Détection et recalage"
+                    detection_start = detection_start or time.monotonic()
+                    elapsed = time.monotonic() - detection_start
+                    completion = min(fraction / 0.94, 1.0)
+                    percent = round(100 * completion)
+                    if 0.05 <= completion < 0.95 and elapsed > 10:
+                        eta = round(elapsed * (1 - completion) / completion)
+                elif message == "Calcul des statistiques":
+                    stage = "4/4 · Statistiques et rapport"
+                else:
+                    stage = "3/4 · Suivi des joueurs"
+                state.progress = {"percent": percent, "remaining_s": eta, "stage": stage}
                 state.message = message
+                self.status = {"phase": "analysing", "message": message, "url": url, **state.progress}
 
             progress(0, "Chargement du détecteur local")
             from ..detect import SourceDetector
@@ -286,6 +331,7 @@ class StudioApp:
                             indicative=bool(results["quality"]["indicative"]))
             self.status = {"phase": "ready", "message": "Analyse terminée.", "url": url}
         except Cancelled:
+            manifest["phase"] = "interrupted"
             self.status = {"phase": "interrupted", "message": "Analyse interrompue. Le dossier est conservé."}
             if state:
                 state.phase, state.message = "interrupted", self.status["message"]
@@ -297,8 +343,8 @@ class StudioApp:
                 state.progress = {"journal": self.status["journal"]}
         finally:
             try:
-                if folder and folder.exists():
-                    (folder / "analyse.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+                if folder and manifest:
+                    save_json(folder / "analyse.json", manifest)
             except OSError as exc:
                 self.error(exc)
             finally:
@@ -391,6 +437,8 @@ class StudioApp:
                         artifact = (folder / name).resolve()
                         if name not in RENDER_FILES or folder not in artifact.parents or not artifact.is_file():
                             raise ValueError("Fichier introuvable.")
+                        if name in {"player.html", "studio.css"}:
+                            artifact = STATIC / name
                         if artifact.suffix == ".html":
                             # Les pages du lecteur vivent parfois plus d’une minute après l’accueil.
                             self._desktop_page(artifact)
@@ -414,6 +462,8 @@ class StudioApp:
                     route = urlsplit(self.path).path
                     if route == "/api/new":
                         app.start(body.get("venue"))
+                    elif route == "/api/resume":
+                        app.start(None, body["id"])
                     elif route == "/api/app-cancel":
                         app.cancel.set()
                     elif route == "/api/open":
