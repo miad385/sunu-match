@@ -69,7 +69,8 @@ def run_analysis(state: StudioState, peaks: list[float], *, step_fps: float = 10
     from ..detect_worker import run_detect
     from .analysis import build_studio
 
-    venue_map = VenueMap.from_json(config["venue"]) if config.get("venue") else None
+    venue_map = (VenueMap.from_json(config["venue"])
+                 if config.get("venue") and config.get("calibration_mode") != "indicative" else None)
     landmarks = config.get("landmarks") or None
     match_format = config.get("format") or state.info.get("format")
     state.message = "Détection des joueurs et recalage (carte graphique)…"

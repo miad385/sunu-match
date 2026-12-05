@@ -55,7 +55,12 @@
 </div></section>
 
 <section class="step" id="s3"><div class="card">
-  <h2>3. Touche les repères sur l'image</h2>
+  <h2>3. Recaler le terrain</h2>
+  <div class="row">
+    <button type="button" class="primary" id="findPitch" onclick="proposePitch()">Reconnaître les lignes</button>
+    <button type="button" id="usePitch" hidden onclick="launch('automatic')">Analyser avec cette proposition</button>
+  </div>
+  <p class="muted" id="proposalStatus" role="status"></p>
   <p class="muted" id="need"></p>
   <div class="row">Instant : <input type="range" id="t" min="0" max="1000" value="0" style="flex:1">
     <span id="tlabel">00:00</span> <button onclick="loadFrame()">Charger l'image</button></div>
@@ -70,8 +75,11 @@
       <p class="muted">Le repère choisi clignote sur le schéma. Instants déjà posés :</p>
       <div id="groups" class="muted"></div></div>
   </div>
-  <p><button onclick="go(2)">Retour</button>
-     <button class="primary" id="launch" onclick="launch()">Lancer l'analyse</button></p>
+  <div class="row">
+    <button onclick="go(2)">Retour</button>
+    <button id="launch" onclick="launch('manual')">Analyser avec mes repères</button>
+    <button id="indicative" onclick="launch('indicative')">Analyser sans mesures de terrain</button>
+  </div>
 </div></section>
 
 <section class="step" id="s4"><div class="card">
@@ -83,6 +91,7 @@
 <script>
 "use strict";
 var info = null, venue = null, mode = null, zoneClicks = [], landmarks = [], frameMs = 0;
+var proposal = null, proposalVersion = 0;
 var schemaSegments = [];
 function profile() { return document.querySelector("input[name=cap]:checked").value; }
 function area() { return document.querySelector("input[name=area]:checked").value; }
@@ -222,6 +231,38 @@ function enterLandmarks() {
   $("t").max = Math.max(0, info.duration_ms - 50);
   if (!$("frame").src) loadFrame();
   drawMini();
+  if ($("marking").value !== "none") void proposePitch();
+}
+
+async function proposePitch() {
+  const version = ++proposalVersion;
+  proposal = null;
+  $("usePitch").hidden = true;
+  $("findPitch").disabled = true;
+  $("proposalStatus").textContent = "Recherche des marquages à plusieurs instants…";
+  try {
+    const response = await fetch("/api/pitch-proposal", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ venue, capture_profile: profile(), t_ms: frameMs }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message);
+    if (version !== proposalVersion) return;
+    proposal = data.frames;
+    const accepted = proposal.filter(frame => frame.corners.length === 4);
+    const required = ["broadcast", "handheld"].includes(profile()) && info.duration_ms > 1000 ? 2 : 1;
+    const best = [...proposal].sort((a, b) => b.confidence - a.confidence || b.segments.length - a.segments.length)[0];
+    $("usePitch").hidden = accepted.length < required;
+    $("proposalStatus").textContent = accepted.length >= required
+      ? `Contour proposé à ${accepted.length} instant(s). Concordance maximale des lignes ${Math.round(best.confidence * 100)} %. Vérifie le tracé avant de l’utiliser.`
+      : best?.segments.length
+        ? "Lignes visibles surlignées. Le contour complet reste incertain. Ajoute tes repères ou lance l’analyse sans mesures de terrain."
+        : "Les lignes sont trop peu visibles. Ajoute tes repères ou lance l’analyse sans mesures de terrain.";
+    if (best) { $("t").value = best.t_ms; $("tlabel").textContent = StudioFmt(best.t_ms); loadFrame(); }
+  } catch (error) {
+    if (version === proposalVersion) $("proposalStatus").textContent = error.message || "Reconnaissance indisponible.";
+  } finally {
+    if (version === proposalVersion) $("findPitch").disabled = false;
+  }
 }
 
 function drawMini() { drawPitchSchema($("mini"), $("lmName").value); }
@@ -258,6 +299,16 @@ function undo() { var f = frameIndex(frameMs), cur = current(); if (!cur.length)
 function drawOverlay(prev) {
   var cv = $("over"), ctx = cv.getContext("2d"), k = scale();
   ctx.clearRect(0, 0, cv.width, cv.height);
+  var hint = proposal?.find(function (row) { return row.t_ms === frameMs; });
+  if (!prev && hint && Number.isFinite(k)) {
+    ctx.strokeStyle = "#67e8f9"; ctx.lineWidth = 2;
+    hint.segments.forEach(function (s) { ctx.beginPath(); ctx.moveTo(s[0] / k, s[1] / k); ctx.lineTo(s[2] / k, s[3] / k); ctx.stroke(); });
+    if (hint.corners.length) {
+      ctx.strokeStyle = "#facc15"; ctx.lineWidth = 4; ctx.beginPath();
+      hint.corners.forEach(function (p, i) { if (i) ctx.lineTo(p[0] / k, p[1] / k); else ctx.moveTo(p[0] / k, p[1] / k); });
+      ctx.closePath(); ctx.stroke();
+    }
+  }
   if (prev && prev.ok) {
     ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 2;
     prev.segments.forEach(function (s) { ctx.beginPath(); ctx.moveTo(s[0] / k, s[1] / k); ctx.lineTo(s[2] / k, s[3] / k); ctx.stroke(); });
@@ -295,25 +346,26 @@ function preview() {
     });
 }
 
-function launch() {
+function launch(calibrationMode) {
   var g = {}; landmarks.forEach(function (l) { g[l.frame] = (g[l.frame] || 0) + 1; });
   var groups = Object.keys(g).filter(function (f) { return g[f] >= needCount(); });
-  if (!groups.length) { $("err").textContent = "Place au moins une série complète de repères."; return; }
-  if (["broadcast", "handheld"].includes(profile()) && groups.length < 2 && info.duration_ms > 1000) {
+  if (calibrationMode === "manual" && !groups.length) { $("err").textContent = "Place au moins une série complète de repères."; return; }
+  if (calibrationMode === "manual" && ["broadcast", "handheld"].includes(profile()) && groups.length < 2 && info.duration_ms > 1000) {
     $("err").textContent = "Ajoute une série de repères à un autre instant."; return;
   }
   const usable = landmarks.filter(l => g[l.frame] >= needCount());
   const selected = $("format").value;
   const players = +$("players").value;
   const format = selected === "custom" && players > 0 ? players + "x" + players : selected;
-  const body = { capture_profile: profile(), format, venue,
-    landmarks: usable.map(l => ({frame: l.frame, name: l.name, image: l.image, ground: l.ground})) };
-  $("launch").disabled = true;
+  const body = { capture_profile: profile(), format, venue, calibration_mode: calibrationMode,
+    landmarks: calibrationMode === "manual" ? usable.map(l => ({frame: l.frame, name: l.name, image: l.image, ground: l.ground})) : [] };
+  const buttons = [$("launch"), $("usePitch"), $("indicative")];
+  buttons.forEach(button => { button.disabled = true; });
   fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
     .then(r => r.json()).then(p => {
       if (!p.ok) throw new Error(p.message);
       go(4); poll();
-    }).catch(error => { $("err").textContent = error.message; $("launch").disabled = false; });
+    }).catch(error => { $("err").textContent = error.message; buttons.forEach(button => { button.disabled = false; }); });
 }
 
 function poll() {

@@ -902,9 +902,12 @@ class Calibrator:
 
         just_inited_with_landmarks = False
         anchor = self._take_anchor(index)
+        manual_anchor = bool(anchor and not all(mark.get("source") == "auto" for mark in anchor))
         if anchor is not None and self._apply_landmarks(anchor):
             self._needs_reinit = False
             just_inited_with_landmarks = True
+            if not manual_anchor:
+                self._method = "auto"
         elif self._needs_reinit and self._projection() is None and self._init_locked(frame_bgr, person_boxes):
             self._needs_reinit = False
             just_inited_with_landmarks = self._method == "landmarks"
@@ -950,7 +953,7 @@ class Calibrator:
         # Ancre de repères (C10) : les points touchés par l'utilisateur sont
         # la preuve la plus forte. Même si peu de lignes sont visibles à cet
         # instant, l'image est calibrée ; la prédiction repart de là.
-        if just_inited_with_landmarks and not calibrated:
+        if just_inited_with_landmarks and manual_anchor and not calibrated:
             calibrated, conf, source = True, ANCHOR_CONF, "reperes"
             self._last_solid, self._last_conf = index, ANCHOR_CONF
         # Perte de confiance immédiate : la pose existe mais ne recouvre plus

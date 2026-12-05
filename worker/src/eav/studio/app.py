@@ -388,6 +388,8 @@ class StudioApp:
                         artifact = (folder / name).resolve()
                         if name not in RENDER_FILES or folder not in artifact.parents or not artifact.is_file():
                             raise ValueError("Fichier introuvable.")
+                        if name in {"player.html", "studio.css"}:
+                            artifact = STATIC / name
                         if artifact.suffix == ".html":
                             # Les pages du lecteur vivent parfois plus d’une minute après l’accueil.
                             self._desktop_page(artifact)

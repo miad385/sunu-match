@@ -15,11 +15,18 @@
   <div id="banner" class="banner"></div>
   <div class="grid2">
     <div>
-      <div class="stage"><video id="video" controls playsinline preload="auto"></video><canvas id="over"></canvas></div>
-      <div class="row noprint" style="margin-top:8px">
-        <label><input type="checkbox" id="showOut" checked> Personnes hors du match (gris)</label>
-        <label><input type="checkbox" id="showIds" checked> Numéros de piste</label>
+      <div class="stage player-stage"><video id="video" controls playsinline preload="metadata"></video><canvas id="over" aria-hidden="true"></canvas></div>
+      <div class="player-tools noprint">
+        <div class="row">
+          <button type="button" class="primary" id="play" aria-controls="video">Lire la vidéo</button>
+          <button type="button" id="tracking" aria-pressed="true" aria-controls="over">Suivi des joueurs</button>
+        </div>
+        <div class="row" id="trackingOptions">
+          <label><input type="checkbox" id="showOut" checked> Personnes hors du match</label>
+          <label><input type="checkbox" id="showIds" checked> Numéros de piste</label>
+        </div>
         <span class="muted" id="calib"></span>
+        <p class="muted" id="videoStatus" role="status" hidden></p>
       </div>
       <div class="card" style="margin-top:12px"><h2>Vue 2D du terrain loué</h2>
         <div class="row noprint" style="margin-bottom:8px">Carte de chaleur :
@@ -27,7 +34,7 @@
         <canvas id="pitch2d" width="900" height="560" style="width:100%;border-radius:8px"></canvas></div>
     </div>
     <div>
-      <div class="card"><h2>En direct <span class="pill" id="clock">00:00</span></h2>
+      <div class="card"><h2>À l’instant lu <span class="pill" id="clock">00:00</span></h2>
         <div class="score"><span><span class="dot" style="background:#22c55e"></span><span id="gA">0</span></span>
           <span class="muted">–</span><span><span id="gB">0</span><span class="dot" style="background:#3b82f6;margin:0 0 0 6px"></span></span></div>
         <table id="live"></table>
@@ -49,7 +56,9 @@ var over = document.getElementById("over"), p2d = document.getElementById("pitch
 function $(id) { return document.getElementById(id); }
 
 $("vname").textContent = D.meta.video_name || "";
-video.src = D.meta.video;
+var tracking = true, animation = 0;
+var path = D.meta.video || "ingest/proxy.mp4";
+video.src = path;
 var q = D.quality;
 $("banner").className = "banner" + (q.indicative ? "" : " ok");
 $("banner").innerHTML = (q.indicative ? "<b>Chiffres indicatifs.</b> " : "<b>Données fiables.</b> ") +
@@ -58,11 +67,14 @@ $("banner").innerHTML = (q.indicative ? "<b>Chiffres indicatifs.</b> " : "<b>Don
 
 function draw() {
   var t = video.currentTime * 1000, k = C.frameAt(D.timeline, t);
-  over.width = video.videoWidth || D.meta.width; over.height = video.videoHeight || D.meta.height;
+  var width = video.videoWidth || D.meta.width, height = video.videoHeight || D.meta.height;
+  if (over.width !== width) over.width = width;
+  if (over.height !== height) over.height = height;
   var sx = over.width / D.meta.width, sy = over.height / D.meta.height, ctx = over.getContext("2d");
   ctx.clearRect(0, 0, over.width, over.height);
   var fr = k >= 0 ? D.timeline[k] : null;
-  if (fr && t - fr.t_ms < 400) {
+  if (fr && t - fr.t_ms >= 400) fr = null;
+  if (tracking && fr) {
     fr.boxes.forEach(function (b) {
       var lab = b[5]; if (lab === "hors" && !$("showOut").checked) return;
       ctx.strokeStyle = C.teamColor(lab); ctx.lineWidth = lab === "hors" ? 1 : 2.5;
@@ -72,19 +84,53 @@ function draw() {
     });
     if (fr.ball) { var b = fr.ball; ctx.strokeStyle = "#f97316"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc((b[0] + b[2]) / 2 * sx, (b[1] + b[3]) / 2 * sy, 9, 0, 7); ctx.stroke(); }
-    $("calib").textContent = fr.calibrated ? "image recalée sur le terrain" : "image non recalée : positions inconnues";
   }
+  $("calib").textContent = fr?.calibrated ? "Image recalée sur le terrain" : "Positions sur le terrain indisponibles à cet instant";
   drawPitch(fr);
   live(t);
-  requestAnimationFrame(draw);
 }
+
+function playbackStatus(message) {
+  $("videoStatus").hidden = !message;
+  $("videoStatus").textContent = message;
+}
+function play() {
+  return video.play().catch(function () {
+    playbackStatus("Lecture indisponible. Rouvre cette analyse depuis l’accueil du Studio.");
+  });
+}
+function nextFrame() {
+  draw();
+  if (!video.paused && !video.ended) animation = requestAnimationFrame(nextFrame);
+}
+function updatePlayback() {
+  cancelAnimationFrame(animation);
+  $("play").textContent = video.paused ? "Lire la vidéo" : "Mettre en pause";
+  nextFrame();
+}
+$("play").onclick = function () { if (video.paused) void play(); else video.pause(); };
+$("tracking").onclick = function () {
+  tracking = !tracking;
+  $("tracking").setAttribute("aria-pressed", String(tracking));
+  $("trackingOptions").hidden = !tracking;
+  over.hidden = !tracking;
+  draw();
+};
+["loadeddata", "seeked"].forEach(function (name) { video.addEventListener(name, draw); });
+["play", "pause", "ended"].forEach(function (name) { video.addEventListener(name, updatePlayback); });
+video.addEventListener("waiting", function () { playbackStatus("Chargement de la vidéo…"); });
+video.addEventListener("playing", function () { playbackStatus(""); });
+video.addEventListener("error", function () {
+  playbackStatus("Le fichier vidéo est indisponible. Rouvre l’analyse depuis le Studio.");
+});
+["showOut", "showIds", "heat"].forEach(function (id) { $(id).addEventListener("change", draw); });
 
 function drawPitch(fr) {
   var ctx = p2d.getContext("2d"), xf = C.drawPitch2D(ctx, D, p2d.width, p2d.height);
   var h = $("heat").value;
   if (h && D.team_stats[h]) C.drawHeat(ctx, D.team_stats[h].heatmap, p2d.width, p2d.height, C.teamColor(h));
   if (!xf || !fr) return;
-  Object.keys(fr.xy).forEach(function (tid) {
+  Object.keys(fr.xy || {}).forEach(function (tid) {
     var p = fr.xy[tid], team = (D.teams[tid] || {}).team;
     ctx.fillStyle = C.teamColor(team); ctx.beginPath(); ctx.arc(xf.tx(p[0]), xf.ty(p[1]), 7, 0, 7); ctx.fill();
     if (fr.carrier === +tid) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
@@ -100,8 +146,10 @@ function live(t) {
   function row(lbl, a, b) { return "<tr><td>" + lbl + "</td><td class='num'>" + a + "</td><td class='num'>" + b + "</td></tr>"; }
   $("live").innerHTML = "<tr><th></th><th class='num'>A</th><th class='num'>B</th></tr>" +
     row("Possession", C.fmtValue(s.possession.A, "%"), C.fmtValue(s.possession.B, "%")) +
-    row("Passes réussies", s.A.passes, s.B.passes) + row("Passes perdues", s.A.passes_failed, s.B.passes_failed) +
-    row("Tirs", s.A.shots, s.B.shots) + row("xG (estimation)", s.A.xg, s.B.xg);
+    (D.template_local && q.calibrated_rate > 0
+      ? row("Passes réussies", s.A.passes, s.B.passes) + row("Passes perdues", s.A.passes_failed, s.B.passes_failed) +
+        row("Tirs", s.A.shots, s.B.shots) + row("xG (estimation)", s.A.xg, s.B.xg)
+      : row("Passes, tirs et xG", "—", "—"));
 }
 
 $("events").innerHTML = D.events.map(function (e) {
@@ -111,7 +159,7 @@ $("events").innerHTML = D.events.map(function (e) {
     " — " + name + (e.track_id != null ? " (#" + e.track_id + ")" : "") + " <span class='pill'>" + Math.round(e.confidence * 100) + " %</span></div>";
 }).join("") || "<span class='muted'>Aucun événement détecté.</span>";
 $("events").addEventListener("click", function (ev) {
-  var d = ev.target.closest("div[data-t]"); if (d) { video.currentTime = Math.max(0, +d.dataset.t / 1000 - 2); video.play(); }
+  var d = ev.target.closest("div[data-t]"); if (d) { video.currentTime = Math.max(0, +d.dataset.t / 1000 - 2); void play(); }
 });
 
 $("teams").innerHTML = "<tr><th>Piste</th><th>Équipe</th><th class='num'>Temps</th><th class='num'>Confiance</th></tr>" +
@@ -134,7 +182,7 @@ function saveTeams() {
     });
 }
 
-requestAnimationFrame(draw);
+draw();
 </script>
 </body>
 </html>

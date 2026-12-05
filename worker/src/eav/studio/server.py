@@ -53,6 +53,7 @@ class StudioState:
         self.home_url = '/'
         self.last_activity = 0.0
         self.progress: dict[str, Any] = {}
+        self.pitch_proposal: tuple[dict, str, dict] | None = None
 
 
 def frame_jpeg(proxy: Path, t_ms: float, max_width: int = 1280) -> bytes:
@@ -320,6 +321,22 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                     self._json(preview_segments(body["venue"], body["landmarks"],
                                                 state.info["width"], state.info["height"]))
                     return
+                if url.path == "/api/pitch-proposal":
+                    from ..calibration import VenueMap
+                    from .pitch_proposal import suggest_on_proxy
+
+                    venue = body["venue"]
+                    profile = body["capture_profile"]
+                    vm = VenueMap.from_json(venue)
+                    if not (10 <= vm.length_m <= 130 and 5 <= vm.width_m <= 100):
+                        raise ValueError("Vérifie les dimensions du terrain.")
+                    if state.phase != "setup":
+                        raise ValueError("La configuration du match est fermée.")
+                    proposal = suggest_on_proxy(state.proxy, vm, state.info["duration_ms"],
+                                                state.info["fps"], float(body.get("t_ms") or 0))
+                    state.pitch_proposal = (venue, profile, proposal)
+                    self._json(proposal)
+                    return
                 if url.path == "/api/config":
                     with state.lock:
                         if state.phase != "setup":
@@ -328,8 +345,18 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                         if state.desktop:
                             from .match import validate_configuration
 
+                            landmarks = body.get("landmarks") or []
+                            for landmark in landmarks:
+                                landmark.pop("source", None)
+                            mode = body.get("calibration_mode")
+                            if mode == "automatic":
+                                cached = state.pitch_proposal
+                                if not cached or cached[:2] != (body["venue"], body["capture_profile"]):
+                                    raise ValueError("Relance la reconnaissance après modification du terrain.")
+                                body["landmarks"] = cached[2]["landmarks"]
+                                body["venue"].pop("spot", None)
                             groups = validate_configuration(body, state.info["duration_ms"])
-                            for series in groups:
+                            for series in groups if mode != "automatic" else []:
                                 preview = preview_segments(body["venue"], series,
                                                            state.info["width"], state.info["height"])
                                 if not preview["ok"] or preview["error_px"] >= 15:
