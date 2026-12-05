@@ -1,8 +1,22 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
+function buildRevision(): string {
+  const netlifyRevision = process.env.COMMIT_REF
+  if (netlifyRevision && /^[a-f0-9]{12,40}$/i.test(netlifyRevision)) return netlifyRevision.slice(0, 12)
+  try {
+    const revision = execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8' }).trim()
+    const changes = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' })
+    return changes ? `${revision}+local` : revision
+  } catch {
+    return 'indisponible'
+  }
+}
+
 export default defineConfig({
+  define: { 'import.meta.env.VITE_SUNU_BUILD': JSON.stringify(buildRevision()) },
   plugins: [
     react(),
     VitePWA({

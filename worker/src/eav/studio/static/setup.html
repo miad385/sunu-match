@@ -46,6 +46,7 @@
       <option value="none">Aucune</option><option value="custom" hidden>Complexe personnalisé</option></select></label>
     <button id="zone" onclick="mode='zone'">Tracer le terrain loué (2 coins)</button>
     <button id="spot" onclick="mode='spot'">Placer la caméra</button>
+    <label id="cameraHeight" hidden>Hauteur de la caméra (m) <input id="height" type="number" min="0.1" step="0.1" value="1.6" required></label>
     <label id="unknownSpot"><input type="checkbox" id="nospot"> Poste inconnu</label>
   </div>
   <canvas id="schema" width="420" height="640" style="max-width:100%;background:#14532d;border-radius:8px;margin-top:10px"></canvas>
@@ -58,40 +59,57 @@
   <h2>3. Recaler le terrain</h2>
   <div class="row">
     <button type="button" class="primary" id="findPitch" onclick="proposePitch()">Reconnaître les lignes</button>
+    <button type="button" id="showProposal" hidden>Voir le meilleur instant</button>
     <button type="button" id="usePitch" hidden onclick="launch('automatic')">Analyser avec cette proposition</button>
   </div>
   <p class="muted" id="proposalStatus" role="status"></p>
   <p class="muted" id="need"></p>
   <div class="row">Instant : <input type="range" id="t" min="0" max="1000" value="0" style="flex:1">
     <span id="tlabel">00:00</span> <button onclick="loadFrame()">Charger l'image</button></div>
+  <p class="muted" id="frameStatus" role="status"></p>
   <div class="row" style="margin:8px 0">Repère à toucher :
     <select id="lmName"></select>
     <button onclick="undo()">Annuler le dernier point</button>
     <button onclick="preview()">Vérifier les lignes</button>
-    <span id="err" class="pill"></span></div>
+    <span id="err" class="pill" role="status"></span></div>
+  <div class="row">
+    <label style="color:#67e8f9"><input type="checkbox" id="showDetected" checked> Lignes détectées</label>
+    <label style="color:#facc15"><input type="checkbox" id="showContour" checked> Contour proposé</label>
+    <label style="color:#86efac"><input type="checkbox" id="showProjection" checked> Gabarit de mes repères</label>
+  </div>
   <div class="grid2">
     <div class="stage" id="stage"><img id="frame" alt=""><canvas id="over"></canvas></div>
     <div><canvas id="mini" width="300" height="460" style="width:100%;background:#14532d;border-radius:8px"></canvas>
       <p class="muted">Le repère choisi clignote sur le schéma. Instants déjà posés :</p>
       <div id="groups" class="muted"></div></div>
   </div>
+  <p class="muted" id="draftStatus" role="status"></p>
   <div class="row">
     <button onclick="go(2)">Retour</button>
     <button id="launch" onclick="launch('manual')">Analyser avec mes repères</button>
     <button id="indicative" onclick="launch('indicative')">Analyser sans mesures de terrain</button>
   </div>
+  <p id="launchStatus" role="alert"></p>
 </div></section>
 
 <section class="step" id="s4"><div class="card">
   <h2>4. Analyse</h2>
-  <p id="status">Analyse en cours… La détection tourne sur la carte graphique : compte environ
-    1 minute de calcul par minute de vidéo.</p>
+  <h3 id="analysisStage">Démarrage</h3>
+  <progress id="analysisProgress" max="100" aria-label="Avancement de l’étape" style="width:100%"></progress>
+  <p id="status" role="status" aria-live="polite"></p>
+  <p id="analysisTiming" class="muted"></p>
+  <button id="analysisCancel" hidden>Interrompre l’analyse</button>
+  <details id="analysisDetails" hidden><summary>Détails de l’erreur</summary>
+    <pre id="analysisJournal" style="white-space:pre-wrap"></pre>
+  </details>
 </div></section>
 </main>
 <script>
 "use strict";
 var info = null, venue = null, mode = null, zoneClicks = [], landmarks = [], frameMs = 0;
-var proposal = null, proposalVersion = 0;
+var proposal = null, proposalVersion = 0, projection = null, previewVersion = 0;
+var step = 1, frameLoaded = false, launching = false, processing = false, draftWrite = Promise.resolve();
+var processingSince = null;
 var schemaSegments = [];
 function profile() { return document.querySelector("input[name=cap]:checked").value; }
 function area() { return document.querySelector("input[name=area]:checked").value; }
@@ -110,6 +128,7 @@ async function updateGeometry() {
 }
 
 function applyFormat() {
+  if (!info) return;
   const format = $("format").value;
   $("customCount").hidden = format !== "custom";
   if (info.venue) return;
@@ -122,8 +141,11 @@ $("format").addEventListener("change", applyFormat);
 document.querySelectorAll("input[name=cap]").forEach(input => input.addEventListener("change", () => {
   $("profileHelp").textContent = info.profiles[profile()];
 }));
-["L", "W", "marking", "nospot"].forEach(id => $(id).addEventListener("change", () => {
+document.querySelectorAll("input[name=cap], input[name=area], #format, #players").forEach(input =>
+  input.addEventListener("change", () => { if (info) { buildVenue(); saveDraft(); } }));
+["L", "W", "marking", "nospot", "height"].forEach(id => $(id).addEventListener("change", () => {
   buildVenue(); updateGeometry().then(drawSchema).catch(error => alert(error.message));
+  saveDraft();
 }));
 
 var NAMES = { corner_nw: "coin nord-ouest", corner_ne: "coin nord-est", corner_se: "coin sud-est",
@@ -139,12 +161,35 @@ async function go(n) {
     buildVenue();
     if (!dimensionsValid()) { alert("Vérifie les dimensions du terrain."); return; }
     if (n === 3 && !venueReady()) { alert("Trace le terrain loué (2 coins) avant de continuer."); return; }
+    if (n === 3 && venue.spot && !$("height").checkValidity()) {
+      $("height").reportValidity(); return;
+    }
     try { await updateGeometry(); } catch (error) { alert(error.message); return; }
   }
+  step = n;
   document.querySelectorAll(".step").forEach(function (s) { s.classList.remove("on"); });
   $("s" + n).classList.add("on");
   if (n === 2) drawSchema();
   if (n === 3) enterLandmarks();
+  if (n !== 4) saveDraft();
+}
+
+function saveDraft() {
+  if (!info || processing) return;
+  const snapshot = JSON.stringify({step, venue, landmarks, zone_clicks: zoneClicks, frame_ms: frameMs,
+    camera: profile(), area: area(), format: $("format").value, players: $("players").value,
+    no_spot: $("nospot").checked});
+  $("draftStatus").textContent = "Enregistrement des repères sur ce PC…";
+  draftWrite = draftWrite.then(async () => {
+    try {
+      const response = await fetch("/api/draft", {method: "POST", keepalive: snapshot.length < 30_000,
+        headers: {"Content-Type": "application/json"}, body: snapshot});
+      if (!response.ok) throw new Error();
+      $("draftStatus").textContent = "Brouillon enregistré sur ce PC.";
+    } catch {
+      $("draftStatus").textContent = "Le brouillon n’a pas pu être enregistré. Laisse cette fenêtre ouverte et réessaie.";
+    }
+  });
 }
 
 function venueReady() { return venue && venue.pitch_polygon_m && venue.pitch_polygon_m.length >= 4; }
@@ -163,6 +208,8 @@ function buildVenue() {
     venue.pitch_polygon_m = x1 > x0 && y1 > y0 ? [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] : [];
   } else if (!info.venue) venue.pitch_polygon_m = [];
   if ($("nospot").checked || profile() === "overhead") delete venue.spot;
+  $("cameraHeight").hidden = !venue.spot;
+  if (venue.spot && $("height").checkValidity()) venue.spot.height_m = +$("height").value;
 }
 
 function schemaXf(cv) {
@@ -212,10 +259,12 @@ $("schema").addEventListener("click", function (ev) {
   buildVenue();
   if (mode === "spot") {
     $("nospot").checked = false;
-    venue.spot = { x_m: Math.round(x * 10) / 10, y_m: Math.round(y * 10) / 10, height_m: 1.6 };
+    venue.spot = {x_m: Math.round(x * 10) / 10, y_m: Math.round(y * 10) / 10, height_m: +$("height").value};
+    $("cameraHeight").hidden = false;
   }
   else { zoneClicks.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10]); if (zoneClicks.length > 2) zoneClicks = zoneClicks.slice(-2); buildVenue(); }
   updateGeometry().then(drawSchema).catch(error => alert(error.message));
+  saveDraft();
 });
 
 function needCount() { return venue && venue.spot && profile() !== "overhead" ? 3 : 4; }
@@ -229,15 +278,19 @@ function enterLandmarks() {
     (venue.spot ? "poste de caméra connu" : "poste inconnu") + "), jamais 3 alignés. " +
     info.profiles[profile()];
   $("t").max = Math.max(0, info.duration_ms - 50);
-  if (!$("frame").src) loadFrame();
+  if (!$("frame").getAttribute("src")) {
+    $("t").value = frameMs;
+    loadFrame();
+  } else { listGroups(); void preview(false); }
   drawMini();
-  if ($("marking").value !== "none") void proposePitch();
+  if (!proposal && !landmarks.length && $("marking").value !== "none") void proposePitch();
 }
 
 async function proposePitch() {
   const version = ++proposalVersion;
   proposal = null;
   $("usePitch").hidden = true;
+  $("showProposal").hidden = true;
   $("findPitch").disabled = true;
   $("proposalStatus").textContent = "Recherche des marquages à plusieurs instants…";
   try {
@@ -250,14 +303,20 @@ async function proposePitch() {
     proposal = data.frames;
     const accepted = proposal.filter(frame => frame.corners.length === 4);
     const required = ["broadcast", "handheld"].includes(profile()) && info.duration_ms > 1000 ? 2 : 1;
-    const best = [...proposal].sort((a, b) => b.confidence - a.confidence || b.segments.length - a.segments.length)[0];
+    const best = [...(accepted.length ? accepted : proposal)].sort((a, b) =>
+      b.confidence - a.confidence || b.segments.length - a.segments.length)[0];
     $("usePitch").hidden = accepted.length < required;
     $("proposalStatus").textContent = accepted.length >= required
       ? `Contour proposé à ${accepted.length} instant(s). Concordance maximale des lignes ${Math.round(best.confidence * 100)} %. Vérifie le tracé avant de l’utiliser.`
       : best?.segments.length
         ? "Lignes visibles surlignées. Le contour complet reste incertain. Ajoute tes repères ou lance l’analyse sans mesures de terrain."
         : "Les lignes sont trop peu visibles. Ajoute tes repères ou lance l’analyse sans mesures de terrain.";
-    if (best) { $("t").value = best.t_ms; $("tlabel").textContent = StudioFmt(best.t_ms); loadFrame(); }
+    if (best?.segments.length || best?.corners.length) {
+      $("showProposal").hidden = false;
+      $("showProposal").onclick = () => showInstant(best.t_ms);
+      if (!landmarks.length) showInstant(best.t_ms);
+      else drawOverlay();
+    }
   } catch (error) {
     if (version === proposalVersion) $("proposalStatus").textContent = error.message || "Reconnaissance indisponible.";
   } finally {
@@ -268,12 +327,29 @@ async function proposePitch() {
 function drawMini() { drawPitchSchema($("mini"), $("lmName").value); }
 $("lmName").addEventListener("change", drawMini);
 $("t").addEventListener("input", function () { $("tlabel").textContent = StudioFmt(+this.value); });
+$("t").addEventListener("change", loadFrame);
+["showDetected", "showContour", "showProjection"].forEach(id => $(id).addEventListener("change", drawOverlay));
 function StudioFmt(ms) { var s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }
+
+function showInstant(ms) { $("t").value = ms; loadFrame(); }
 
 function loadFrame() {
   frameMs = +$("t").value;
-  $("frame").onload = function () { sizeOverlay(); drawOverlay(); };
+  $("tlabel").textContent = StudioFmt(frameMs);
+  $("frameStatus").textContent = "Chargement de l’image…";
+  $("err").textContent = "";
+  frameLoaded = false;
+  projection = null;
+  previewVersion++;
+  drawOverlay();
+  $("frame").onload = function () {
+    frameLoaded = true;
+    $("frameStatus").textContent = "Image à " + StudioFmt(frameMs);
+    sizeOverlay(); drawOverlay(); listGroups(); void preview(false);
+  };
+  $("frame").onerror = () => { $("frameStatus").textContent = "Image indisponible à cet instant. Choisis un autre instant."; };
   $("frame").src = "/api/frame.jpg?t_ms=" + frameMs + "&_=" + Date.now();
+  saveDraft();
 }
 
 function sizeOverlay() { var img = $("frame"), cv = $("over"); cv.width = img.naturalWidth; cv.height = img.naturalHeight; }
@@ -282,6 +358,7 @@ function frameIndex(ms) { return Math.round(ms / 1000 * info.fps); }
 function current() { var f = frameIndex(frameMs); return landmarks.filter(function (l) { return l.frame === f; }); }
 
 $("over").addEventListener("click", function (ev) {
+  if (!frameLoaded || launching || !info.landmark_names[$("lmName").value]) return;
   var cv = this, r = cv.getBoundingClientRect(), k = scale();
   var u = (ev.clientX - r.left) * cv.width / r.width * k, v = (ev.clientY - r.top) * cv.height / r.height * k;
   var name = $("lmName").value, f = frameIndex(frameMs);
@@ -289,31 +366,38 @@ $("over").addEventListener("click", function (ev) {
   landmarks.push({ frame: f, t_ms: frameMs, name: name, image: [Math.round(u * 10) / 10, Math.round(v * 10) / 10],
                    ground: info.landmark_names[name] });
   var sel = $("lmName"); if (sel.selectedIndex < sel.options.length - 1) sel.selectedIndex += 1;
-  drawMini(); drawOverlay(); listGroups();
+  projection = null;
+  drawMini(); drawOverlay(); listGroups(); saveDraft(); void preview(false);
 });
 
 function undo() { var f = frameIndex(frameMs), cur = current(); if (!cur.length) return;
   var last = cur[cur.length - 1]; landmarks = landmarks.filter(function (l) { return l !== last; });
-  drawOverlay(null); listGroups(); }
+  projection = null;
+  drawOverlay(); listGroups(); saveDraft(); void preview(false); }
 
-function drawOverlay(prev) {
+function drawOverlay() {
   var cv = $("over"), ctx = cv.getContext("2d"), k = scale();
   ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!frameLoaded) return;
   var hint = proposal?.find(function (row) { return row.t_ms === frameMs; });
-  if (!prev && hint && Number.isFinite(k)) {
-    ctx.strokeStyle = "#67e8f9"; ctx.lineWidth = 2;
-    hint.segments.forEach(function (s) { ctx.beginPath(); ctx.moveTo(s[0] / k, s[1] / k); ctx.lineTo(s[2] / k, s[3] / k); ctx.stroke(); });
-    if (hint.corners.length) {
+  if (hint && Number.isFinite(k)) {
+    if ($("showDetected").checked) {
+      ctx.strokeStyle = "#67e8f9"; ctx.lineWidth = 3;
+      hint.segments.forEach(function (s) { ctx.beginPath(); ctx.moveTo(s[0] / k, s[1] / k); ctx.lineTo(s[2] / k, s[3] / k); ctx.stroke(); });
+    }
+    if ($("showContour").checked && hint.corners.length) {
       ctx.strokeStyle = "#facc15"; ctx.lineWidth = 4; ctx.beginPath();
       hint.corners.forEach(function (p, i) { if (i) ctx.lineTo(p[0] / k, p[1] / k); else ctx.moveTo(p[0] / k, p[1] / k); });
       ctx.closePath(); ctx.stroke();
     }
   }
-  if (prev && prev.ok) {
-    ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.lineWidth = 2;
-    prev.segments.forEach(function (s) { ctx.beginPath(); ctx.moveTo(s[0] / k, s[1] / k); ctx.lineTo(s[2] / k, s[3] / k); ctx.stroke(); });
-    if (prev.zone.length) { ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 3; ctx.beginPath();
-      prev.zone.forEach(function (p, i) { if (i) ctx.lineTo(p[0] / k, p[1] / k); else ctx.moveTo(p[0] / k, p[1] / k); });
+  if (projection?.ok && $("showProjection").checked) {
+    ctx.strokeStyle = projection.error_px >= 15 ? "#fb923c" : "#86efac"; ctx.lineWidth = 3;
+    ctx.setLineDash([8, 4]);
+    projection.segments.forEach(function (s) { ctx.beginPath(); ctx.moveTo(s[0] / k, s[1] / k); ctx.lineTo(s[2] / k, s[3] / k); ctx.stroke(); });
+    ctx.setLineDash([]);
+    if (projection.zone.length) { ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 3; ctx.beginPath();
+      projection.zone.forEach(function (p, i) { if (i) ctx.lineTo(p[0] / k, p[1] / k); else ctx.moveTo(p[0] / k, p[1] / k); });
       ctx.closePath(); ctx.stroke(); }
   }
   var z = cv.width / Math.max(1, cv.getBoundingClientRect().width);  // taille constante à l'écran
@@ -326,32 +410,54 @@ function drawOverlay(prev) {
 }
 
 function listGroups() {
-  var g = {}; landmarks.forEach(function (l) { g[l.t_ms] = (g[l.t_ms] || 0) + 1; });
-  $("groups").innerHTML = Object.keys(g).sort(function (a, b) { return a - b; }).map(function (t) {
-    var ok = g[t] >= needCount();
-    return "<div>" + StudioFmt(+t) + " : " + g[t] + " repère(s) " + (ok ? "✓" : "— il en manque") + "</div>";
-  }).join("") || "Aucun pour l'instant.";
+  const groups = new Map();
+  for (const point of landmarks) {
+    const group = groups.get(point.frame) || {time: point.t_ms, count: 0};
+    group.count++;
+    groups.set(point.frame, group);
+  }
+  $("groups").replaceChildren();
+  if (!groups.size) $("groups").textContent = "Aucun pour l’instant.";
+  for (const {time, count} of [...groups.values()].sort((a, b) => a.time - b.time)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `${StudioFmt(time)} · ${count} repère(s)${count < needCount() ? " · incomplet" : ""}`;
+    button.onclick = () => showInstant(time);
+    $("groups").append(button);
+  }
 }
 
-function preview() {
-  var cur = current();
-  if (cur.length < needCount()) { $("err").textContent = "Il faut " + needCount() + " repères à cet instant."; return; }
-  fetch("/api/preview", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ venue: venue, landmarks: cur }) })
-    .then(function (r) { return r.json(); }).then(function (p) {
-      $("err").textContent = !p.ok ? p.message : p.error_px > 15
-        ? "Écart de " + p.error_px + " px : un repère est sans doute mal placé ou mal nommé. Annule-le et recommence."
-        : "Écart des repères : " + p.error_px + " px — vérifie que les lignes blanches tombent juste.";
-      drawOverlay(p);
-    });
+async function preview(explicit = true) {
+  const version = ++previewVersion;
+  const cur = current();
+  if (!frameLoaded || cur.length < needCount()) {
+    $("err").textContent = explicit || cur.length ? `Repères à ${StudioFmt(frameMs)} : ${cur.length}/${needCount()}.` : "";
+    return;
+  }
+  if (explicit) $("showProjection").checked = true;
+  $("err").textContent = "Vérification du gabarit…";
+  try {
+    const response = await fetch("/api/preview", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({venue, landmarks: cur})});
+    const result = await response.json();
+    if (version !== previewVersion) return;
+    projection = result;
+    $("err").textContent = !result.ok ? result.message : result.error_px >= 15
+      ? `Écart de ${result.error_px} px. Vérifie les repères et le gabarit orange.`
+      : `Écart de ${result.error_px} px à ${StudioFmt(frameMs)}. Vérifie que le gabarit vert suit les lignes peintes.`;
+    drawOverlay();
+  } catch {
+    if (version === previewVersion) $("err").textContent = "Vérification des lignes indisponible. Réessaie.";
+  }
 }
 
-function launch(calibrationMode) {
+async function launch(calibrationMode) {
+  if (launching || processing) return;
   var g = {}; landmarks.forEach(function (l) { g[l.frame] = (g[l.frame] || 0) + 1; });
   var groups = Object.keys(g).filter(function (f) { return g[f] >= needCount(); });
-  if (calibrationMode === "manual" && !groups.length) { $("err").textContent = "Place au moins une série complète de repères."; return; }
+  if (calibrationMode === "manual" && !groups.length) { $("launchStatus").textContent = "Place au moins une série complète de repères."; return; }
   if (calibrationMode === "manual" && ["broadcast", "handheld"].includes(profile()) && groups.length < 2 && info.duration_ms > 1000) {
-    $("err").textContent = "Ajoute une série de repères à un autre instant."; return;
+    $("launchStatus").textContent = "Ajoute une série de repères à un autre instant."; return;
   }
   const usable = landmarks.filter(l => g[l.frame] >= needCount());
   const selected = $("format").value;
@@ -360,24 +466,87 @@ function launch(calibrationMode) {
   const body = { capture_profile: profile(), format, venue, calibration_mode: calibrationMode,
     landmarks: calibrationMode === "manual" ? usable.map(l => ({frame: l.frame, name: l.name, image: l.image, ground: l.ground})) : [] };
   const buttons = [$("launch"), $("usePitch"), $("indicative")];
+  launching = true;
+  $("launchStatus").textContent = "Vérification des repères et préparation du lancement…";
   buttons.forEach(button => { button.disabled = true; });
-  fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-    .then(r => r.json()).then(p => {
-      if (!p.ok) throw new Error(p.message);
-      go(4); poll();
-    }).catch(error => { $("err").textContent = error.message; buttons.forEach(button => { button.disabled = false; }); });
+  try {
+    await draftWrite;
+    const response = await fetch("/api/config", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body)});
+    const result = await response.json();
+    if (response.status !== 409 && !result.ok) throw new Error(result.message);
+    displayStatus({phase: "analysing", message: "Analyse acceptée. Démarrage du détecteur local…"});
+  } catch (error) {
+    $("launchStatus").textContent = error.message || "Lancement non confirmé. Vérifie que le Studio est ouvert.";
+  } finally {
+    launching = false;
+    buttons.forEach(button => { button.disabled = processing; });
+  }
 }
 
-function poll() {
-  fetch("/api/status").then(function (r) { return r.json(); }).then(function (s) {
-    $("status").textContent = s.message;
-    if (s.phase === "ready") { location.href = "/player.html"; return; }
-    if (s.phase !== "error") setTimeout(poll, 3000);
-  });
+function displayStatus(s) {
+  if (s.phase === "ready") { location.replace("/player.html"); return; }
+  if (s.phase === "setup") return;
+  processingSince ??= Date.now();
+  processing = s.phase === "analysing";
+  if (step !== 4) void go(4);
+  $("analysisStage").textContent = s.stage || (processing ? "1/4 · Démarrage" : "Analyse arrêtée");
+  $("status").textContent = s.message;
+  $("analysisProgress").hidden = !processing;
+  if (s.percent == null) $("analysisProgress").removeAttribute("value");
+  else $("analysisProgress").value = s.percent;
+  $("analysisTiming").textContent = processing ? [s.percent == null ? null : `${s.percent} % de cette étape`,
+    `Suivi ouvert depuis ${StudioFmt(Date.now() - processingSince)}`,
+    s.remaining_s == null ? null : `Environ ${StudioFmt(s.remaining_s * 1000)} pour cette étape`].filter(Boolean).join(" · ")
+    : "Le dossier reste sur ce PC. Reviens à l’accueil pour reprendre la configuration.";
+  $("analysisCancel").hidden = !info?.desktop || !processing;
+  $("analysisDetails").hidden = !s.journal;
+  $("analysisJournal").textContent = s.journal || "";
 }
 
-fetch("/api/setup").then(function (r) { return r.json(); }).then(function (d) {
+function restorePreviousConfig(config) {
+  if (!config?.venue) return null;
+  const {venue, format} = config;
+  const polygon = venue.pitch_polygon_m || [];
+  const xs = polygon.map(p => p[0]), ys = polygon.map(p => p[1]);
+  const bounds = polygon.length ? [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]] : [];
+  const whole = bounds.length && bounds[0][0] === 0 && bounds[0][1] === 0 &&
+    bounds[1][0] === venue.width_m && bounds[1][1] === venue.length_m;
+  const restored = ["automatic", "indicative"].includes(config.calibration_mode) ? [] :
+    (config.landmarks || []).map(point => ({...point, t_ms: Math.round(point.frame / info.fps * 1000)}));
+  return {step: 3, venue, area: whole ? "whole" : "rental", zone_clicks: bounds,
+    camera: config.capture_profile, format: format in info.formats ? format : "custom",
+    players: format?.split("x")[0], landmarks: restored, frame_ms: restored[0]?.t_ms || 0};
+}
+
+$("analysisCancel").onclick = async () => {
+  $("analysisCancel").disabled = true;
+  try {
+    const response = await fetch("/api/cancel", {method: "POST"});
+    if (!response.ok) throw new Error();
+    $("analysisCancel").textContent = "Interruption demandée…";
+  } catch {
+    $("analysisCancel").disabled = false;
+    $("status").textContent = "Demande d’interruption non reçue. Réessaie.";
+  }
+};
+
+async function poll() {
+  try {
+    const response = await fetch("/api/status", {cache: "no-store"});
+    if (!response.ok) throw new Error();
+    const state = await response.json();
+    displayStatus(state);
+    if (["ready", "error", "interrupted"].includes(state.phase)) return;
+  } catch {
+    if (step === 4) $("status").textContent = "Le Studio ne répond plus. Tentative de reconnexion…";
+  }
+  setTimeout(poll, 1500);
+}
+
+fetch("/api/setup").then(function (r) { return r.json(); }).then(async function (d) {
   info = d; $("vname").textContent = d.video_name || "";
+  if (d.phase !== "setup") { void poll(); return; }
   const requested = (d.format || "").replace("v", "x");
   if (requested in d.formats) $("format").value = requested;
   applyFormat();
@@ -385,12 +554,35 @@ fetch("/api/setup").then(function (r) { return r.json(); }).then(function (d) {
     venue = d.venue;
     $("L").value = venue.length_m; $("W").value = venue.width_m;
     $("marking").value = venue.marking_template;
+    if (venue.spot) $("height").value = venue.spot.height_m;
     $("L").readOnly = true; $("W").readOnly = true; $("marking").disabled = true;
     $("L").min = 10; $("L").max = 130; $("W").min = 5; $("W").max = 100;
     $("venueInfo").textContent = "Complexe enregistré. Choisis si le match occupe tout le terrain.";
   }
+  const draft = d.draft || restorePreviousConfig(d.previous_config);
+  if (draft) {
+    const selectRadio = (name, value) => {
+      const input = [...document.querySelectorAll(`input[name=${name}]`)].find(input => input.value === value);
+      if (input) input.checked = true;
+    };
+    selectRadio("cap", draft.camera); selectRadio("area", draft.area);
+    if (draft.format in d.formats) { $("format").value = draft.format; applyFormat(); }
+    $("players").value = draft.players || "";
+    $("nospot").checked = Boolean(draft.no_spot);
+    if (draft.venue) {
+      venue = draft.venue;
+      $("L").value = venue.length_m; $("W").value = venue.width_m;
+      $("marking").value = venue.marking_template;
+      if (venue.spot) $("height").value = venue.spot.height_m;
+    }
+    zoneClicks = draft.zone_clicks || [];
+    landmarks = draft.landmarks || [];
+    frameMs = Number(draft.frame_ms) || 0;
+    if (draft.step === 2 || draft.step === 3) await go(draft.step);
+  }
   $("profileHelp").textContent = d.profiles[profile()];
   $("matchNext").disabled = false;
+  void poll();
 }).catch(() => { $("profileHelp").textContent = "Configuration indisponible. Rouvre la vidéo depuis le Studio."; });
 </script>
 </body>

@@ -1,5 +1,15 @@
 # PASSATION — le bâton du relais
 
+## 05/12/2026 — Reprendre les repères et suivre l’analyse
+
+Le Studio a deux raccourcis Windows. Utiliser **SUNU MATCH Studio Alpha**, relié à `C:/dev/sunu-match-accueil`. Le raccourci **SUNU MATCH** ouvre la PWA d’aperçu Netlify. Le commit apparaît dans l’accueil du Studio et le pied de page de la PWA. Le suffixe `+local` indique des modifications suivies non commitées.
+
+Le dossier `videoplayback_20261205-1112` contient l’aperçu de 99 min 27 s, mais aucun fichier de repères de cette tentative. Dans **Mes analyses**, choisir **Reprendre la configuration** et, si demandé, sélectionner `videoplayback.mp4` dans Téléchargements. La durée du fichier source et celle de l’archive concordent. La reprise réutilise l’aperçu. Les nouvelles saisies sont écrites dans `brouillon.json`, séparé de la configuration validée. Si le poste de caméra est connu, renseigner sa hauteur réelle. Le gabarit vert se projette après une série complète et indique son écart. Les lignes détectées et le contour automatique ont leurs propres calques. Un instant enregistré peut être rouvert depuis la liste.
+
+La recette HTTP couvre une écriture de configuration impossible suivie d’un nouvel essai, et la restauration de repères à deux instants. Dans le navigateur, sur un terrain de synthèse, le gabarit a suivi les lignes aux deux instants. Une barre à 37 % et son étape ont été retrouvées après rechargement. L’erreur simulée et ses détails ont été affichés. Ce contrôle ne valide ni la qualité des repères du match réel ni une exécution GPU intégrale.
+
+Pour l’alignement en ligne, le site officiel renvoyait une 404 sans session lors du contrôle et la PWA installée ouvrait l’aperçu privé. Les résultats d’analyse locaux ne sont pas synchronisés. Le lecteur web consomme actuellement les aperçus et manifestes servis par le bucket privé Supabase `proxies`. L’aperçu intégral fait 665 Mo, au-delà de la limite de 50 Mo retenue par le worker Alpha. Valider le rattachement avec un extrait de démonstration sur un match privé, puis raccorder les aperçus longs à R2. La bascule sur le domaine officiel reste conditionnée à la recette d’accès et de lecture sur PC et téléphone.
+
 ## 05/12/2026 — Lecteur, terrain peint et reprise Qwen
 
 Le lecteur de l’archive `recette-suivi-5fps_20261204-223143` a été vérifié dans Chrome sur le PC. Lecture de l’extrait de 35,04 s, progression jusque vers 8 s, pause, désactivation puis réactivation du suivi. Le calque interceptait les clics sur les commandes vidéo natives. Les archives prêtes ont reçu les nouveaux fichiers d’interface sans recalcul vidéo.

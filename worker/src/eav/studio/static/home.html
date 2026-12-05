@@ -8,7 +8,8 @@
 <link rel="stylesheet" href="/studio.css">
 </head>
 <body>
-<header><span class="logo" aria-hidden="true"></span><h1>SUNU MATCH Studio</h1></header>
+<header><span class="logo" aria-hidden="true"></span><h1>SUNU MATCH Studio</h1>
+  <span class="muted" id="revision"></span></header>
 <main>
   <section class="card">
     <h2>Nouvelle analyse</h2>
@@ -20,6 +21,7 @@
     </div>
     <p id="status" role="status"></p>
     <progress id="progress" max="100" hidden></progress>
+    <p><a id="currentAnalysis" hidden>Revenir à l’analyse en cours</a></p>
     <details id="details" hidden><summary>Détails de l’erreur</summary><pre id="journal" style="white-space:pre-wrap"></pre></details>
   </section>
   <section class="card">
@@ -36,7 +38,7 @@
 "use strict";
 const el = id => document.getElementById(id);
 let previousPhase;
-let opening = false;
+let opening = false, busy = false;
 
 async function request(path, body) {
   const settings = body === undefined ? {} : {
@@ -78,6 +80,7 @@ function showError(error) {
 
 async function refresh() {
   const data = await request("library");
+  el("revision").textContent = "Version " + data.revision;
   const analyses = el("analyses");
   analyses.replaceChildren();
   if (!data.analyses.length) analyses.append(node("p", "Aucune analyse enregistrée."));
@@ -95,6 +98,10 @@ async function refresh() {
     badge.className = "pill";
     actions.append(badge);
     if (entry.phase === "ready") actions.append(link("Lecteur", entry.player), link("Rapport", entry.report));
+    else if (!busy) actions.append(button("Reprendre la configuration", async () => {
+      await request("resume", {id: entry.id});
+      opening = true;
+    }));
     actions.append(button("Ouvrir le dossier", () => request("open", {id: entry.id})),
       button("Supprimer", async () => {
         if (confirm("Mettre cette analyse à la Corbeille ?")) {
@@ -137,17 +144,25 @@ async function refresh() {
 async function poll() {
   try {
     const state = await request("app-status");
-    const busy = ["choosing", "preparing", "setup"].includes(state.phase);
+    busy = ["choosing", "preparing", "setup", "analysing"].includes(state.phase);
     el("start").disabled = busy;
     el("cancel").hidden = !busy || state.phase === "choosing";
-    el("status").textContent = state.message || "";
-    el("progress").hidden = state.phase !== "preparing";
+    el("status").textContent = [state.stage, state.message].filter(Boolean).join(" · ");
+    el("progress").hidden = !["preparing", "analysing"].includes(state.phase);
     if (state.percent != null) el("progress").value = state.percent;
+    else el("progress").removeAttribute("value");
+    if (state.percent != null) el("status").textContent += " · " + state.percent + " %";
     if (state.remaining_s != null) el("status").textContent += " · " + duration(state.remaining_s * 1000) + " restantes";
     el("details").hidden = !state.journal;
     el("journal").textContent = state.journal || "";
-    if (state.phase === "setup" && opening) location.assign(state.url + "/setup.html");
-    if (state.phase !== previousPhase && !busy) await refresh();
+    const active = Boolean(state.url) && ["setup", "analysing", "ready"].includes(state.phase);
+    el("currentAnalysis").hidden = !active;
+    if (active) {
+      el("currentAnalysis").href = state.url + (state.phase === "ready" ? "/player.html" : "/setup.html");
+      el("currentAnalysis").textContent = state.phase === "ready" ? "Ouvrir le lecteur" : "Revenir à l’analyse en cours";
+    }
+    if (state.phase === "setup" && opening) { opening = false; location.assign(state.url + "/setup.html"); }
+    if (state.phase !== previousPhase) await refresh();
     previousPhase = state.phase;
   } catch (error) { showError(error); }
   setTimeout(poll, 2500);

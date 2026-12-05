@@ -52,6 +52,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <footer className="px-4 pb-6 pt-2 text-center text-[11px] text-white/35">
         Tous les prix sont indiqués hors taxes. Les statistiques sont produites automatiquement et
         affichent leur niveau de confiance.
+        <div className="mt-1">Version PWA {import.meta.env.VITE_SUNU_BUILD}</div>
       </footer>
     </div>
   )
@@ -84,6 +85,7 @@ export default function App() {
     return (
       <Suspense fallback={<p className="p-4 text-white/60">Chargement…</p>}>
         <PublicLanding />
+        <p className="bg-night p-3 text-center text-xs text-white/60">Version PWA {import.meta.env.VITE_SUNU_BUILD}</p>
       </Suspense>
     )
   }
