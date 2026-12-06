@@ -17,7 +17,7 @@ export function PlanCard({ plan, billing = "monthly" }: { plan: Plan; billing?: 
   return (
     <article
       data-reveal
-      className={cn("glass relative flex h-full flex-col rounded-3xl p-6", plan.featured && "shadow-glow ring-2 ring-primary/70")}
+      className={cn("panel-card relative flex h-full flex-col rounded-3xl p-6", plan.featured && "ring-2 ring-primary")}
     >
       {plan.featured ? (
         <p className="absolute -top-3 left-6 rounded-full bg-gold px-3 py-1 text-xs font-bold text-primary-foreground">

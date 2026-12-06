@@ -53,10 +53,10 @@ export function Header() {
   const close = () => setOpen(false);
 
   return (
-    <header className="sticky top-0 z-50 border-b border-border bg-background/75 backdrop-blur-md">
+    <header className="sticky top-0 z-50 border-b border-border bg-white/95 backdrop-blur-md">
       <div className="shell flex h-16 items-center gap-3">
-        <Link to="/" className="flex shrink-0 items-center gap-2.5 rounded-full font-display text-lg font-extrabold tracking-tight">
-          <span className="live-dot size-2.5 text-primary" aria-hidden />
+        <Link to="/" className="flex shrink-0 items-center gap-2.5 rounded-full font-display text-lg font-extrabold tracking-tight text-foreground">
+          <span className="inline-flex size-7 items-center justify-center rounded-lg bg-primary text-xs font-black text-white" aria-hidden>S</span>
           SUNU MATCH
         </Link>
 
@@ -79,7 +79,7 @@ export function Header() {
                 <Menu className="size-5" aria-hidden />
               </Button>
             </SheetTrigger>
-            <SheetContent side="right" className="w-[85vw] max-w-sm border-border bg-surface sunumatch-landing">
+            <SheetContent side="right" className="w-[85vw] max-w-sm border-border bg-white sunumatch-landing">
               <SheetHeader>
                 <SheetTitle className="text-left font-display text-xl">{t.nav.menuTitle}</SheetTitle>
               </SheetHeader>

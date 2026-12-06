@@ -39,6 +39,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         // Les médias ne sont JAMAIS mis en cache : ils sont trop lourds et
         // rempliraient le stockage du téléphone pendant un match.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],

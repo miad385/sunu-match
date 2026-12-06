@@ -31,7 +31,7 @@ function PublicPage() {
   return (
     <div className="sunumatch-landing min-h-dvh">
       <Header />
-      {pathname === "/" && <div className="shell"><InstallPwa /></div>}
+      {pathname === "/" && <div className="shell"><InstallPwa light /></div>}
       <main id="contenu">
         {page}
       </main>

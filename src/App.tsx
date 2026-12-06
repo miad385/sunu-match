@@ -85,7 +85,6 @@ export default function App() {
     return (
       <Suspense fallback={<p className="p-4 text-white/60">Chargement…</p>}>
         <PublicLanding />
-        <p className="bg-night p-3 text-center text-xs text-white/60">Version PWA {import.meta.env.VITE_SUNU_BUILD}</p>
       </Suspense>
     )
   }
