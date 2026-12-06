@@ -7,7 +7,7 @@ Suite sur `codex/alpha-terrain` (`0024_notifications.sql` appliquée sur `vxhxqq
 - **Notifications temps réel & RunPod persistant (`0024_notifications.sql`, `NotificationBell.tsx`, `App.tsx`, `app.py`).**
   - Table `notifications` (RLS + Realtime) + trigger `trg_jobs_notify_finish` sur `jobs` (`done`/`failed`) pour avertir le propriétaire du match même si l’application a été fermée pendant le traitement serverless.
   - Ajout des politiques Storage `proxies analyse depot proprietaire` / `proxies analyse maj proprietaire` pour permettre au compte connecté de publier ses résultats JSON depuis le Studio.
-  - `NotificationBell.tsx` dans `App.tsx` (cloche non-lus en temps réel, lien vers le match, alertes système `Notification API`).
+  - `NotificationBell.tsx` dans `App.tsx` (cloche non-lus en temps réel, lien vers le match, alertes système `Notification API`, fond `#0d1914` opaque et barre haute alignée sur une ligne).
   - `_run_runpod` dans `app.py` sauvegarde `runpod_job.json` (`on_submitted`) afin que RunPod Serverless ne soit plus annulé à la fermeture du Studio et puisse être rattaché ensuite.
 - **Compte Supabase synchronisé sur Studio PC & pause/reprise garantie (`cloud.py`, `home.html`, `app.py`, `detect_worker.py`).**
   - Nouveau client `StudioCloudClient` (`cloud.py`) : authentification avec le même compte Supabase que la PWA (`session.json`), lecture des matchs et complexes depuis la même base, synchronisation automatique ou manuelle (`POST /api/cloud/publish`) des analyses Studio vers Supabase + notification PWA + toast Windows (`send_windows_toast`).
