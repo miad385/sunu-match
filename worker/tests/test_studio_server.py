@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 import pytest
 
-from eav.studio.server import HOST, STATIC, StudioState, preview_segments, serve
+from eav.studio.server import HOST, STATIC, StudioState, preview_segments, serve, validate_studio_config
 
 VENUE = {"length_m": 105.5, "width_m": 67.5, "marking_template": "full_11",
          "pitch_polygon_m": [[33.75, 52.75], [67.5, 52.75], [67.5, 105.5], [33.75, 105.5]]}
@@ -174,3 +174,38 @@ def test_preflight_controle_le_recalage_sur_courtes_fenetres(studio):
             "calibration_mode": "indicative", "landmarks": [],
         })
     assert err.value.code == 400
+
+
+def test_apercu_bascule_en_homographie_si_poste_incompatible(studio):
+    """Un poste de caméra incohérent avec >= 4 repères bascule proprement
+    en homographie et retire le poste obsolète lors de la validation."""
+    from eav.calibration import VenueMap, landmark_points
+
+    state, _ = studio
+    names = landmark_points(VenueMap.from_json(VENUE))
+    pick = ["pitch_corner_1", "pitch_corner_2", "pitch_corner_3", "pitch_corner_4"]
+    lms = [{"frame": 0, "name": k, "image": [names[k][0] * 4, names[k][1] * 3], "ground": list(names[k])}
+           for k in pick]
+    venue_bad_spot = {**VENUE, "spot": {"x_m": 67.5, "y_m": 52.75, "height_m": 20.0}}
+    out = preview_segments(venue_bad_spot, lms, 1280, 720)
+    assert out["ok"] and out["used_homography"] is True and out["error_px"] < 1.0
+
+    state.info = {"width": 1280, "height": 720, "fps": 25.0, "duration_ms": 1000}
+    body = {
+        "capture_profile": "fixed_wide",
+        "venue": dict(venue_bad_spot),
+        "calibration_mode": "manual",
+        "landmarks": lms,
+    }
+    validate_studio_config(state, body)
+    assert "spot" not in body["venue"]
+
+
+def test_page_setup_contient_battement_status(studio):
+    """setup.html en mode bureau maintient la session active via /api/status."""
+    state, base = studio
+    state.desktop = True
+    state.home_url = "http://127.0.0.1:1/home"
+    html = _get(base + "/setup.html").read().decode("utf-8")
+    assert "/api/status" in html
+    assert "recalage par homographie" in html

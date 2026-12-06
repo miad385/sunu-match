@@ -47,8 +47,13 @@ def _quad(sides, ends, width, height):
             return None
         points.append(p[:2] / p[2])
     quad = np.asarray(points, np.float32)
-    if ((quad < 1).any() or (quad >= (width - 1, height - 1)).any()
-            or not cv2.isContourConvex(quad) or cv2.contourArea(quad) < .16 * width * height):
+    if ((quad < (-0.6 * width, -0.35 * height)).any()
+            or (quad >= (1.6 * width, 1.35 * height)).any()
+            or not cv2.isContourConvex(quad)):
+        return None
+    screen = np.float32([[0, 0], [width, 0], [width, height], [0, height]])
+    visible_area, _ = cv2.intersectConvexConvex(quad, screen)
+    if visible_area < .16 * width * height:
         return None
     return quad
 
@@ -73,7 +78,9 @@ def inspect_markings(frame, venue):
     def support(points, tolerance):
         x, y = np.rint(points).astype(int).T
         valid = (x >= 0) & (x < width) & (y >= 0) & (y < height)
-        return float(((dist[y[valid], x[valid]] <= tolerance).sum()) / len(points))
+        if not valid.any():
+            return 0.0, 0
+        return float(((dist[y[valid], x[valid]] <= tolerance).sum()) / int(valid.sum())), int(valid.sum())
 
     best, quality = None, 0.0
     for group in combinations(lines, 4):
@@ -82,8 +89,9 @@ def inspect_markings(frame, venue):
             quad = _quad(sides, ends, width, height)
             if quad is None:
                 continue
-            edges = [support(np.linspace(quad[i], quad[(i + 1) % 4], 70), 3.5) for i in range(4)]
-            if min(edges) < .43:
+            edge_scores = [support(np.linspace(quad[i], quad[(i + 1) % 4], 70), 3.5) for i in range(4)]
+            visible_edges = [s for s, cnt in edge_scores if cnt >= 15]
+            if len(visible_edges) < 3 or min(visible_edges) < .43:
                 continue
             # Les deux orientations possibles sont départagées par la ligne médiane et les surfaces.
             for corners in (quad, np.roll(quad, 1, axis=0)):
@@ -93,9 +101,11 @@ def inspect_markings(frame, venue):
                     corners = np.roll(corners, 2, axis=0)
                 transform = cv2.getPerspectiveTransform(outline, corners)
                 points = cv2.perspectiveTransform(samples[None], transform)[0]
-                inner = support(points, 3.5)
-                halfway = support(points[:12], 3.5)
-                score = .7 * inner + .3 * float(np.mean(edges))
+                inner, inner_cnt = support(points, 3.5)
+                halfway, half_cnt = support(points[:12], 3.5)
+                if inner_cnt < 24 or half_cnt < 6:
+                    continue
+                score = .7 * inner + .3 * float(np.mean(visible_edges))
                 if inner >= .38 and halfway >= .55 and score > quality:
                     quality, best = score, corners.copy()
     return {"segments": hints, "corners": [] if best is None else np.round(best / scale, 1).tolist(),

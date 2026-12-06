@@ -29,6 +29,7 @@ REPO = Path(__file__).resolve().parents[4]
 LOG = logging.getLogger(__name__)
 APP_ID = "SUNU MATCH Studio"
 IDLE_SECONDS = 60
+SETUP_IDLE_SECONDS = 300
 RENDER_FILES = {"player.html", "rapport.html", "studio.css", "studio-common.js",
                 "studio-data.js", "ingest/proxy.mp4"}
 
@@ -292,8 +293,10 @@ class StudioApp:
             save_json(folder / "analyse.json", manifest)
             while not state.config_ready.wait(0.25):
                 if state.stop.is_set() or self.cancel.is_set():
+                    LOG.info("Configuration annulée par l’utilisateur (%s).", folder.name)
                     raise Cancelled()
-                if time.monotonic() - max(self.last_activity, state.last_activity) > IDLE_SECONDS:
+                if time.monotonic() - max(self.last_activity, state.last_activity) > SETUP_IDLE_SECONDS:
+                    LOG.warning("Configuration expirée après inactivité (%s).", folder.name)
                     raise Cancelled()
 
             detection_start = None

@@ -81,7 +81,8 @@
     <div class="stage" id="stage"><img id="frame" alt=""><canvas id="over"></canvas></div>
     <div><canvas id="mini" width="300" height="460" style="width:100%;background:#14532d;border-radius:8px"></canvas>
       <p class="muted">Le repère choisi clignote sur le schéma. Instants déjà posés :</p>
-      <div id="groups" class="muted"></div></div>
+      <div id="groups" class="muted"></div>
+    <button type="button" id="cleanGroups" hidden onclick="cleanIncomplete()">Retirer les séries incomplètes</button></div>
   </div>
   <p class="muted" id="draftStatus" role="status"></p>
   <div class="row">
@@ -161,6 +162,7 @@ function label(k) { return NAMES[k] || k.replace("pitch_corner_", "coin du terra
 function $(id) { return document.getElementById(id); }
 
 async function go(n) {
+  resetPreflightHints();
   if (n === 2 || n === 3) {
     buildVenue();
     if (!dimensionsValid()) { alert("Vérifie les dimensions du terrain."); return; }
@@ -218,13 +220,20 @@ function buildVenue() {
 
 function schemaXf(cv) {
   var L = venue ? venue.length_m : parseFloat($("L").value), W = venue ? venue.width_m : parseFloat($("W").value);
-  var s = Math.min((cv.width - 20) / W, (cv.height - 20) / L);
-  return { s: s, ox: 10, oy: 10, L: L, W: W };
+  var padM = cv.id === "schema" ? Math.max(15, 0.3 * Math.max(W, L)) : 0;
+  var s = Math.min((cv.width - 20) / (W + 2 * padM), (cv.height - 20) / (L + 2 * padM));
+  return { s: s, ox: (cv.width - W * s) / 2, oy: (cv.height - L * s) / 2, L: L, W: W, padM: padM };
 }
 
 function drawPitchSchema(cv, highlight) {
   var ctx = cv.getContext("2d"), f = schemaXf(cv);
   ctx.clearRect(0, 0, cv.width, cv.height);
+  if (f.padM > 0) {
+    ctx.fillStyle = "#0f3d21";
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = "#14532d";
+    ctx.fillRect(f.ox, f.oy, f.W * f.s, f.L * f.s);
+  }
   ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
   ctx.beginPath();
   for (const [x0, y0, x1, y1] of schemaSegments) {
@@ -259,7 +268,13 @@ $("schema").addEventListener("click", function (ev) {
   var cv = this, r = cv.getBoundingClientRect(), f = schemaXf(cv);
   var x = ((ev.clientX - r.left) * cv.width / r.width - f.ox) / f.s;
   var y = ((ev.clientY - r.top) * cv.height / r.height - f.oy) / f.s;
-  x = Math.max(0, Math.min(f.W, x)); y = Math.max(0, Math.min(f.L, y));
+  if (mode === "spot") {
+    x = Math.max(-f.padM, Math.min(f.W + f.padM, x));
+    y = Math.max(-f.padM, Math.min(f.L + f.padM, y));
+  } else {
+    x = Math.max(0, Math.min(f.W, x));
+    y = Math.max(0, Math.min(f.L, y));
+  }
   buildVenue();
   if (mode === "spot") {
     $("nospot").checked = false;
@@ -273,9 +288,19 @@ $("schema").addEventListener("click", function (ev) {
 
 function needCount() { return venue && venue.spot && profile() !== "overhead" ? 3 : 4; }
 
+const LANDMARK_ORDER = [
+  "center", "circle_north", "circle_south", "circle_west", "circle_east",
+  "mid_west", "mid_east", "penalty_north", "penalty_south",
+  "corner_nw", "corner_ne", "corner_se", "corner_sw",
+];
 function enterLandmarks() {
   var sel = $("lmName"); sel.innerHTML = "";
-  Object.keys(info.landmark_names).forEach(function (k) {
+  const keys = Object.keys(info.landmark_names).filter(k => area() === "rental" || !k.startsWith("pitch_corner_"));
+  keys.sort((a, b) => {
+    const ia = LANDMARK_ORDER.indexOf(a), ib = LANDMARK_ORDER.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  keys.forEach(function (k) {
     var o = document.createElement("option"); o.value = k; o.textContent = label(k); sel.appendChild(o);
   });
   $("need").textContent = "Il faut au moins " + needCount() + " repères par instant (" +
@@ -293,6 +318,7 @@ function enterLandmarks() {
 async function proposePitch() {
   const version = ++proposalVersion;
   proposal = null;
+  resetPreflightHints();
   $("usePitch").hidden = true;
   $("showProposal").hidden = true;
   $("findPitch").disabled = true;
@@ -427,13 +453,24 @@ function listGroups() {
   }
   $("groups").replaceChildren();
   if (!groups.size) $("groups").textContent = "Aucun pour l’instant.";
+  let hasIncomplete = false;
   for (const {time, count} of [...groups.values()].sort((a, b) => a.time - b.time)) {
+    if (count < needCount()) hasIncomplete = true;
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = `${StudioFmt(time)} · ${count} repère(s)${count < needCount() ? " · incomplet" : ""}`;
     button.onclick = () => showInstant(time);
     $("groups").append(button);
   }
+  $("cleanGroups").hidden = !hasIncomplete;
+}
+
+function cleanIncomplete() {
+  const counts = {};
+  landmarks.forEach(l => { counts[l.frame] = (counts[l.frame] || 0) + 1; });
+  landmarks = landmarks.filter(l => counts[l.frame] >= needCount());
+  projection = null; resetPreflightHints();
+  drawOverlay(); listGroups(); saveDraft(); void preview(false);
 }
 
 async function preview(explicit = true) {
@@ -451,9 +488,10 @@ async function preview(explicit = true) {
     const result = await response.json();
     if (version !== previewVersion) return;
     projection = result;
+    const suffix = result.used_homography ? " (recalage par homographie)" : "";
     $("err").textContent = !result.ok ? result.message : result.error_px >= 15
-      ? `Écart de ${result.error_px} px. Vérifie les repères et le gabarit orange.`
-      : `Écart de ${result.error_px} px à ${StudioFmt(frameMs)}. Vérifie que le gabarit vert suit les lignes peintes.`;
+      ? `Écart de ${result.error_px} px${suffix}. Vérifie les repères et le gabarit orange.`
+      : `Écart de ${result.error_px} px à ${StudioFmt(frameMs)}${suffix}. Vérifie que le gabarit vert suit les lignes peintes.`;
     drawOverlay();
   } catch {
     if (version === previewVersion) $("err").textContent = "Vérification des lignes indisponible. Réessaie.";

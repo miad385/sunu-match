@@ -96,24 +96,20 @@ def preview_segments(venue: dict[str, Any], landmarks: list[dict[str, Any]],
                      width: int, height: int) -> dict[str, Any]:
     """Projette le gabarit des lignes avec la pose (ou l'homographie) tirée
     des repères : l'utilisateur voit tout de suite si les lignes tombent
-    juste. D-31 : 3 repères avec poste connu, 4 sinon."""
+    juste. D-31 : 3 repères avec poste connu, 4 sinon (repli homographie si besoin)."""
     from ..calibration import (
-        PoseProjection,
         VenueMap,
-        homography_from_landmarks,
         marking_segments,
-        pose_from_landmarks,
+        prefer_projection_for_landmarks,
     )
 
     vm = VenueMap.from_json(venue)
     need = 3 if vm.spot is not None else 4
     if len(landmarks) < need:
         return {"ok": False, "message": f"Il faut au moins {need} repères."}
-    if vm.spot is not None:
-        pose = pose_from_landmarks(landmarks, spot=vm.spot, width=width, height=height)
-        proj: Any = PoseProjection(pose, vm.spot, width, height) if pose else None
-    else:
-        proj = homography_from_landmarks(landmarks)
+    proj, used_homography = prefer_projection_for_landmarks(
+        landmarks, spot=vm.spot, width=width, height=height,
+    )
     if proj is None:
         return {"ok": False, "message": "Repères incohérents : recommence."}
     segs = []
@@ -131,7 +127,8 @@ def preview_segments(venue: dict[str, Any], landmarks: list[dict[str, Any]],
     if not segs or not np.isfinite(err).all():
         return {"ok": False, "message": "Ces repères ne permettent pas de projeter les lignes."}
     return {"ok": True, "segments": segs, "zone": zone,
-            "error_px": round(float(np.median(err)), 1)}
+            "error_px": round(float(np.median(err)), 1),
+            "used_homography": used_homography}
 
 
 def preview_continuity(state: StudioState, body: dict[str, Any]) -> dict[str, Any]:
@@ -191,6 +188,7 @@ def validate_studio_config(state: StudioState, body: dict[str, Any]) -> None:
         body["landmarks"] = cached[2]["landmarks"]
         body["venue"].pop("spot", None)
     groups = validate_configuration(body, state.info["duration_ms"])
+    used_homography = False
     for series in groups if mode != "automatic" else []:
         preview = preview_segments(body["venue"], series, state.info["width"], state.info["height"])
         if not preview["ok"] or preview["error_px"] >= 15:
@@ -198,6 +196,14 @@ def validate_studio_config(state: StudioState, body: dict[str, Any]) -> None:
             seconds = round(series[0]["frame"] / state.info["fps"])
             instant = f"{seconds // 60:02d}:{seconds % 60:02d}"
             raise ValueError(f"Le gabarit ne se recale pas à {instant}." + hint)
+        used_homography = used_homography or bool(preview.get("used_homography"))
+    if used_homography:
+        for series in groups:
+            if len(series) < 4:
+                seconds = round(series[0]["frame"] / state.info["fps"])
+                instant = f"{seconds // 60:02d}:{seconds % 60:02d}"
+                raise ValueError(f"Le gabarit ne se recale pas à {instant}. Ajoute un quatrième repère.")
+        body["venue"].pop("spot", None)
 
 
 def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
@@ -283,9 +289,7 @@ const desktopHome = document.createElement("a");
 desktopHome.href = "__STUDIO_HOME__";
 desktopHome.textContent = "Accueil";
 document.querySelector("header")?.append(desktopHome);
-if (!location.pathname.endsWith("/setup.html")) {
-  setInterval(() => void fetch("/api/status").catch(() => {}), 10000);
-}
+setInterval(() => void fetch("/api/status").catch(() => {}), 10000);
 </script>
 """
             controls = controls.replace("__STUDIO_HOME__", state.home_url)

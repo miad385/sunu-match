@@ -569,9 +569,51 @@ def homography_from_landmarks(
     ground = np.array([[lm["ground"][0], lm["ground"][1]] for lm in landmarks],
                       dtype=np.float64).reshape(-1, 1, 2)
     h_mat, _mask = cv2.findHomography(image, ground, 0)
-    if h_mat is None:
+    if h_mat is None or not np.all(np.isfinite(h_mat)):
         return None
-    return HomographyProjection(h_mat)
+    try:
+        return HomographyProjection(h_mat)
+    except np.linalg.LinAlgError:
+        return None
+
+
+def landmark_reproj_error_px(proj: Projection, landmarks: Sequence[dict]) -> float:
+    """Erreur médiane de reprojection (en pixels) sur les repères fournis."""
+    ground = np.array([lm["ground"] for lm in landmarks], dtype=np.float64)
+    image = np.array([lm["image"] for lm in landmarks], dtype=np.float64)
+    est = proj.ground_to_image(ground)
+    if not np.isfinite(est).all():
+        return float("inf")
+    return float(np.median(np.hypot(*(est - image).T)))
+
+
+def prefer_projection_for_landmarks(
+    landmarks: Sequence[dict],
+    *,
+    spot: tuple[float, float, float] | None,
+    width: int,
+    height: int,
+) -> tuple[Projection | None, bool]:
+    """Choisit la projection la plus fidèle : sténopé si le poste explique les
+    repères (< 12 px), sinon repli automatique vers l'homographie dès 4 repères."""
+    pose_proj: PoseProjection | None = None
+    pose_err = float("inf")
+    if spot is not None and len(landmarks) >= 3:
+        pose = pose_from_landmarks(landmarks, spot=spot, width=width, height=height)
+        if pose is not None:
+            pose_proj = PoseProjection(pose, spot, width, height)
+            pose_err = landmark_reproj_error_px(pose_proj, landmarks)
+            if pose_err < 12.0:
+                return pose_proj, False
+    if len(landmarks) >= 4:
+        h_proj = homography_from_landmarks(landmarks)
+        if h_proj is not None:
+            h_err = landmark_reproj_error_px(h_proj, landmarks)
+            if h_err < pose_err:
+                return h_proj, True
+    if pose_proj is not None:
+        return pose_proj, False
+    return None, False
 
 
 # ── Capteurs : le gyroscope comme prédiction prioritaire (D-28) ──────────────
@@ -739,16 +781,20 @@ class Calibrator:
 
     def _apply_landmarks(self, lms: Sequence[dict]) -> bool:
         """Cale la caméra sur un groupe de repères (D-31 : 3 avec poste
-        connu, 4 sinon). Vrai si la pose ou l'homographie a pu être calculée."""
-        if self.vm.spot is not None:
-            pose = pose_from_landmarks(lms, spot=self.vm.spot,
-                                       width=self.width, height=self.height)
-            if pose is not None:
-                self._pose, self._h_ig, self._method = pose, None, "landmarks"
-                return True
+        connu, 4 sinon ; repli homographie si le poste déclaré diverge)."""
+        from dataclasses import replace
+
+        proj, used_homography = prefer_projection_for_landmarks(
+            lms, spot=self.vm.spot, width=self.width, height=self.height,
+        )
+        if proj is None:
             return False
-        proj = homography_from_landmarks(lms)
-        if proj is not None:
+        if isinstance(proj, PoseProjection) and not used_homography:
+            self._pose, self._h_ig, self._method = proj.pose, None, "landmarks"
+            return True
+        if isinstance(proj, HomographyProjection):
+            if self.vm.spot is not None:
+                self.vm = replace(self.vm, spot=None)
             self._h_ig, self._pose, self._method = proj.h_ig, None, "landmarks"
             return True
         return False

@@ -38,6 +38,20 @@ def test_plan_recadre_restitue_les_lignes_visibles_sans_inventer_de_coins():
     assert result["corners"] == []
 
 
+def test_plan_legerement_rogne_propose_quatre_coins():
+    """Si les quatre bords sont visibles mais deux pointes sortent légèrement du cadre,
+    la proposition reconstruit le rectangle complet sans bloquer."""
+    venue = VenueMap(length_m=105, width_m=68)
+    frame, corners = painted_pitch(venue)
+    cropped = frame[:, 135:765]
+    result = inspect_markings(cropped, venue)
+    assert len(result["corners"]) == 4
+    assert result["confidence"] >= .55
+    expected = corners - np.float32([135, 0])
+    distance = np.linalg.norm(np.array(result["corners"])[:, None] - expected, axis=2)
+    assert np.all(distance.min(axis=1) < 20)
+
+
 def test_configuration_indicative_n_exige_pas_de_correspondances():
     venue = {"length_m": 105, "width_m": 68, "pitch_polygon_m": full_pitch_polygon(68, 105)}
     body = {"venue": venue, "capture_profile": "broadcast", "calibration_mode": "indicative"}
