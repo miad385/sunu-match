@@ -58,6 +58,10 @@ class StudioState:
         self.config: dict[str, Any] | None = None
         self.on_teams: Callable[[dict[int, str]], None] | None = None
         self.stop = threading.Event()  # fermeture propre (tests, Ctrl+C)
+        self.pause_event = threading.Event()
+        self.pause_event.set()
+        self.paused = False
+        self.engine = "local"
         self.lock = threading.Lock()
         self.desktop = False
         self.home_url = '/'
@@ -342,15 +346,16 @@ setInterval(() => void fetch("/api/status").catch(() => {}), 10000);
                                  landmark_points(VenueMap.from_json(state.venue)).items()}
                     self._json({**state.info, "venue": state.venue, "landmark_names": names,
                                 "desktop": state.desktop, "phase": state.phase,
+                                "paused": state.paused, "engine": state.engine,
                                 "draft": state.draft, "previous_config": state.previous_config,
                                 "online_runpod": {
-                                    "configured": bool(os.environ.get("RUNPOD_ENDPOINT_ID")),
+                                    "configured": bool(os.environ.get("RUNPOD_ENDPOINT_ID") or os.environ.get("SUNU_RUNPOD_ENDPOINT")),
                                     "admin_url": os.environ.get("SUNU_ADMIN_URL", "https://terrain-alpha--sunu-match.netlify.app/admin"),
                                 },
                                 **options()})
                     return
                 if url.path == "/api/status":
-                    self._json({"phase": state.phase, "message": state.message, **state.progress})
+                    self._json({"phase": state.phase, "message": state.message, "paused": state.paused, **state.progress})
                     return
                 if url.path == "/api/frame.jpg":
                     t_ms = float(parse_qs(url.query).get("t_ms", ["0"])[0])
@@ -381,10 +386,24 @@ setInterval(() => void fetch("/api/status").catch(() => {}), 10000);
                         self._json({"message": "Requête locale attendue."}, 403)
                         return
                     state.last_activity = time.monotonic()
-                    if url.path == "/api/cancel":
-                        state.stop.set()
-                        self._json({"ok": True})
-                        return
+                if url.path == "/api/cancel":
+                    state.paused = False
+                    state.pause_event.set()
+                    state.stop.set()
+                    self._json({"ok": True})
+                    return
+                if url.path == "/api/pause":
+                    state.paused = True
+                    state.pause_event.clear()
+                    state.message = "Analyse en pause — clique sur Reprendre pour continuer."
+                    self._json({"ok": True, "paused": True})
+                    return
+                if url.path == "/api/resume":
+                    state.paused = False
+                    state.pause_event.set()
+                    state.message = "Reprise de l’analyse en cours…"
+                    self._json({"ok": True, "paused": False})
+                    return
                 body = self._body()
                 if url.path == "/api/geometry":
                     from ..calibration import VenueMap, landmark_points, marking_segments
@@ -440,7 +459,10 @@ setInterval(() => void fetch("/api/status").catch(() => {}), 10000);
                         save_json(state.out_dir / "configuration.json", body)
                         state.config = body
                         state.venue = body.get("venue") or state.venue
-                        state.phase, state.message = "analysing", "Analyse acceptée. Démarrage du détecteur local…"
+                        engine = "runpod" if body.get("engine") == "runpod" else "local"
+                        state.phase = "analysing"
+                        state.message = ("Préparation et envoi sur RunPod Serverless…" if engine == "runpod"
+                                         else "Analyse acceptée. Démarrage du détecteur local…")
                         state.config_ready.set()
                     self._json({"ok": True})
                     return

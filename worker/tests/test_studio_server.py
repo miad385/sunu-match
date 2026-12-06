@@ -237,3 +237,31 @@ def test_apercu_panoramique_subdivise_les_courbes_et_followcam(studio):
     ]
     anchored = smooth_camera_centers(gap_tl, total_frames=50, src_w=2560, src_h=720, fps=25.0)
     assert anchored[20, 0] < 700.0  # ne saute pas vers x=1800 malgré un joueur loin du ballon
+
+
+
+def test_pause_reprise_et_engine_runpod(studio):
+    """Pause / reprise bascule l'état et le moteur RunPod reste accepté sans lien externe."""
+    state, base = studio
+    state.phase = "analysing"
+
+    res = json.loads(_post(base + "/api/pause", {}).read())
+    assert res["ok"] and res["paused"] is True
+    assert not state.pause_event.is_set()
+    assert json.loads(_get(base + "/api/status").read())["paused"] is True
+
+    res2 = json.loads(_post(base + "/api/resume", {}).read())
+    assert res2["ok"] and res2["paused"] is False
+    assert state.pause_event.is_set()
+    assert json.loads(_get(base + "/api/status").read())["paused"] is False
+
+    body = {
+        "engine": "runpod",
+        "capture_profile": "fixed_wide",
+        "format": "11x11",
+        "venue": VENUE,
+        "calibration_mode": "indicative",
+        "landmarks": [],
+    }
+    validate_studio_config(state, body)
+    assert body["engine"] == "runpod"

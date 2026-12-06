@@ -505,3 +505,44 @@ def test_panoramic_strips_et_dedup_sur_4k(tmp_path: Path) -> None:
         assert any(d.cls == "player" for d in dets)
     finally:
         sd.close()
+
+
+
+def test_reprise_detect_checkpoint_saute_les_frames_deja_traitees(tmp_path: Path) -> None:
+    """detect_checkpoint.json permet de reprendre l'analyse sans ré-inférer les frames déjà sauvées."""
+    import cv2
+    import numpy as np
+
+    vid = tmp_path / "resume.mp4"
+    writer = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 90))
+    for _ in range(10):
+        writer.write(np.zeros((90, 160, 3), dtype=np.uint8))
+    writer.release()
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    ckpt = {
+        "proxy": "resume.mp4",
+        "stride": 1,
+        "last_index": 5,
+        "detections": [[2, "ball", 0.9, 10.0, 10.0, 18.0, 18.0]],
+    }
+    (out_dir / "detect_checkpoint.json").write_text(json.dumps(ckpt), encoding="utf-8")
+
+    class _ResumeDet:
+        def __init__(self) -> None:
+            self.seen: list[int] = []
+
+        def infer_batch(self, _frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            self.seen.extend(indices)
+            return [Detection(idx, "ball", 0.85, 12.0, 12.0, 20.0, 20.0) for idx in indices]
+
+    import pyarrow.parquet as pq
+
+    det = _ResumeDet()
+    res = run_detect(vid, out_dir, detector=det, step_fps=10.0, pitch=None)
+    assert det.seen and all(idx > 5 for idx in det.seen)
+    assert not (out_dir / "detect_checkpoint.json").exists()
+    table = pq.read_table(res.detections_path)
+    frames_written = sorted(set(table["frame"].to_pylist()))
+    assert 2 in frames_written and all(idx in frames_written for idx in det.seen)

@@ -19,14 +19,14 @@
       <label><input type="radio" name="engine" value="runpod"> En ligne · RunPod (facturable)</label>
     </div>
     <p class="muted" id="runpodNotice" hidden>
-      L’exécution en ligne sur RunPod (facturable) se déclenche depuis la console Super Admin sur les matchs déjà envoyés :
-      <a id="runpodAdminLink" href="https://terrain-alpha--sunu-match.netlify.app/admin" target="_blank" rel="noreferrer">Ouvrir la console RunPod</a>.
+      RunPod intégré : sélectionne ta vidéo puis valide la configuration du match — l’envoi vers Cloudflare R2 et l’exécution GPU sur RunPod démarrent automatiquement sans quitter le Studio.
     </p>
     <div class="row">
       <label for="venue">Complexe</label>
       <select id="venue"><option value="">À configurer</option></select>
       <button class="primary" id="start">Choisir une vidéo</button>
-      <button id="cancel" hidden>Annuler</button>
+      <button id="pauseBtn" hidden>Mettre en pause</button>
+      <button id="cancel" hidden>Interrompre</button>
     </div>
     <p id="status" role="status"></p>
     <progress id="progress" max="100" hidden></progress>
@@ -90,9 +90,6 @@ function showError(error) {
 async function refresh() {
   const data = await request("library");
   el("revision").textContent = "Version " + data.revision;
-  if (data.online_runpod?.admin_url) el("runpodAdminLink").href = data.online_runpod.admin_url;
-  const runpodCfg = data.online_runpod?.configured;
-  el("runpodNotice").dataset.state = runpodCfg ? "ready" : "pending";
   const analyses = el("analyses");
   analyses.replaceChildren();
   if (!data.analyses.length) analyses.append(node("p", "Aucune analyse enregistrée."));
@@ -110,8 +107,9 @@ async function refresh() {
     badge.className = "pill";
     actions.append(badge);
     if (entry.phase === "ready") actions.append(link("Lecteur", entry.player), link("Rapport", entry.report));
-    else if (!busy) actions.append(button("Reprendre la configuration", async () => {
-      await request("resume", {id: entry.id});
+    else if (!busy) actions.append(button("Reprendre l’analyse", async () => {
+      const mode = document.querySelector('input[name="engine"]:checked')?.value || "local";
+      await request("resume", {id: entry.id, engine: mode});
       opening = true;
     }));
     actions.append(button("Ouvrir le dossier", () => request("open", {id: entry.id})),
@@ -158,6 +156,9 @@ async function poll() {
     const state = await request("app-status");
     busy = ["choosing", "preparing", "setup", "analysing"].includes(state.phase);
     el("start").disabled = busy;
+    el("pauseBtn").hidden = state.phase !== "analysing";
+    el("pauseBtn").textContent = state.paused ? "Reprendre" : "Mettre en pause";
+    el("pauseBtn").dataset.paused = state.paused ? "1" : "0";
     el("cancel").hidden = !busy || state.phase === "choosing";
     el("status").textContent = [state.stage, state.message].filter(Boolean).join(" · ");
     el("progress").hidden = !["preparing", "analysing"].includes(state.phase);
@@ -184,19 +185,19 @@ document.querySelectorAll('input[name="engine"]').forEach(input => {
   input.onchange = () => {
     const isRunpod = input.value === "runpod" && input.checked;
     el("runpodNotice").hidden = !isRunpod;
-    el("start").textContent = isRunpod ? "Ouvrir la console RunPod" : "Choisir une vidéo";
   };
 });
 
+el("pauseBtn").onclick = () => {
+  const paused = el("pauseBtn").dataset.paused === "1";
+  request(paused ? "app-resume" : "app-pause", {}).catch(showError);
+};
+
 el("start").onclick = async () => {
   const mode = document.querySelector('input[name="engine"]:checked')?.value || "local";
-  if (mode === "runpod") {
-    window.open(el("runpodAdminLink").href, "_blank", "noopener");
-    return;
-  }
   el("start").disabled = true;
   try {
-    await request("new", {venue: el("venue").value || null});
+    await request("new", {venue: el("venue").value || null, engine: mode});
     opening = true;
   } catch (error) {
     showError(error);

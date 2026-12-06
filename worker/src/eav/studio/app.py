@@ -214,7 +214,7 @@ class StudioApp:
         return {"analyses": analyses, "venues": [path.name for path in sorted(self.venues.glob("*.json"))],
                 "revision": self.revision}
 
-    def start(self, venue_file: str | None, analysis: str | None = None) -> None:
+    def start(self, venue_file: str | None, analysis: str | None = None, engine: str = "local") -> None:
         """Démarre le sélecteur natif et la préparation dans un fil dédié."""
         with self.lock:
             if self.busy:
@@ -225,8 +225,116 @@ class StudioApp:
                 raise ValueError("Cette analyse est terminée. Ouvre le lecteur ou le rapport.")
             self.busy = True
             self.cancel.clear()
-            self.status = {"phase": "choosing", "message": "Choisis la vidéo dans la fenêtre Windows."}
+            self.engine = "runpod" if engine == "runpod" else "local"
+            self.status = {"phase": "choosing", "message": "Choisis la vidéo dans la fenêtre Windows.", "paused": False}
             threading.Thread(target=self._run, args=(venue, folder), daemon=True).start()
+
+    def set_paused(self, paused: bool) -> None:
+        """Met en pause ou reprend l’analyse locale en cours."""
+        for state, _ in list(self.sessions.values()):
+            if state.phase == "analysing":
+                state.paused = paused
+                if paused:
+                    state.pause_event.clear()
+                    state.message = "Analyse en pause — clique sur Reprendre pour continuer."
+                    self.status = {**self.status, "paused": True, "message": state.message}
+                else:
+                    state.pause_event.set()
+                    state.message = "Reprise de l’analyse en cours…"
+                    self.status = {**self.status, "paused": False, "message": state.message}
+
+    def _run_runpod(self, state: StudioState, folder: Path, peaks: list[float],
+                    progress: Any) -> None:
+        """Exécute l’analyse sur RunPod Serverless directement depuis le Studio."""
+        env_path = REPO / ".env"
+        if env_path.is_file():
+            for line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#") or "=" not in stripped:
+                    continue
+                k, v = stripped.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+        if os.environ.get("RUNPOD_ENDPOINT_ID") and not os.environ.get("SUNU_RUNPOD_ENDPOINT"):
+            os.environ["SUNU_RUNPOD_ENDPOINT"] = os.environ["RUNPOD_ENDPOINT_ID"]
+        if os.environ.get("CF_ACCOUNT_ID") and not os.environ.get("SUNU_R2_ACCOUNT_ID"):
+            os.environ["SUNU_R2_ACCOUNT_ID"] = os.environ["CF_ACCOUNT_ID"]
+        if os.environ.get("CF_R2_ACCESS_KEY_ID") and not os.environ.get("SUNU_R2_ACCESS_KEY_ID"):
+            os.environ["SUNU_R2_ACCESS_KEY_ID"] = os.environ["CF_R2_ACCESS_KEY_ID"]
+        if os.environ.get("CF_R2_SECRET_ACCESS_KEY") and not os.environ.get("SUNU_R2_SECRET_ACCESS_KEY"):
+            os.environ["SUNU_R2_SECRET_ACCESS_KEY"] = os.environ["CF_R2_SECRET_ACCESS_KEY"]
+        if os.environ.get("CF_R2_BUCKET") and not os.environ.get("SUNU_R2_INPUT_BUCKET"):
+            os.environ["SUNU_R2_INPUT_BUCKET"] = os.environ["CF_R2_BUCKET"]
+        if os.environ.get("SUNU_R2_ACCOUNT_ID") and not os.environ.get("SUNU_R2_HOST"):
+            os.environ["SUNU_R2_HOST"] = f"{os.environ['SUNU_R2_ACCOUNT_ID']}.r2.cloudflarestorage.com"
+        missing = [k for k in ("RUNPOD_API_KEY", "SUNU_RUNPOD_ENDPOINT", "SUNU_R2_HOST",
+                               "SUNU_R2_ACCESS_KEY_ID", "SUNU_R2_SECRET_ACCESS_KEY") if not os.environ.get(k)]
+        if missing:
+            raise RuntimeError(
+                "Ajoute ces variables RunPod dans .env pour lancer à distance : " + ", ".join(missing)
+            )
+        import sys
+        import tempfile
+        runpod_dir = str(REPO / "worker" / "runpod")
+        if runpod_dir not in sys.path:
+            sys.path.insert(0, runpod_dir)
+        from dispatch import payload_for, run_remote, storage
+
+        os.environ.setdefault("SUNU_R2_INPUT_BUCKET", "sunu-match-netlify-input")
+        os.environ.setdefault("SUNU_R2_OUTPUT_BUCKET", "sunu-match-netlify-output")
+        progress(0.1, "Envoi de l’aperçu vers Cloudflare R2…")
+        s3 = storage()
+        prefix = f"studio/{folder.name}/"
+        source_key = prefix + "proxy.mp4"
+        s3.upload_file(str(state.proxy), os.environ["SUNU_R2_INPUT_BUCKET"], source_key)
+        cfg = state.config or {}
+        options = {
+            "precision": "fp16",
+            "sample_fps": 10,
+            "web_results": True,
+            "camera": "fixed" if cfg.get("capture_profile") == "fixed_wide" else "moving",
+            "capture_profile": cfg.get("capture_profile"),
+            "venue_map": cfg.get("venue"),
+            "landmarks": cfg.get("landmarks") or [],
+            "match_format": cfg.get("format") or state.info.get("format"),
+        }
+        payload = payload_for(s3, source_key, prefix, options)
+        progress(0.35, "Calcul GPU en cours sur RunPod Serverless…")
+        remote = run_remote(payload)
+        if remote.get("status") != "COMPLETED" or "error" in (remote.get("output") or {}):
+            raise RuntimeError(f"RunPod a échoué : {remote.get('status')}")
+        progress(0.85, "Téléchargement des résultats RunPod…")
+        out_bucket = os.environ["SUNU_R2_OUTPUT_BUCKET"]
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            for name in ("summary.json", "tracks.parquet", "detections.parquet"):
+                s3.download_file(out_bucket, prefix + name, str(tdir / name))
+            detect_dir = folder / "detect"
+            detect_dir.mkdir(exist_ok=True)
+            for name in ("summary.json", "tracks.parquet", "detections.parquet"):
+                shutil.copyfile(tdir / name, detect_dir / name)
+            try:
+                s3.download_file(out_bucket, prefix + "web-results.zip", str(tdir / "web-results.zip"))
+                shutil.copyfile(tdir / "web-results.zip", folder / "web-results.zip")
+            except Exception:
+                pass
+        if not (folder / "studio.json").is_file():
+            from .analysis import build_studio
+            from ..calibration import VenueMap
+            from ..detect_worker import DetectResult
+            from .__main__ import _write_outputs
+
+            vm = VenueMap.from_json(cfg["venue"]) if cfg.get("venue") else None
+            res = DetectResult(detect_dir / "detections.parquet", detect_dir / "tracks.parquet",
+                               detect_dir / "summary.json", read_json(detect_dir / "summary.json"))
+            data = build_studio(res, proxy=state.proxy, venue_map=vm, fps=float(state.info["fps"] or 25.0),
+                                step_fps=10.0, width=int(state.info["width"]), height=int(state.info["height"]),
+                                audio_peaks_s=peaks)
+            data["meta"]["video"] = "ingest/proxy.mp4"
+            data["meta"]["video_name"] = state.info["video_name"]
+            data["meta"]["duration_ms"] = state.info["duration_ms"]
+            data["meta"]["format"] = cfg.get("format") or state.info.get("format")
+            _write_outputs(folder, data)
+        progress(1.0, "Analyse RunPod terminée")
 
     def _run(self, venue: dict | None, folder: Path | None) -> None:
         state = None
@@ -283,6 +391,7 @@ class StudioApp:
                                 "duration_ms": int(info.duration_s * 1000),
                                 "fps": float(info.fps or 25)}, venue)
             state.desktop = True
+            state.engine = getattr(self, "engine", "local")
             state.home_url = f"http://{HOST}:{PORT}/"
             state.last_activity = time.monotonic()
             httpd = serve(state)
@@ -303,6 +412,10 @@ class StudioApp:
 
             def progress(fraction: float, message: str) -> None:
                 nonlocal detection_start
+                while not state.pause_event.wait(0.25):
+                    if state.stop.is_set() or self.cancel.is_set():
+                        raise Cancelled()
+                    self.status = {"phase": "analysing", "message": state.message, "paused": True, "url": url, **state.progress}
                 if state.stop.is_set() or self.cancel.is_set():
                     raise Cancelled()
                 eta = percent = None
@@ -322,13 +435,16 @@ class StudioApp:
                     stage = "3/4 · Suivi des joueurs"
                 state.progress = {"percent": percent, "remaining_s": eta, "stage": stage}
                 state.message = message
-                self.status = {"phase": "analysing", "message": message, "url": url, **state.progress}
+                self.status = {"phase": "analysing", "message": message, "paused": state.paused, "url": url, **state.progress}
 
-            progress(0, "Chargement du détecteur local")
-            from ..detect import SourceDetector
+            if (state.config or {}).get("engine") == "runpod":
+                self._run_runpod(state, folder, peaks, progress)
+            else:
+                progress(0, "Chargement du détecteur local")
+                from ..detect import SourceDetector
 
-            with closing(SourceDetector(local_detector(), video, state.info["fps"])) as detector:
-                run_analysis(state, peaks, detector=detector, progress=progress)
+                with closing(SourceDetector(local_detector(), video, state.info["fps"])) as detector:
+                    run_analysis(state, peaks, detector=detector, progress=progress)
             results = read_json(folder / "studio.json")
             manifest.update(phase="ready", format=results["meta"]["format"],
                             indicative=bool(results["quality"]["indicative"]))
@@ -468,9 +584,13 @@ class StudioApp:
                     body = self._body()
                     route = urlsplit(self.path).path
                     if route == "/api/new":
-                        app.start(body.get("venue"))
+                        app.start(body.get("venue"), engine=body.get("engine") or "local")
                     elif route == "/api/resume":
-                        app.start(None, body["id"])
+                        app.start(None, body["id"], engine=body.get("engine") or "local")
+                    elif route == "/api/app-pause":
+                        app.set_paused(True)
+                    elif route == "/api/app-resume":
+                        app.set_paused(False)
                     elif route == "/api/app-cancel":
                         app.cancel.set()
                     elif route == "/api/open":

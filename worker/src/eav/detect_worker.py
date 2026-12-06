@@ -491,6 +491,36 @@ def run_detect(
     control_targets = [round(total_frames * r) for r in (0.1, 0.5, 0.9)]
     control_frames: dict[int, np.ndarray] = {}
 
+    ckpt_path = out_dir / "detect_checkpoint.json"
+    cached_by_frame: dict[int, list[Detection]] = {}
+    resume_until = -1
+    if ckpt_path.is_file():
+        try:
+            ckpt = json.loads(ckpt_path.read_text(encoding="utf-8"))
+            if ckpt.get("stride") == stride and ckpt.get("proxy") == proxy.name:
+                resume_until = int(ckpt.get("last_index", -1))
+                for row in ckpt.get("detections", []):
+                    d = Detection(int(row[0]), str(row[1]), float(row[2]),
+                                  float(row[3]), float(row[4]), float(row[5]), float(row[6]))
+                    cached_by_frame.setdefault(d.frame, []).append(d)
+                LOGGER.info("Reprise détectée depuis la sauvegarde locale jusqu'à l'image %s.", resume_until)
+        except (OSError, ValueError, TypeError, IndexError):
+            cached_by_frame, resume_until = {}, -1
+
+    def save_checkpoint(last_idx: int) -> None:
+        payload = {
+            "proxy": proxy.name,
+            "stride": stride,
+            "last_index": last_idx,
+            "detections": [
+                [d.frame, d.cls, round(d.conf, 4), round(d.x1, 2), round(d.y1, 2), round(d.x2, 2), round(d.y2, 2)]
+                for d in detections
+            ],
+        }
+        tmp = ckpt_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        tmp.replace(ckpt_path)
+
     start = time.monotonic()
     detections: list[Detection] = []
     batch: list[np.ndarray] = []
@@ -518,6 +548,15 @@ def run_detect(
             # et annotations sont toutes indexées sur les images lues, pas sur
             # la cible théorique (qui tombe entre deux images dès stride > 1).
             control_frames[index] = frame.copy()
+        if index <= resume_until:
+            replayed = cached_by_frame.get(index, [])
+            detections.extend(replayed)
+            if calibrator is not None:
+                _feed_calibrator(calibrator, replayed, [frame], [index])
+            if on_progress is not None and sampled % 16 == 0:
+                on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Reprise et recalage')
+            sampled += 1
+            continue
         batch.append(frame)
         batch_indices.append(index)
         if len(batch) == 4:
@@ -526,6 +565,8 @@ def run_detect(
             if calibrator is not None:
                 _feed_calibrator(calibrator, found, batch, batch_indices)
             batch, batch_indices = [], []
+            if (sampled + 1) % 100 == 0:
+                save_checkpoint(index)
             if on_progress is not None:
                 on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Détection et recalage')
         sampled += 1
@@ -534,6 +575,7 @@ def run_detect(
         detections.extend(found)
         if calibrator is not None:
             _feed_calibrator(calibrator, found, batch, batch_indices)
+    ckpt_path.unlink(missing_ok=True)
     gpu_seconds = time.monotonic() - start
     if on_progress is not None:
         on_progress(0.95, 'Suivi des pistes et images de contrôle')

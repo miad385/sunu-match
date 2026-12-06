@@ -39,8 +39,7 @@
   <label class="choice"><input type="radio" name="engine" value="runpod">
     En ligne · RunPod (GPU serverless · facturable)</label>
   <p class="muted" id="engineHelp" hidden>
-    Le calcul en ligne RunPod se lance depuis la console Super Admin sur un match déjà téléversé :
-    <a id="setupRunpodLink" href="https://terrain-alpha--sunu-match.netlify.app/admin" target="_blank" rel="noreferrer">Console RunPod</a>.
+    RunPod intégré : dès que tu valides le lancement ci-dessous, la vidéo et la configuration sont envoyées automatiquement sur RunPod Serverless.
   </p>
   <p><button class="primary" onclick="go(2)" id="matchNext" disabled>Configurer le terrain</button></p>
 </div></section>
@@ -114,7 +113,9 @@
   <progress id="analysisProgress" max="100" aria-label="Avancement de l’étape" style="width:100%"></progress>
   <p id="status" role="status" aria-live="polite"></p>
   <p id="analysisTiming" class="muted"></p>
-  <button id="analysisCancel" hidden>Interrompre l’analyse</button>
+  <button id="analysisPause" hidden>Mettre en pause</button>
+  <button id="analysisCancel" hidden>Interrompre et sauvegarder</button>
+  <button class="primary" id="analysisRetry" hidden>Reprendre là où ça s’est arrêté</button>
   <details id="analysisDetails" hidden><summary>Détails de l’erreur</summary>
     <pre id="analysisJournal" style="white-space:pre-wrap"></pre>
   </details>
@@ -511,11 +512,7 @@ async function preview(explicit = true) {
 
 async function launch(calibrationMode, acknowledged = null) {
   if (launching || processing) return;
-  if (document.querySelector('input[name="engine"]:checked')?.value === "runpod") {
-    $("launchStatus").textContent = "Mode RunPod sélectionné : lance cette analyse depuis la console Super Admin en ligne pour éviter un double traitement.";
-    window.open($("setupRunpodLink").href, "_blank", "noopener");
-    return;
-  }
+  const engine = document.querySelector('input[name="engine"]:checked')?.value || "local";
   var g = {}; landmarks.forEach(function (l) { g[l.frame] = (g[l.frame] || 0) + 1; });
   var groups = Object.keys(g).filter(function (f) { return g[f] >= needCount(); });
   if (calibrationMode === "manual" && !groups.length) { $("launchStatus").textContent = "Place au moins une série complète de repères."; return; }
@@ -526,7 +523,7 @@ async function launch(calibrationMode, acknowledged = null) {
   const selected = $("format").value;
   const players = +$("players").value;
   const format = selected === "custom" && players > 0 ? players + "x" + players : selected;
-  const body = { capture_profile: profile(), format, venue, calibration_mode: calibrationMode,
+  const body = { engine, capture_profile: profile(), format, venue, calibration_mode: calibrationMode,
     landmarks: calibrationMode === "manual" ? usable.map(l => ({frame: l.frame, name: l.name, image: l.image, ground: l.ground})) : [] };
   const payload = JSON.stringify(body);
   const buttons = [$("launch"), $("usePitch"), $("indicative"), $("continueDespite")];
@@ -561,7 +558,7 @@ async function launch(calibrationMode, acknowledged = null) {
       body: payload});
     const result = await response.json();
     if (response.status !== 409 && !result.ok) throw new Error(result.message);
-    displayStatus({phase: "analysing", message: "Analyse acceptée. Démarrage du détecteur local…"});
+    displayStatus({phase: "analysing", message: engine === "runpod" ? "Analyse acceptée. Envoi vers RunPod Serverless…" : "Analyse acceptée. Démarrage du détecteur local…"});
   } catch (error) {
     $("launchStatus").textContent = error.message || "Lancement non confirmé. Vérifie que le Studio est ouvert.";
   } finally {
@@ -576,16 +573,20 @@ function displayStatus(s) {
   processingSince ??= Date.now();
   processing = s.phase === "analysing";
   if (step !== 4) void go(4);
-  $("analysisStage").textContent = s.stage || (processing ? "1/4 · Démarrage" : "Analyse arrêtée");
+  $("analysisStage").textContent = s.stage || (processing ? (s.paused ? "Analyse en pause" : "1/4 · Démarrage") : "Analyse arrêtée");
   $("status").textContent = s.message;
   $("analysisProgress").hidden = !processing;
   if (s.percent == null) $("analysisProgress").removeAttribute("value");
   else $("analysisProgress").value = s.percent;
   $("analysisTiming").textContent = processing ? [s.percent == null ? null : `${s.percent} % de cette étape`,
-    `Suivi ouvert depuis ${StudioFmt(Date.now() - processingSince)}`,
-    s.remaining_s == null ? null : `Environ ${StudioFmt(s.remaining_s * 1000)} pour cette étape`].filter(Boolean).join(" · ")
-    : "Le dossier reste sur ce PC. Reviens à l’accueil pour reprendre la configuration.";
+    s.paused ? "En pause" : `Suivi ouvert depuis ${StudioFmt(Date.now() - processingSince)}`,
+    s.remaining_s == null || s.paused ? null : `Environ ${StudioFmt(s.remaining_s * 1000)} pour cette étape`].filter(Boolean).join(" · ")
+    : "La progression est sauvegardée localement. Tu peux reprendre là où tu t’es arrêté.";
+  $("analysisPause").hidden = !info?.desktop || !processing;
+  $("analysisPause").textContent = s.paused ? "Reprendre" : "Mettre en pause";
+  $("analysisPause").dataset.paused = s.paused ? "1" : "0";
   $("analysisCancel").hidden = !info?.desktop || !processing;
+  $("analysisRetry").hidden = !info?.desktop || processing || s.phase !== "interrupted";
   $("analysisDetails").hidden = !s.journal;
   $("analysisJournal").textContent = s.journal || "";
 }
@@ -604,6 +605,23 @@ function restorePreviousConfig(config) {
     camera: config.capture_profile, format: format in info.formats ? format : "custom",
     players: format?.split("x")[0], landmarks: restored, frame_ms: restored[0]?.t_ms || 0};
 }
+
+$("analysisPause").onclick = async () => {
+  const paused = $("analysisPause").dataset.paused === "1";
+  $("analysisPause").disabled = true;
+  try {
+    const response = await fetch(paused ? "/api/resume" : "/api/pause", {method: "POST"});
+    if (!response.ok) throw new Error();
+  } catch {
+    $("status").textContent = "Commande pause/reprise indisponible.";
+  } finally {
+    $("analysisPause").disabled = false;
+  }
+};
+
+$("analysisRetry").onclick = () => {
+  location.assign("http://127.0.0.1:48763/");
+};
 
 $("analysisCancel").onclick = async () => {
   $("analysisCancel").disabled = true;
@@ -632,7 +650,11 @@ async function poll() {
 
 fetch("/api/setup").then(function (r) { return r.json(); }).then(async function (d) {
   info = d; $("vname").textContent = d.video_name || "";
-  if (d.online_runpod?.admin_url) $("setupRunpodLink").href = d.online_runpod.admin_url;
+  if (d.engine === "runpod") {
+    const rp = document.querySelector('input[name="engine"][value="runpod"]');
+    if (rp) rp.checked = true;
+    $("engineHelp").hidden = false;
+  }
   document.querySelectorAll('input[name="engine"]').forEach(el => {
     el.onchange = () => { $("engineHelp").hidden = el.value !== "runpod" || !el.checked; };
   });
