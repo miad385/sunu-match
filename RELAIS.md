@@ -6,7 +6,7 @@
 
 ---
 
-**Relais actif du 05/12/2026.** Alpha terrain sur `codex/alpha-terrain`, basée sur `codex/accueil-netlify`. [PR #12](https://github.com/miad385/sunu-match/pull/12), [passation](docs/relais/PASSATION.md), [prompt Qwen 3.8 27B](docs/relais/PROMPT-QWEN.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md). Le jalon terrain porte sur le parcours hors ligne mobile et un terrain peint en cadrage intégral.
+**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Médias `/assets/*`, démo réelle calibrée `demo.json` (`11 A / 11 B`), séparation blanc/noir & gardiens, projection cylindrique panoramique + Follow-Cam TV (`followcam.py`), choix Super-Admin RTX local vs RunPod et vue 2D simultanée `A + B` livrés et vérifiés (**60** Vitest locaux, **163** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
 
 ## 1. Qui fait quoi
 

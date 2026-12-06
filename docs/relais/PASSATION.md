@@ -1,5 +1,22 @@
 # PASSATION — le bâton du relais
 
+## 06/12/2026 (soir) — Médias `/assets/*`, démo réelle `demo.json`, parité RTX/RunPod, séparation équipes, mode panoramique & vue 2D `A + B` (Antigravity)
+
+Suite et clôture des correctifs de recette sur `codex/alpha-terrain` (`62f9151`, `38a5792`, `53fe8b0`, `cbc9742`, `a04ab55`, `123f7e1`, `80fb67b`).
+
+- **Médias vitrine & démo réelle (`62f9151`, `RealMatch.tsx`, `media.ts`, `Hero.tsx`, `Features.tsx`).**
+  - Les assets publics sont désormais importés sous `src/landing/assets/media/` (`HTTP 200` via `/assets/*` en aperçu privé Netlify) avec chargement `import.meta.glob` pour les `.mp4` exclus de Git (`S2` vert) afin que la compilation CI sans vidéo reste verte.
+  - `RealMatch.tsx` remplace la simulation `Math.sin` par le jeu de données réel calibré `demo.json` (SoccerTrack v2 `128057`, `100 %` calibré `105×68 m`), précise l’usage **1 téléphone vs 2–3 téléphones (`SUNU Sync`)** et ajoute l’onglet interactif **« Tester sur 1 min max »** avec contrôle local de durée `<= 60 s`.
+- **Séparation équipes, ballon & lissage vitesses (`38a5792`, `a04ab55`, `analysis.py`, `detect.py`, `geometry.py`).**
+  - Correction de `torso_feature` (repli sur cœur du torse sans renvoyer `None` sur petites boîtes), `_kmeans` (initialisation pondérée sur axe principal pour éviter qu’un gardien isolé capture une équipe entière), poids `L = 0,85` (séparation net blanc/noir) et seuil `autres` relatif à l’écart inter-équipes : vérifié sur `videoplayback` `42s` (**10 T1 / 7 T2 / 4 autres**) et `demo.json` (**11 A / 11 B / 4 autres**, heatmaps `40`/`55`).
+  - `SourceDetector` prédit la fenêtre ballon par vitesse (`conf = 0,22` sur tuile ciblée), `build_studio` filtre les faux positifs immobiles, comble jusqu’à 5 images manquantes et porte `carrier_series(..., max_dist_m=3.2)` avec lissage micro-trous ; `movement_stats` lisse les vitesses sur `0,6 s`.
+- **Mode panoramique, 1/2/3 téléphones & Follow-Cam TV 16:9 (`123f7e1`, `calibration.py`, `match.py`, `server.py`, `setup.html`, `followcam.py`).**
+  - Ajout de `PanoramicProjection` (redressement cylindrique + homographie) et du profil `panoramic` (activé aussi automatiquement au-delà d’un ratio `2,2:1`) avec aperçu de courbes subdivisées dans `setup.html` et suivi 16:9 TV (`POST /api/export-tv` + lecture TV Follow-Cam dans `player.html`).
+- **Parité Super-Admin RTX local vs RunPod & Vue 2D `A + B` (`53fe8b0`, `cbc9742`, `80fb67b`, `Admin.tsx`, `Match.tsx`, `home.html`, `AnalysisSection.tsx`, `player.html`, `rapport.html`).**
+  - Sélection explicite **Local PC RTX vs RunPod en ligne** sur `Admin.tsx`, `Match.tsx`, `home.html` et `setup.html`, plus lien éditable `.venv` corrigé vers `C:\dev\sunu-match-accueil\worker\src`.
+  - La vue 2D et les cartes de chaleur affichent désormais **`A + B` simultanément** (vert/bleu + filtre `Toutes / A / B`) et affichent les statistiques mesurées (avec mention `indicatif` sous les seuils au lieu de tout masquer).
+- **Suites vertes après tous les commits.** Worker : `ruff check worker` propre, `pytest worker -q -m "not gpu"` (**163 passed, 1 deselected**). Web : `npm run lint`, `npm run typecheck`, `npm run test:local` (**11 fichiers, 60 passed**), `npm run build` verts.
+
 ## 06/12/2026 (après-midi) — Refonte vitrine façon Veo, correctif SW et téléchargement 90 min `128057` (Antigravity)
 
 Suite sur `codex/alpha-terrain` (plan de refonte en 4 étapes validé par Miad, dossier stratégique dans l'artefact `plan-refonte-veo-sunu-match.md`).
