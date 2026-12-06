@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
@@ -26,46 +26,205 @@ export default function Spaces() {
   const { session, spaceKey, setSpaceKey } = useApp()
   const [spaces, setSpaces] = useState<SpaceOption[]>([])
   const [loading, setLoading] = useState(true)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [newKind, setNewKind] = useState<'org' | 'team' | 'competition'>('org')
+  const [newName, setNewName] = useState('')
+  const [newSubkind, setNewSubkind] = useState('club')
+  const [newCity, setNewCity] = useState('')
+  const [newFormat, setNewFormat] = useState('11v11')
+  const [newOrgId, setNewOrgId] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [createMsg, setCreateMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const refreshSpaces = useCallback(async (selectKey?: string) => {
+    setLoading(true)
+    const s = await loadMySpaces()
+    setSpaces(s)
+    if (selectKey && s.some((x) => x.key === selectKey)) {
+      setSpaceKey(selectKey)
+    } else if (!s.some((x) => x.key === spaceKey)) {
+      setSpaceKey('personal')
+    }
+    setLoading(false)
+  }, [spaceKey, setSpaceKey])
 
   useEffect(() => {
     if (!session) return
-    setLoading(true)
-    void loadMySpaces().then((s) => {
-      setSpaces(s)
-      if (!s.some((x) => x.key === spaceKey)) setSpaceKey('personal')
-      setLoading(false)
-    })
-  }, [session, spaceKey, setSpaceKey])
+    void refreshSpaces()
+  }, [session, refreshSpaces])
 
   const current = useMemo(
     () => spaces.find((s) => s.key === spaceKey) ?? spaces[0],
     [spaces, spaceKey]
   )
+  const myOrgs = useMemo(() => spaces.filter((s) => s.type === 'org' && s.id), [spaces])
+
+  async function onCreateSpace(event: React.FormEvent) {
+    event.preventDefault()
+    if (creating || !newName.trim()) return
+    setCreating(true)
+    setCreateMsg(null)
+    try {
+      const { data: createdId, error } = await supabase.rpc('create_space', {
+        p_kind: newKind,
+        p_name: newName.trim(),
+        p_subkind: newKind === 'org' ? newSubkind : newKind === 'competition' ? newSubkind : 'club',
+        p_city: newKind === 'org' ? newCity.trim() || undefined : undefined,
+        p_org_id: newKind !== 'org' && newOrgId ? newOrgId : undefined,
+        p_format: newKind === 'competition' ? newFormat : undefined,
+      })
+      if (error) {
+        setCreateMsg({ ok: false, text: error.message })
+        return
+      }
+      const nextKey = `${newKind}:${createdId}`
+      setNewName('')
+      setNewCity('')
+      setCreateOpen(false)
+      setCreateMsg({ ok: true, text: 'Espace créé et activé.' })
+      await refreshSpaces(nextKey)
+    } finally {
+      setCreating(false)
+    }
+  }
 
   if (!session) return <p className="text-white/50">Connecte-toi pour voir tes espaces.</p>
 
   return (
     <div className="space-y-5">
-      <div className="space-y-2">
-        <h1 className="text-2xl font-bold">Mes espaces</h1>
-        {/* Sélecteur d'espace : une pastille par portée de rôles (docs/09). */}
-        <div className="flex flex-wrap gap-2">
-          {spaces.map((s) => (
-            <button
-              key={s.key}
-              onClick={() => setSpaceKey(s.key)}
-              className={`min-h-[44px] rounded-full border px-4 text-sm ${
-                current?.key === s.key
-                  ? 'border-pitch bg-pitch/20 text-white'
-                  : 'border-line text-white/60 hover:text-white'
-              }`}
-            >
-              {s.label}
-              <span className="ml-1 text-xs opacity-60">{s.detail}</span>
-            </button>
-          ))}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-2">
+          <h1 className="text-2xl font-bold">Mes espaces</h1>
+          {/* Sélecteur d'espace : une pastille par portée de rôles (docs/09). */}
+          <div className="flex flex-wrap gap-2">
+            {spaces.map((s) => (
+              <button
+                key={s.key}
+                onClick={() => setSpaceKey(s.key)}
+                className={`min-h-[42px] rounded-full border px-4 text-sm transition ${
+                  current?.key === s.key
+                    ? 'border-pitch bg-pitch/20 font-semibold text-white'
+                    : 'border-line text-white/65 hover:border-white/30 hover:text-white'
+                }`}
+              >
+                {s.label}
+                <span className="ml-1.5 text-xs opacity-65">{s.detail}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => { setCreateOpen((v) => !v); setCreateMsg(null) }}
+            className="btn-primary min-h-[42px] px-4 text-sm"
+          >
+            {createOpen ? 'Fermer' : '+ Créer un espace'}
+          </button>
+          <Link to="/inviter" className="btn-ghost min-h-[42px] px-4 text-sm">
+            Inviter
+          </Link>
         </div>
       </div>
+
+      {createMsg && (
+        <p role="status" className={`rounded-xl border px-3 py-2 text-sm ${createMsg.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' : 'border-red-500/40 bg-red-500/10 text-red-200'}`}>
+          {createMsg.text}
+        </p>
+      )}
+
+      {createOpen && (
+        <form onSubmit={(event) => void onCreateSpace(event)} className="card space-y-4 border-pitch/40">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Nouveau club, équipe ou compétition</h2>
+            <div className="inline-flex rounded-xl border border-line bg-night p-1 text-xs">
+              {([
+                ['org', 'Club / Organisation', 'club'],
+                ['team', 'Équipe', 'club'],
+                ['competition', 'Compétition', 'tournament'],
+              ] as const).map(([kind, label, defaultSub]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => { setNewKind(kind); setNewSubkind(defaultSub) }}
+                  className={`rounded-lg px-3 py-1.5 font-semibold ${newKind === kind ? 'bg-pitch text-white' : 'text-white/65'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="label">Nom
+              <input
+                className="input mt-1"
+                required
+                minLength={2}
+                placeholder={newKind === 'org' ? 'Ex. AS Pikine, Académie Dakar' : newKind === 'team' ? 'Ex. U19 A, Équipe Senior' : 'Ex. Tournoi Navétanes 2026'}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+            </label>
+
+            {newKind === 'org' && (
+              <>
+                <label className="label">Type d’organisation
+                  <select className="input mt-1" value={newSubkind} onChange={(e) => setNewSubkind(e.target.value)}>
+                    <option value="club">Club</option>
+                    <option value="academy">Académie</option>
+                    <option value="school">École / Université</option>
+                    <option value="league">Ligue / District</option>
+                    <option value="federation">Fédération</option>
+                  </select>
+                </label>
+                <label className="label">Ville
+                  <input className="input mt-1" placeholder="Ex. Dakar, Thiès, Saint-Louis" value={newCity} onChange={(e) => setNewCity(e.target.value)} />
+                </label>
+              </>
+            )}
+
+            {newKind !== 'org' && myOrgs.length > 0 && (
+              <label className="label">Rattacher à une organisation (optionnel)
+                <select className="input mt-1" value={newOrgId} onChange={(e) => setNewOrgId(e.target.value)}>
+                  <option value="">Indépendant</option>
+                  {myOrgs.map((org) => (
+                    <option key={org.id!} value={org.id!}>{org.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {newKind === 'competition' && (
+              <>
+                <label className="label">Formule
+                  <select className="input mt-1" value={newSubkind} onChange={(e) => setNewSubkind(e.target.value)}>
+                    <option value="tournament">Tournoi</option>
+                    <option value="league">Championnat</option>
+                    <option value="cup">Coupe</option>
+                    <option value="friendly">Amical</option>
+                  </select>
+                </label>
+                <label className="label">Format de jeu
+                  <select className="input mt-1" value={newFormat} onChange={(e) => setNewFormat(e.target.value)}>
+                    <option value="11v11">11 contre 11</option>
+                    <option value="8v8">8 contre 8</option>
+                    <option value="7v7">7 contre 7</option>
+                    <option value="5v5">5 contre 5</option>
+                  </select>
+                </label>
+              </>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-ghost px-4 text-sm" onClick={() => setCreateOpen(false)}>Annuler</button>
+            <button type="submit" className="btn-primary px-5 text-sm" disabled={creating}>
+              {creating ? 'Création…' : 'Créer cet espace'}
+            </button>
+          </div>
+        </form>
+      )}
 
       {loading || !current ? (
         <p className="text-white/50">Chargement…</p>
@@ -181,7 +340,11 @@ function TeamDashboard({ id }: { id: string }) {
         .limit(20)
       const matchIds = (mt ?? []).map((x) => (x as Dict).match_id as string)
       if (matchIds.length) {
-        const { data: mm } = await supabase.from('matches').select('id, kickoff_at, status, score_a, score_b').in('id', matchIds)
+        const { data: mm } = await supabase
+          .from('matches')
+          .select('id, kickoff_at, status, score_a, score_b')
+          .in('id', matchIds)
+          .is('deleted_at', null)
         setMatches((mm ?? []) as Dict[])
       }
     })()
@@ -293,6 +456,7 @@ function OrgDashboard({ id }: { id: string }) {
 function CompetitionDashboard({ id }: { id: string }) {
   const [comp, setComp] = useState<Dict | null>(null)
   const [teams, setTeams] = useState<Dict[]>([])
+  const [teamNames, setTeamNames] = useState<Map<string, string>>(new Map())
   const [matches, setMatches] = useState<Dict[]>([])
   const [standings, setStandings] = useState<Dict[]>([])
 
@@ -305,10 +469,18 @@ function CompetitionDashboard({ id }: { id: string }) {
         .select('team_id, status')
         .eq('competition_id', id)
       setTeams((ct ?? []) as Dict[])
+      const teamIds = [...new Set((ct ?? []).map((t) => (t as Dict).team_id as string).filter(Boolean))]
+      if (teamIds.length) {
+        const { data: teamRows } = await supabase.from('teams').select('id, name').in('id', teamIds)
+        setTeamNames(new Map((teamRows ?? []).map((tr) => [tr.id, tr.name])))
+      } else {
+        setTeamNames(new Map())
+      }
       const { data: m } = await supabase
         .from('matches')
         .select('id, kickoff_at, status, score_a, score_b')
         .eq('competition_id', id)
+        .is('deleted_at', null)
         .order('kickoff_at', { ascending: true })
       setMatches((m ?? []) as Dict[])
       const { data: s } = await supabase.from('standings').select('*').eq('competition_id', id)
@@ -321,9 +493,12 @@ function CompetitionDashboard({ id }: { id: string }) {
 
   const teamName = useMemo(() => {
     const map = new Map<string, string>()
-    for (const t of teams) map.set(t.team_id as string, (t.team_id as string).slice(0, 8) + '…')
+    for (const t of teams) {
+      const tid = t.team_id as string
+      map.set(tid, teamNames.get(tid) ?? tid.slice(0, 8) + '…')
+    }
     return map
-  }, [teams])
+  }, [teams, teamNames])
 
   return (
     <>

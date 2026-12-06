@@ -65,6 +65,11 @@ export function saveDraft(draft: FieldDraft) {
   localStorage.setItem(prefix + draft.id, JSON.stringify(draft))
 }
 
+/** Supprime un brouillon local de l’appareil. */
+export function deleteDraft(id: string) {
+  localStorage.removeItem(prefix + id)
+}
+
 /** Transforme un dossard suivi d’un nom en entrée de composition. */
 export function parseRoster(text: string) {
   return text.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {

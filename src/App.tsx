@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { supabase } from './lib/supabase'
 import { useApp } from './store'
 import { startQueueWatcher } from './lib/upload'
 import AdminBanner from './components/AdminBanner'
@@ -23,18 +24,40 @@ const Admin = lazy(() => import('./routes/Admin'))
 function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
   const loc = useLocation()
+  const [isSuper, setIsSuper] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    if (!session) { setIsSuper(false); return }
+    void (async () => {
+      const { data } = await supabase.from('platform_roles').select('role').eq('profile_id', session.user.id)
+      if (active) setIsSuper((data ?? []).some((r) => (r as { role?: string }).role === 'super_admin'))
+    })()
+    return () => { active = false }
+  }, [session])
+
+  const navClass = (to: string) =>
+    `rounded-full px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
+      loc.pathname === to
+        ? 'border border-pitch/45 bg-pitch/20 text-emerald-300'
+        : 'text-white/70 hover:bg-white/5 hover:text-white'
+    }`
+
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col lg:max-w-6xl">
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-night/90 px-4 py-3 backdrop-blur">
-        <Link to="/" className="flex items-center gap-2 font-extrabold tracking-tight">
-          <span className="inline-block h-6 w-6 rounded bg-pitch" aria-hidden />
-          SUNU&nbsp;MATCH
+      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-night/95 px-4 py-3 backdrop-blur">
+        <Link to="/" className="flex items-center gap-2 font-extrabold tracking-tight text-white">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-pitch text-xs font-black text-white" aria-hidden>S</span>
+          <span>SUNU&nbsp;MATCH</span>
         </Link>
         {session ? (
-          <nav className="flex items-center gap-4 text-sm">
-            <Link to="/espaces" className="text-white/60 hover:text-white">Espaces</Link>
-            <Link to="/inviter" className="text-white/60 hover:text-white">Inviter</Link>
-            <button onClick={() => void signOut()} className="text-white/60 hover:text-white">
+          <nav className="flex flex-wrap items-center gap-1.5">
+            <Link to="/" className={navClass('/')}>Matchs</Link>
+            <Link to="/espaces" className={navClass('/espaces')}>Espaces</Link>
+            <Link to="/demo" className={navClass('/demo')}>Démo IA</Link>
+            <Link to="/inviter" className={navClass('/inviter')}>Inviter</Link>
+            {isSuper && <Link to="/admin" className={navClass('/admin')}>Admin</Link>}
+            <button onClick={() => void signOut()} className="ml-1 rounded-full border border-white/10 px-3 py-1.5 text-xs sm:text-sm text-white/65 hover:bg-white/5 hover:text-white">
               Déconnexion
             </button>
           </nav>
@@ -81,7 +104,12 @@ export default function App() {
     return () => { window.removeEventListener('online', refresh); window.removeEventListener('offline', refresh) }
   }, [])
 
-  if ((!session && (online || !offlineOwnerId) && pathname === '/') || pathname === '/tarifs' || pathname === '/roadmap') {
+  if (
+    (!session && (online || !offlineOwnerId) && pathname === '/') ||
+    pathname === '/tarifs' ||
+    pathname === '/roadmap' ||
+    pathname === '/demo'
+  ) {
     return (
       <Suspense fallback={<p className="p-4 text-white/60">Chargement…</p>}>
         <PublicLanding />

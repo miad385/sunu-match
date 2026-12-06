@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { deleteDraft } from '../lib/fieldDraft'
 import { useApp } from '../store'
 import { StatValue } from '../components/StatValue'
 import { RawMatchVideo } from '../components/RawMatchVideo'
@@ -36,6 +37,7 @@ const STATUS_HINT: Record<string, string> = {
 
 export default function MatchPage() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
   const profileId = useApp((state) => state.session?.user.id)
   const [match, setMatch] = useState<Match | null>(null)
   const [teams, setTeams] = useState<MatchTeam[]>([])
@@ -63,6 +65,9 @@ export default function MatchPage() {
   const [runpodStatus, setRunpodStatus] = useState<string | null>(null)
   const [runpodBusy, setRunpodBusy] = useState(false)
   const [analysisMeta, setAnalysisMeta] = useState<AnalysisMeta | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!profileId) { setIsSuperAdmin(false); setAdminActive(false); return }
@@ -366,6 +371,27 @@ export default function MatchPage() {
     setDetectJob({ status: 'queued', error: null })
   }
 
+  /** Supprime ce match (suppression douce en base + brouillon local) puis revient à l'accueil. */
+  const onDeleteMatch = async () => {
+    if (!match || deleting) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      if (isSuperAdmin && !adminActive) {
+        await supabase.rpc('enable_admin_mode', { p_kind: 'admin' })
+      }
+      const { error } = await supabase.rpc('delete_my_match', { p_match_id: match.id })
+      if (error) {
+        setDeleteError(error.message)
+        return
+      }
+      deleteDraft(match.id)
+      navigate('/')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
     <div className="space-y-5">
       <section className="card">
@@ -380,10 +406,42 @@ export default function MatchPage() {
             <div className="text-4xl font-extrabold tabular-nums">{score.known ? match.score_b : '—'}</div>
           </div>
         </div>
-        <div className="mt-2 text-center text-xs text-white/50">
-          {match.format} · {score.label}
-          {score.confidence !== null && ` · fiabilité globale ${Math.round(score.confidence * 100)} %`}
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-white/50">
+          <span>
+            {match.format} · {score.label}
+            {score.confidence !== null && ` · fiabilité globale ${Math.round(score.confidence * 100)} %`}
+          </span>
+          {(canWrite || isSuperAdmin) && (
+            confirmDelete ? (
+              <span className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void onDeleteMatch()}
+                  className="rounded-lg border border-red-400/50 bg-red-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-red-200 hover:bg-red-500/30"
+                >
+                  {deleting ? 'Suppression…' : 'Confirmer la suppression'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="rounded-lg px-2 py-0.5 text-[11px] text-white/60 hover:text-white"
+                >
+                  Annuler
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="rounded-lg border border-line px-2 py-0.5 text-[11px] text-white/60 hover:border-red-400/40 hover:text-red-300"
+              >
+                Supprimer ce match
+              </button>
+            )
+          )}
         </div>
+        {deleteError && <p className="mt-2 text-center text-xs text-red-300">{deleteError}</p>}
         {statusHint && (
           <p className="mt-3 rounded-xl bg-night px-3 py-2 text-center text-sm text-white/70">
             {statusHint}
@@ -422,29 +480,27 @@ export default function MatchPage() {
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 text-white/70">
                 <span>Calcul GPU en ligne facturable pour l’enregistrement {recording.id.slice(0, 8)}.</span>
-                {import.meta.env.VITE_RUNPOD_QUEUE_ENABLED !== 'true' ? (
-                  <span className="text-amber-300">RunPod non configuré.</span>
-                ) : !adminActive ? (
-                  <span className="text-amber-300">Active le mode admin dans le bandeau du haut.</span>
-                ) : (
-                  <button type="button" className="btn-primary py-1 text-xs" disabled={runpodBusy}
-                    onClick={() => {
-                      setRunpodBusy(true)
-                      setRunpodStatus(null)
-                      void (async () => {
-                        try {
-                          const { data, error } = await supabase.rpc('queue_runpod_analysis', { p_recording_id: recording.id })
-                          setRunpodStatus(error?.message ?? `Tâche RunPod en file (${data}).`)
-                        } catch {
-                          setRunpodStatus('Impossible de joindre la file RunPod.')
-                        } finally {
-                          setRunpodBusy(false)
+                <button type="button" className="btn-primary py-1 text-xs" disabled={runpodBusy}
+                  onClick={() => {
+                    setRunpodBusy(true)
+                    setRunpodStatus(null)
+                    void (async () => {
+                      try {
+                        if (!adminActive) {
+                          const { error: adminErr } = await supabase.rpc('enable_admin_mode', { p_kind: 'admin' })
+                          if (adminErr) throw adminErr
                         }
-                      })()
-                    }}>
-                    {runpodBusy ? 'Envoi…' : 'Lancer sur RunPod'}
-                  </button>
-                )}
+                        const { data, error } = await supabase.rpc('queue_runpod_analysis', { p_recording_id: recording.id })
+                        setRunpodStatus(error?.message ?? `Tâche RunPod lancée (#${data}).`)
+                      } catch (err) {
+                        setRunpodStatus((err as { message?: string }).message ?? 'Impossible de joindre la file RunPod.')
+                      } finally {
+                        setRunpodBusy(false)
+                      }
+                    })()
+                  }}>
+                  {runpodBusy ? 'Envoi…' : 'Lancer sur RunPod'}
+                </button>
               </div>
             )}
             {runpodStatus && <p role="status" className="text-emerald-300">{runpodStatus}</p>}
