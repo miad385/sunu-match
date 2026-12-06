@@ -65,9 +65,13 @@ Deno.serve(async (req) => {
     const { data: canWrite } = await userClient.rpc('can_write_match', { p_match_id: matchId })
     if (!canWrite) return new Response(JSON.stringify({ error: 'Accès match refusé' }), { status: 403, headers: CORS })
 
-    const accountId = Deno.env.get('R2_ACCOUNT_ID') ?? ''
-    const accessKey = Deno.env.get('R2_ACCESS_KEY_ID') ?? ''
-    const secretKey = Deno.env.get('R2_SECRET_ACCESS_KEY') ?? ''
+    const hostEnv = Deno.env.get('SUNU_R2_HOST') ?? ''
+    const accountId =
+      Deno.env.get('SUNU_R2_ACCOUNT_ID') ??
+      Deno.env.get('R2_ACCOUNT_ID') ??
+      (hostEnv.includes('.r2.') ? hostEnv.split('.r2.')[0] : '')
+    const accessKey = Deno.env.get('SUNU_R2_ACCESS_KEY_ID') ?? Deno.env.get('R2_ACCESS_KEY_ID') ?? ''
+    const secretKey = Deno.env.get('SUNU_R2_SECRET_ACCESS_KEY') ?? Deno.env.get('R2_SECRET_ACCESS_KEY') ?? ''
     const bucket = Deno.env.get('SUNU_R2_INPUT_BUCKET') ?? 'sunu-match-netlify-input'
     if (!accountId || !accessKey || !secretKey) {
       return new Response(JSON.stringify({ error: 'R2 non configuré côté serveur' }), { status: 503, headers: CORS })
