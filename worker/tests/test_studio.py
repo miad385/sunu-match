@@ -217,3 +217,18 @@ def test_build_studio_filtre_faux_positif_statique_et_interpole_trou_ballon() ->
     assert data["timeline"][10]["ball"] is not None
     assert data["timeline"][11]["ball"] is not None
     assert data["timeline"][10]["ball"][0] < 48.0
+
+
+def test_cluster_teams_resistant_a_un_gardien_isole() -> None:
+    """Un gardien isolé avec grand poids ne doit jamais capturer une équipe entière."""
+    feats = {
+        **{i: np.array([225.0, 127.0, 129.0]) for i in range(1, 6)},   # équipe blanc
+        **{i: np.array([62.0, 120.0, 143.0]) for i in range(6, 11)},   # équipe noir
+        50: np.array([190.0, 210.0, 60.0]),                            # gardien néon isolé
+    }
+    weights = {i: 40.0 for i in range(1, 11)} | {50: 120.0}
+    grouped = cluster_teams(feats, weights=weights)
+    assert grouped[50][0] == "autres"
+    assert len({grouped[i][0] for i in range(1, 6)}) == 1
+    assert len({grouped[i][0] for i in range(6, 11)}) == 1
+    assert grouped[1][0] != grouped[6][0]

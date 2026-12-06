@@ -83,38 +83,62 @@ def match_frame(polygon_m: Sequence[tuple[float, float]]) -> MatchFrame | None:
 def torso_feature(frame_bgr: np.ndarray, box: Sequence[float]) -> np.ndarray | None:
     """Couleur moyenne du TORSE en Lab (L, a, b), sans le vert du terrain.
 
-    La tête est exclue : on ne regarde que la bande de 22 % à 55 % de la
-    hauteur de la boîte, au centre en largeur. AUCUNE reconnaissance
-    faciale (AGENTS.md) — seulement la couleur du maillot ou de la chasuble.
+    La tête est exclue : on ne regarde que la bande de 20 % à 54 % de la
+    hauteur de la boîte, au centre en largeur, avec repli sur le cœur du torse
+    si le filtre gazon élimine trop de pixels (petits joueurs bleus/verts).
     """
     import cv2
 
     x1, y1, x2, y2 = (float(v) for v in box)
     h, w = y2 - y1, x2 - x1
-    if h < 16 or w < 6:
+    if h < 14 or w < 5:
         return None
-    ys = int(max(0, y1 + 0.22 * h)), int(min(frame_bgr.shape[0], y1 + 0.55 * h))
+    ys = int(max(0, y1 + 0.20 * h)), int(min(frame_bgr.shape[0], y1 + 0.54 * h))
     xs = int(max(0, x1 + 0.25 * w)), int(min(frame_bgr.shape[1], x2 - 0.25 * w))
     if ys[1] - ys[0] < 3 or xs[1] - xs[0] < 3:
         return None
     patch = frame_bgr[ys[0]:ys[1], xs[0]:xs[1]]
     hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV).reshape(-1, 3)
-    grass = (hsv[:, 0] >= 34) & (hsv[:, 0] <= 84) & (hsv[:, 1] >= 75) & (hsv[:, 2] >= 65)
+    grass = (hsv[:, 0] >= 35) & (hsv[:, 0] <= 80) & (hsv[:, 1] >= 80) & (hsv[:, 2] >= 65)
     lab = cv2.cvtColor(patch, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float64)
     keep = lab[~grass]
-    if len(keep) < 6:
-        return None
-    return np.median(keep, axis=0)
+    if len(keep) >= 6:
+        return np.median(keep, axis=0)
+    # Repli sur le cœur central du maillot pour les petites boîtes ou tons sombres.
+    cy0, cy1 = int(max(0, y1 + 0.28 * h)), int(min(frame_bgr.shape[0], y1 + 0.48 * h))
+    cx0, cx1 = int(max(0, x1 + 0.35 * w)), int(min(frame_bgr.shape[1], x2 - 0.35 * w))
+    if cy1 - cy0 < 2 or cx1 - cx0 < 2:
+        return np.median(lab, axis=0) if len(lab) else None
+    core = cv2.cvtColor(frame_bgr[cy0:cy1, cx0:cx1], cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float64)
+    return np.median(core, axis=0) if len(core) else None
 
 
-def _kmeans(x: np.ndarray, k: int, iters: int = 30, sample_w: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """k-moyennes déterministe pondéré (initialisation sur les pistes pondérées)."""
+def _kmeans(x: np.ndarray, k: int, iters: int = 30, sample_w: np.ndarray | None = None,
+            init: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """k-moyennes déterministe pondéré (initialisation robuste anti-valeurs aberrantes)."""
     w = np.ones(len(x), dtype=np.float64) if sample_w is None else np.maximum(1e-3, sample_w)
-    centers = [x[int(np.argmax(w))]]
-    for _ in range(1, k):
-        d = np.min([np.sum((x - c) ** 2, axis=1) for c in centers], axis=0)
-        centers.append(x[int(np.argmax(d * np.sqrt(w)))])
-    c = np.array(centers, dtype=np.float64)
+    if init is not None:
+        c = np.array(init, dtype=np.float64)
+    elif k == 2 and len(x) >= 4:
+        # Coupe selon l'axe principal pondéré (percentiles 25/75) : évite qu'un gardien isolé capte un cluster.
+        w_mean = np.average(x, axis=0, weights=w)
+        xc = x - w_mean
+        cov = (xc.T * w) @ xc / max(1e-9, float(w.sum()))
+        eigvals, eigvecs = np.linalg.eigh(cov)
+        proj = xc @ eigvecs[:, int(np.argmax(eigvals))]
+        order = np.argsort(proj)
+        cum = np.cumsum(w[order]) / max(1e-9, float(w.sum()))
+        lo_mask = cum <= 0.35
+        hi_mask = cum >= 0.65
+        c0 = np.average(x[order[lo_mask]], axis=0, weights=w[order[lo_mask]]) if np.any(lo_mask) else x[order[0]]
+        c1 = np.average(x[order[hi_mask]], axis=0, weights=w[order[hi_mask]]) if np.any(hi_mask) else x[order[-1]]
+        c = np.array([c0, c1], dtype=np.float64)
+    else:
+        centers = [x[int(np.argmax(w))]]
+        for _ in range(1, k):
+            d = np.min([np.sum((x - ci) ** 2, axis=1) for ci in centers], axis=0)
+            centers.append(x[int(np.argmax(d * np.sqrt(w)))])
+        c = np.array(centers, dtype=np.float64)
     labels = np.zeros(len(x), dtype=int)
     for _ in range(iters):
         d = np.stack([np.sum((x - ci) ** 2, axis=1) for ci in c], axis=1)
@@ -137,47 +161,49 @@ def cluster_teams(features: dict[int, np.ndarray],
                   weights: dict[int, float] | None = None) -> dict[int, tuple[str, float]]:
     """Range les pistes en deux équipes dominantes et « autres » (arbitre, gardiens).
 
-    On partitionne d'abord en 3 groupes pondérés par le temps de présence ;
-    les 2 groupes les plus représentés deviennent les deux équipes, et le
-    3e groupe ainsi que les isolés très distants rejoignent « autres ». Si le
-    3e groupe n'est qu'une nuance d'une des deux équipes (< 22 Lab), on
-    revient à 2 équipes sans diviser une équipe en deux.
+    Conserve un poids élevé sur L (0,85) pour bien séparer blanc et noir, et
+    initialise les 2 centres via l'axe principal pondéré pour qu'aucun joueur
+    isolé n'absorbe une équipe entière. Les pistes très éloignées des deux
+    centres dominants rejoignent « autres ».
     """
     ids = [i for i in features if features[i] is not None]
     if len(ids) < 4:
         return {i: ("inconnu", 0.0) for i in features}
-    x = np.array([[0.5 * features[i][0], features[i][1], features[i][2]] for i in ids])
+    x = np.array([[0.85 * features[i][0], features[i][1], features[i][2]] for i in ids], dtype=np.float64)
     w_map = weights or {}
     w = np.array([max(1.0, float(w_map.get(i, 1.0))) for i in ids], dtype=np.float64)
-    labels3, centers3 = _kmeans(x, 3, sample_w=w)
-    mass3 = [float(w[labels3 == j].sum()) for j in range(3)]
-    order = list(np.argsort(mass3)[::-1])
-    c1, c2, c3 = centers3[order[0]], centers3[order[1]], centers3[order[2]]
-    d3_nearest = float(min(np.linalg.norm(c3 - c1), np.linalg.norm(c3 - c2)))
 
-    if d3_nearest >= 22.0:
-        centers2 = np.array([c1, c2], dtype=np.float64)
-        other_set = {n for n in range(len(ids)) if labels3[n] == order[2]}
-    else:
-        labels2, centers2 = _kmeans(x, 2, sample_w=w)
-        mass2 = [float(w[labels2 == j].sum()) for j in range(2)]
-        if mass2[1] > mass2[0]:
-            centers2 = centers2[[1, 0]]
-        other_set = set()
+    # Passe 1 : identifie les 2 groupes principaux, puis exclut les extrêmes isolés pour affiner les 2 équipes.
+    _, centers2 = _kmeans(x, 2, sample_w=w)
+    dists0 = np.stack([np.sqrt(np.sum((x - ci) ** 2, axis=1)) for ci in centers2], axis=1)
+    min0 = np.min(dists0, axis=1)
+    med0 = float(np.median(min0))
+    mad0 = float(np.median(np.abs(min0 - med0)))
+    core_mask = min0 <= max(28.0, med0 + max(10.0, 2.5 * mad0))
+    if int(core_mask.sum()) >= 4 and int((~core_mask).sum()) > 0:
+        _, centers2 = _kmeans(x[core_mask], 2, sample_w=w[core_mask])
 
     dists = np.stack([np.sqrt(np.sum((x - ci) ** 2, axis=1)) for ci in centers2], axis=1)
     assigned = np.argmin(dists, axis=1)
     min_d = np.min(dists, axis=1)
-    inliers = [n for n in range(len(ids)) if n not in other_set]
-    if len(inliers) >= 4:
-        med = float(np.median(min_d[inliers]))
-        mad = float(np.median(np.abs(min_d[inliers] - med)))
-        outlier_thr = max(26.0, med + max(8.0, 2.5 * mad))
-        for n in inliers:
-            if min_d[n] > outlier_thr:
-                other_set.add(n)
-    else:
-        outlier_thr = 26.0
+    med = float(np.median(min_d))
+    mad = float(np.median(np.abs(min_d - med)))
+    team_gap = float(np.linalg.norm(centers2[0] - centers2[1]))
+    outlier_thr = max(28.0, 0.28 * team_gap, med + max(10.0, 2.8 * mad))
+    other_set = {n for n in range(len(ids)) if min_d[n] > outlier_thr}
+
+    # Si un troisième cluster distinct existe encore parmi les poids restants (ex. arbitre multi-pistes), l'extraire.
+    if not other_set and len(ids) >= 6:
+        labels3, centers3 = _kmeans(x, 3, sample_w=w)
+        mass3 = [float(w[labels3 == j].sum()) for j in range(3)]
+        order = list(np.argsort(mass3)[::-1])
+        c1, c2, c3 = centers3[order[0]], centers3[order[1]], centers3[order[2]]
+        if min(float(np.linalg.norm(c3 - c1)), float(np.linalg.norm(c3 - c2))) >= 24.0:
+            centers2 = np.array([c1, c2], dtype=np.float64)
+            dists = np.stack([np.sqrt(np.sum((x - ci) ** 2, axis=1)) for ci in centers2], axis=1)
+            assigned = np.argmin(dists, axis=1)
+            min_d = np.min(dists, axis=1)
+            other_set = {n for n in range(len(ids)) if labels3[n] == order[2] or min_d[n] > outlier_thr}
 
     if len(other_set) > max(1, len(ids) // 4):
         ranked = sorted(other_set, key=lambda n: min_d[n], reverse=True)
@@ -384,19 +410,19 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         last_ball = (t_s, (best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0)
         if ground is not None:
             ball_m[pos_of[f]] = ground
-    # Lissage court : comble les micro-trous (<= 3 images échantillonnées) quand
+    # Lissage court : comble les micro-trous (<= 5 images échantillonnées) quand
     # deux positions encadrent une trajectoire continue réaliste.
     seen_pos = [pos_of[f] for f in frames_idx if f in ball_px]
     for i in range(len(seen_pos) - 1):
         p0, p1 = seen_pos[i], seen_pos[i + 1]
         gap = p1 - p0
-        if not 2 <= gap <= 4:
+        if not 2 <= gap <= 6:
             continue
         b0 = ball_px[frames_idx[p0]]
         b1 = ball_px[frames_idx[p1]]
         c0 = ((b0[0] + b0[2]) / 2.0, (b0[1] + b0[3]) / 2.0)
         c1 = ((b1[0] + b1[2]) / 2.0, (b1[1] + b1[3]) / 2.0)
-        if math.hypot(c1[0] - c0[0], c1[1] - c0[1]) > 280.0:
+        if math.hypot(c1[0] - c0[0], c1[1] - c0[1]) > 340.0:
             continue
         m0, m1 = ball_m[p0], ball_m[p1]
         both_m = np.all(np.isfinite(m0)) and np.all(np.isfinite(m1))
@@ -413,7 +439,13 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     events: list[dict[str, Any]] = []
     segments: list[Any] = []
     if mf is not None and players_m:
-        carrier = carrier_series(ball_m, players_m)
+        carrier = carrier_series(ball_m, players_m, max_dist_m=3.2)
+        # Comble les micro-coupures de porteur de 1-2 images (dribble ou occultation brève).
+        for idx in range(1, len(carrier) - 1):
+            if carrier[idx] == NO_CARRIER and carrier[idx - 1] != NO_CARRIER:
+                nxt = next((j for j in range(idx + 1, min(len(carrier), idx + 3)) if carrier[j] != NO_CARRIER), None)
+                if nxt is not None and carrier[nxt] == carrier[idx - 1]:
+                    carrier[idx:nxt] = carrier[idx - 1]
         segments = possession_segments(carrier, sides, dt)
         for e in detect_passes(carrier, sides, ball_m, dt):
             events.append(_event_dict(e))
