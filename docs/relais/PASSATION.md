@@ -6,6 +6,7 @@ Suite sur `codex/alpha-terrain` après recette réelle sur `dba9b4a8-.../filmer`
 
 - **Synchronisation match et upload PWA (`NewMatch.tsx`, `fieldDraft.ts`, `uploadPolicy.ts`, `Record.tsx`).**
   - `fieldDraft.ts` et `upload.ts` : remplacement des `.upsert(..., { ignoreDuplicates: true })` sur `pitch_profiles`, `matches`, `match_teams`, `match_lineups` et `recordings` par `.insert(...)` tolérant `23505` (contourne l’échec PostgreSQL `42501` de `ON CONFLICT DO NOTHING` sous RLS `SECURITY DEFINER`).
+  - `presign-r2-upload` (`v15` déployée et testée E2E HTTP `200`) : ajout de `x-application-name` aux en-têtes CORS autorisés, correction du paramètre RPC `can_write_match({ p_match })`, nettoyage des guillemets éventuels autour des secrets R2, et normalisation `tl.side.toUpperCase()` dans `Admin.tsx`.
   - `readUploadMode()` choisit `mobile` par défaut lorsque `navigator.connection?.type` est indisponible (PC Windows/macOS, Safari iOS) sans modifier le contrat `uploadAllowed`, et le bouton **Envoyer ou reprendre maintenant** reste cliquable en ligne.
 - **Expiration configuration Studio (`app.py`, `setup.html`).**
   - `SETUP_IDLE_SECONDS` porté de `300` s à `7200` s (tout en gardant `IDLE_SECONDS = 60` hors configuration), ajout de battements `/api/status` sur `visibilitychange` / `focus`, et message explicite de reprise vers `http://127.0.0.1:48763/` si le serveur local a été arrêté.
