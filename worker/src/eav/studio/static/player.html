@@ -22,7 +22,7 @@
           <button type="button" id="tracking" aria-pressed="true" aria-controls="over">Suivi des joueurs</button>
         </div>
         <div class="row" id="trackingOptions">
-          <label><input type="checkbox" id="showOut" checked> Personnes hors du match</label>
+          <label><input type="checkbox" id="showOut"> Personnes hors du match</label>
           <label><input type="checkbox" id="showIds" checked> Numéros de piste</label>
         </div>
         <span class="muted" id="calib"></span>
@@ -31,7 +31,8 @@
       <div class="card" style="margin-top:12px"><h2>Vue 2D du terrain loué</h2>
         <div class="row noprint" style="margin-bottom:8px">Carte de chaleur :
           <select id="heat"><option value="">aucune</option><option value="A">équipe A</option><option value="B">équipe B</option></select></div>
-        <canvas id="pitch2d" width="900" height="560" style="width:100%;border-radius:8px"></canvas></div>
+        <canvas id="pitch2d" width="900" height="560" style="width:100%;border-radius:8px"></canvas>
+        <p class="muted" id="heatHint" style="margin:6px 0 0" hidden></p></div>
     </div>
     <div>
       <div class="card"><h2>À l’instant lu <span class="pill" id="clock">00:00</span></h2>
@@ -78,16 +79,19 @@ function draw() {
   if (tracking && fr) {
     fr.boxes.forEach(function (b) {
       var lab = b[5]; if (lab === "hors" && !$("showOut").checked) return;
-      var color = fr.calibrated ? C.teamColor(lab) : "#cbd5e1";
-      ctx.strokeStyle = color; ctx.lineWidth = lab === "hors" ? 1 : 2.5;
+      var color = C.teamColor(lab);
+      ctx.save();
+      if (!fr.calibrated) ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = color; ctx.lineWidth = lab === "hors" ? 1 : (fr.calibrated ? 2.5 : 1.75);
       ctx.strokeRect(b[1] * sx, b[2] * sy, (b[3] - b[1]) * sx, (b[4] - b[2]) * sy);
+      ctx.restore();
       if ($("showIds").checked && lab !== "hors") { ctx.fillStyle = color; ctx.font = "bold 14px system-ui";
         ctx.fillText("#" + b[0], b[1] * sx, b[2] * sy - 4); }
     });
     if (fr.ball) { var b = fr.ball; ctx.strokeStyle = "#f97316"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc((b[0] + b[2]) / 2 * sx, (b[1] + b[3]) / 2 * sy, 9, 0, 7); ctx.stroke(); }
   }
-  $("calib").textContent = fr?.calibrated ? "Image recalée sur le terrain" : "Terrain non recalé à cet instant. Les encadrements gris signalent des personnes détectées.";
+  $("calib").textContent = fr?.calibrated ? "Image recalée sur le terrain" : "Terrain non recalé à cet instant (couleurs d’équipes indicatives en pointillés).";
   drawPitch(fr);
   live(t);
 }
@@ -130,7 +134,12 @@ video.addEventListener("error", function () {
 function drawPitch(fr) {
   var ctx = p2d.getContext("2d"), xf = C.drawPitch2D(ctx, D, p2d.width, p2d.height);
   var h = $("heat").value;
-  if (cov.groundMetrics && h && D.team_stats[h]) C.drawHeat(ctx, D.team_stats[h].heatmap, p2d.width, p2d.height, C.teamColor(h));
+  var heatReady = Boolean(cov.groundMetrics && h && D.team_stats[h] && D.team_stats[h].heatmap);
+  $("heatHint").hidden = !h || heatReady;
+  if (h && !heatReady) {
+    $("heatHint").textContent = cov.groundMetrics ? "Carte de chaleur vide pour cette équipe." : "Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.";
+  }
+  if (heatReady) C.drawHeat(ctx, D.team_stats[h].heatmap, p2d.width, p2d.height, C.teamColor(h));
   if (!xf || !fr?.calibrated) return;
   Object.keys(fr.xy || {}).forEach(function (tid) {
     var p = fr.xy[tid], team = (D.teams[tid] || {}).team;

@@ -76,4 +76,22 @@ describe('studio-common (lecteur local C10)', () => {
     expect(C.fmtPercent(0.0003)).toBe('moins de 0,1 %')
     expect(C.fmtPercent(0)).toMatch(/0\s*%/)
   })
+
+  it('dessine une heatmap thermique douce sans erreur sur grille normalisée', () => {
+    let gradients = 0
+    let fills = 0
+    const fakeCtx = {
+      createRadialGradient: () => {
+        gradients += 1
+        return { addColorStop: () => undefined }
+      },
+      beginPath: () => undefined,
+      arc: () => undefined,
+      fill: () => { fills += 1 },
+      set fillStyle(_v: unknown) {},
+    }
+    C.drawHeat(fakeCtx, [[0, 0.5], [0.9, 0]], 200, 120, '#22c55e')
+    expect(gradients).toBe(2)
+    expect(fills).toBe(2)
+  })
 })

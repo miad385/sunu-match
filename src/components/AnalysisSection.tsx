@@ -36,10 +36,13 @@ function drawOverlay(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: Timelin
   const z = canvas.width / Math.max(1, canvas.getBoundingClientRect().width)
   for (const [tid, x1, y1, x2, y2, label] of row.b ?? []) {
     if (label === 'hors' && !showOut) continue
-    const color = row.c ? teamColor(label) : '#cbd5e1'
+    const color = teamColor(label)
+    ctx.save()
+    if (!row.c) ctx.setLineDash([6, 4])
     ctx.strokeStyle = color
-    ctx.lineWidth = (label === 'hors' ? 1 : 2.5) * z
+    ctx.lineWidth = (label === 'hors' ? 1 : (row.c ? 2.5 : 1.75)) * z
     ctx.strokeRect(x1, y1, x2 - x1, y2 - y1)
+    ctx.restore()
     if (label !== 'hors') {
       ctx.fillStyle = color
       ctx.font = `bold ${Math.round(13 * z)}px system-ui`
@@ -94,7 +97,7 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
   const [src, setSrc] = useState<string | null>(null)
   const [nowS, setNowS] = useState(0)
   const [showTracking, setShowTracking] = useState(true)
-  const [showOut, setShowOut] = useState(true)
+  const [showOut, setShowOut] = useState(false)
   const [videoError, setVideoError] = useState(false)
   const [heat, setHeat] = useState<'' | Side>('')
   const [changes, setChanges] = useState<Record<string, string>>({})
@@ -250,6 +253,11 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
           </select>
         </div>
         <canvas ref={radar} width={900} height={560} className="w-full rounded-xl" />
+        {heat && !cov.groundMetrics && (
+          <p className="text-xs text-amber-300">
+            Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.
+          </p>
+        )}
       </div>
 
       <div className="card space-y-1">

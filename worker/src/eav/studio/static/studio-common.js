@@ -88,21 +88,28 @@
     return { tx: tx, ty: ty, sx: sx, sy: sy };
   }
 
-  /** Carte de chaleur (grille normalisée 0-1) par-dessus la vue 2D. */
+  /** Carte de chaleur thermique douce (grille normalisée 0-1) par-dessus la vue 2D. */
   function drawHeat(ctx, grid, w, h, color) {
-    if (!grid) return;
+    if (!grid || !grid.length || !grid[0] || !grid[0].length) return;
     var rows = grid.length, cols = grid[0].length, pad = 8;
     var cw = (w - 2 * pad) / cols, ch = (h - 2 * pad) / rows;
+    var radius = Math.max(cw, ch) * 1.35;
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         var v = grid[r][c];
         if (v <= 0) continue;
-        ctx.globalAlpha = Math.min(0.85, 0.15 + 0.7 * v);
-        ctx.fillStyle = color;
-        ctx.fillRect(pad + c * cw, pad + r * ch, cw, ch);
+        var cx = pad + (c + 0.5) * cw, cy = pad + (r + 0.5) * ch;
+        var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+        var core = v >= 0.65 ? "rgba(239,68,68," + Math.min(0.85, 0.3 + 0.55 * v) + ")" : "rgba(249,115,22," + Math.min(0.75, 0.25 + 0.5 * v) + ")";
+        g.addColorStop(0, core);
+        g.addColorStop(0.55, "rgba(250,204,21," + (0.28 * v) + ")");
+        g.addColorStop(1, "rgba(250,204,21,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
-    ctx.globalAlpha = 1;
   }
 
   /** Affichage honnête d'un chiffre : « non mesurable » si absent. */
