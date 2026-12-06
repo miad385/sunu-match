@@ -1,5 +1,17 @@
 # PASSATION — le bâton du relais
 
+## 06/12/2026 (après-midi) — Refonte vitrine façon Veo, correctif SW et téléchargement 90 min `128057` (Antigravity)
+
+Suite sur `codex/alpha-terrain` (plan de refonte en 4 étapes validé par Miad, dossier stratégique dans l'artefact `plan-refonte-veo-sunu-match.md`).
+
+- **Lot 1 (`10822da`) — Refonte vitrine publique façon Veo (`src/landing/`) & mise à jour SW (`vite.config.ts`).**
+  - **Cause des chevauchements et visuels cassés corrigée.** Suppression des deux `ScrollTrigger` `pin` consécutifs dans `RealMatch.tsx` et `HowItWorks.tsx` (qui provoquaient la superposition des titres au défilement), passage des images clés en chargement immédiat (`eager`), ajout de `skipWaiting` + `clientsClaim` + `cleanupOutdatedCaches` dans `vite.config.ts` pour éviter les caches Workbox mixtes entre déploiements, et adaptation claire de `InstallPwa` (`light`) + pied de page dans `Footer.tsx`.
+  - **Nouveau système éditorial (`landing.css`, `Header.tsx`, `Hero.tsx`, `Features.tsx`, `LiveSection.tsx`, `AfricaSection.tsx`, `Comparison.tsx`, `PlanCard.tsx`, `FinalCta.tsx`, `fr.ts`, `en.ts`).** Passage sur fond clair éditorial (`#FFFFFF` / `#F4F6F9`) avec blocs vidéo/lecteur `.stage-dark` contrastés sans rendu verre/grain « IA ».
+  - **Démonstrateur interactif jouable (`RealMatch.tsx` + `HowItWorks.tsx`).** 4 onglets interactifs sur extrait réel SN Boys (Follow-Cam IA 16:9 + glissière Avant/Après, Radar 2D tactique synchronisé, tableau Vitesses `km/h` + sprints + heatmap, carte des tirs + passes + aperçu clip `9:16`), schéma `SUNU Sync` (2–3 téléphones Android + iOS style Veo Go) et comparatif transparent vs caméras IA dédiées.
+  - **Tests & build.** `npm run lint`, `npm run typecheck`, `npm run test:local` (**11 fichiers, 58 passed** dont `tests/landing-i18n.spec.ts`) et `npm run build` verts.
+- **Jeu d'essai complet 90 min téléchargé hors dépôt (`C:\dev\soccertrack-sample`).** `videos/128057/128057_panorama_1st_half.mp4` (`4096×1080 @ 25 i/s`, `2 706 s`), `128057_panorama_2nd_half.mp4` (`2 815 s`), `gsr/128057/*.json` et `bas/128057/128057_12_class_events.json` (~`12,3 Go` vérifiés sur disque). Note technique : ces GSR utilisent `"file_name": "000001.jpg"` et un `image_id` préfixé `"3913000001"`, à adapter en lecture streaming dans `soccertrack.py`.
+- **Prochaines étapes du plan validé.** Lot 2 : Follow-Cam 16:9 / 9:16 côté worker + vitesse de tir (`km/h`) + modernisation dashboard App (`Home.tsx`, `Match.tsx` Shot Map / Pass Network / Physique) + adaptation streaming GSR `128057` ; Lot 3 : `SUNU Sync` T2 (2–3 téléphones).
+
 ## 06/12/2026 — Correctifs Studio (« Failed to fetch », poste caméra / homographie, repères) et convertisseur SoccerTrack v2 (Antigravity)
 
 Suite sur `codex/alpha-terrain` (PR #12) à partir de l'incident réel sur `videoplayback_20261205-2254`.
