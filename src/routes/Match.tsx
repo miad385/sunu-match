@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { PageHeader } from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
 import { deleteDraft } from '../lib/fieldDraft'
 import { useApp } from '../store'
@@ -394,6 +395,23 @@ export default function MatchPage() {
 
   return (
     <div className="space-y-5">
+      <PageHeader
+        backTo="/"
+        backLabel="Matchs"
+        crumbs={[{ label: 'Matchs', to: '/' }, { label: `${teamA?.label ?? 'Équipe A'} – ${teamB?.label ?? 'Équipe B'}` }]}
+        actions={
+          <>
+            {(canWrite || isSuperAdmin) && (
+              <Link to={`/match/${match.id}/filmer`} className="btn-ghost px-3 py-1.5 text-xs">
+                Captation / Importer
+              </Link>
+            )}
+            <Link to={`/match/${match.id}/rapport`} className="btn-ghost px-3 py-1.5 text-xs">
+              Rapport complet
+            </Link>
+          </>
+        }
+      />
       <section className="card">
         <div className="flex items-center justify-between gap-3">
           <div className="flex-1 text-center">

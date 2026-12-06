@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { PageHeader } from '../components/PageHeader'
 import { VenueSelect, type MatchMap } from '../components/VenueSelect'
 import { draftError, newDraft, readDraft, saveDraft, syncDraft, type FieldDraft, type DraftTeam } from '../lib/fieldDraft'
 import { FORMAT_PRESETS, MARKINGS, SURFACES, presetFor } from '../lib/formats'
 import { useApp } from '../store'
 
-const stages = ['Équipes', 'Terrain', 'Capture'] as const
+const stages = ['Équipes & Matériel', 'Terrain', 'Finalisation'] as const
+
+const HARDWARE_PRESETS: {
+  id: string
+  label: string
+  detail: string
+  source: FieldDraft['source']
+  position: FieldDraft['position']
+  camera: FieldDraft['camera']
+}[] = [
+  { id: 'phone', label: '1 Téléphone', detail: 'Caméra directe ou fichier (R2 5 Go)', source: 'phone_upload', position: 'elevated', camera: 'fixed_wide' },
+  { id: 'pano', label: '2–3 Téléphones · Panoramique', detail: 'SUNU Sync / 180° · Follow-Cam 100 %', source: 'panoramic', position: 'sideline_center', camera: 'multi_cam' },
+  { id: 'veo', label: 'Veo / Caméra tactique', detail: 'Import fichier MP4/MOV jusqu’à 5 Go', source: 'veo', position: 'elevated', camera: 'fixed_wide' },
+  { id: 'drone', label: 'Drone / Caméra PC', detail: 'Action cam, drone ou fichier exporté', source: 'drone', position: 'elevated', camera: 'fixed_wide' },
+]
 
 /** Guide la création terrain et garde le brouillon sur l’appareil à chaque étape. */
 export default function NewMatch() {
@@ -78,48 +93,79 @@ export default function NewMatch() {
 
   return (
     <div className="space-y-5">
-      <header>
-        <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-white/55">Étape {step + 1} sur {stages.length}</p>
-        <h1 className="text-3xl font-bold">Nouveau match</h1>
-        <p className="mt-1 text-sm text-white/70">{online ? 'Brouillon sauvegardé sur cet appareil.' : 'Hors ligne · le match est enregistré sur cet appareil.'}</p>
-        {demoMode && (
-          <p className="mt-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-            Mode démo rapide actif (extrait jusqu’à 5 min · sauvegarde Cloudflare R2 et traitement GPU RunPod).
-          </p>
-        )}
-        <p className="mt-2 text-xs text-white/55">
-          Automatisation par défaut : le cadrage (dont panoramique 180°), les lignes du terrain et les couleurs d’équipes sont détectés automatiquement après l’import.
+      <PageHeader
+        backTo="/"
+        backLabel="Matchs"
+        title="Nouveau match"
+        subtitle={online ? 'Configuration rapide adaptée à ton matériel · sauvegarde Cloudflare R2 jusqu’à 5 Go.' : 'Hors ligne · le match est sauvegardé sur cet appareil.'}
+        crumbs={[{ label: 'Matchs', to: '/' }, { label: 'Nouveau match' }]}
+        actions={
+          <Link to="/" className="btn-ghost px-3 py-1.5 text-xs">
+            Garder en brouillon
+          </Link>
+        }
+      />
+      {demoMode && (
+        <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+          Mode démo rapide actif (extrait jusqu’à 5 min · Cloudflare R2 5 Go + GPU RunPod).
         </p>
-      </header>
+      )}
       <nav aria-label="Étapes de création" className="grid grid-cols-3 gap-2">
         {stages.map((name, i) => <button type="button" key={name} aria-current={i === step ? 'step' : undefined}
           onClick={() => { patch({step: i}); setMessage('') }}
-          className={`rounded-xl border px-2 py-2 text-sm ${i === step ? 'border-pitch bg-pitch/30 font-bold' : 'border-line text-white/70'}`}>{name}</button>)}
+          className={`rounded-xl border px-2 py-2.5 text-xs sm:text-sm transition ${i === step ? 'border-pitch bg-pitch/25 font-bold text-white' : 'border-line text-white/70 hover:border-white/30'}`}>{i + 1}. {name}</button>)}
       </nav>
 
-      {step === 0 && <section className="card space-y-4" aria-labelledby="teams-title">
-        <h2 className="font-semibold" id="teams-title">Équipes et composition</h2>
-        {draft.teams.map((team, i) => {
-          const side = i === 0 ? 'A' : 'B'
-          return <fieldset key={side} className="min-w-0 space-y-2">
-            <legend className="label">Équipe {side}</legend>
-            <div className="flex items-center gap-2">
-              <input aria-label={`Nom équipe ${side}`} className="input min-w-0 flex-1" value={team.label}
-                maxLength={60} onChange={(e) => updateTeam(i, {label: e.target.value})} />
-              <input aria-label={`Couleur du maillot ${side}`} type="color" className="h-12 w-14 rounded-lg bg-night"
-                value={team.color} onChange={(e) => updateTeam(i, {color: e.target.value})} />
-            </div>
-            <label className="label">Composition facultative de l’équipe {side}
-              <textarea className="input mt-1" rows={3} value={team.roster}
-                placeholder={'7 Awa\n10 Moussa'} onChange={(e) => updateTeam(i, {roster: e.target.value})} />
-            </label>
-          </fieldset>
-        })}
-        <label className="label">Coup d’envoi
-          <input className="input mt-1" type="datetime-local" value={draft.kickoff}
-            onChange={(e) => patch({kickoff: e.target.value})} />
-        </label>
-      </section>}
+      {step === 0 && <div className="space-y-4">
+        <section className="card space-y-3" aria-label="Choix rapide du matériel">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Comment vas-tu filmer ou importer ?</h2>
+            <span className="rounded-full bg-pitch/15 px-2.5 py-0.5 text-[11px] font-medium text-pitch">R2 · jusqu’à 5 Go</span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {HARDWARE_PRESETS.map((preset) => {
+              const active = draft.source === preset.source && draft.camera === preset.camera
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => patch({ source: preset.source, position: preset.position, camera: preset.camera })}
+                  className={`rounded-xl border p-3 text-left transition ${
+                    active ? 'border-pitch bg-pitch/15 text-white' : 'border-line bg-night/50 text-white/75 hover:border-white/30'
+                  }`}
+                >
+                  <div className="text-sm font-semibold">{preset.label}</div>
+                  <div className="mt-0.5 text-xs text-white/55">{preset.detail}</div>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
+        <section className="card space-y-4" aria-labelledby="teams-title">
+          <h2 className="font-semibold" id="teams-title">Équipes et composition</h2>
+          {draft.teams.map((team, i) => {
+            const side = i === 0 ? 'A' : 'B'
+            return <fieldset key={side} className="min-w-0 space-y-2">
+              <legend className="label">Équipe {side}</legend>
+              <div className="flex items-center gap-2">
+                <input aria-label={`Nom équipe ${side}`} className="input min-w-0 flex-1" value={team.label}
+                  maxLength={60} onChange={(e) => updateTeam(i, {label: e.target.value})} />
+                <input aria-label={`Couleur du maillot ${side}`} type="color" className="h-12 w-14 rounded-lg bg-night"
+                  value={team.color} onChange={(e) => updateTeam(i, {color: e.target.value})} />
+              </div>
+              <label className="label">Composition facultative de l’équipe {side}
+                <textarea className="input mt-1" rows={2} value={team.roster}
+                  placeholder={'7 Awa\n10 Moussa'} onChange={(e) => updateTeam(i, {roster: e.target.value})} />
+              </label>
+            </fieldset>
+          })}
+          <label className="label">Coup d’envoi
+            <input className="input mt-1" type="datetime-local" value={draft.kickoff}
+              onChange={(e) => patch({kickoff: e.target.value})} />
+          </label>
+        </section>
+      </div>}
 
       {step === 1 && <div className="space-y-4">
         <section className="card grid grid-cols-2 gap-3" aria-labelledby="pitch-title">

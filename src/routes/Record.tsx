@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { CaptureProfileQuestion } from '../components/CaptureProfileQuestion'
+import { PageHeader } from '../components/PageHeader'
 import { SegmentedRecorder, detectPlatform, type RecorderState } from '../lib/capture'
 import { captureSensors } from '../lib/captureSensors'
 import { readDraft, syncQueuedMatch } from '../lib/fieldDraft'
@@ -8,6 +9,7 @@ import { currentCapture, saveCapture, type LocalCapture } from '../lib/localCapt
 import type { CaptureProfile } from '../lib/pitchPolygon'
 import { supabase } from '../lib/supabase'
 import { enqueueEnd, enqueueSegment, listQueue, processQueue, type QueueItem } from '../lib/upload'
+import { r2UploadEnabled } from '../lib/upload-limit'
 import { canUpload, readUploadMode, setUploadMode, type UploadMode } from '../lib/uploadPolicy'
 import { useApp } from '../store'
 
@@ -43,6 +45,13 @@ export default function Record() {
   const [progress, setProgress] = useState<number | null>(null)
   const [online, setOnline] = useState(navigator.onLine)
   const [sharing, setSharing] = useState<{ code: string; url: string; qr: string } | null>(null)
+  const [viewMode, setViewMode] = useState<'import' | 'live'>(() =>
+    draft?.source && draft.source !== 'phone_upload'
+      ? 'import'
+      : platform.recommendedMode === 'segmented'
+        ? 'live'
+        : 'import',
+  )
 
   const refresh = useCallback(async () => {
     try {
@@ -56,6 +65,17 @@ export default function Record() {
   useEffect(() => {
     if (online && owner) void syncQueuedMatch(matchId, owner).catch(() => undefined)
   }, [matchId, owner, online])
+
+  useEffect(() => {
+    const onProgress = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ matchId?: string; percent?: number }>).detail
+      if (detail?.matchId === matchId && typeof detail.percent === 'number') {
+        setProgress(detail.percent >= 100 ? null : detail.percent)
+      }
+    }
+    window.addEventListener('sunu-upload-progress', onProgress)
+    return () => window.removeEventListener('sunu-upload-progress', onProgress)
+  }, [matchId])
 
   useEffect(() => {
     void refresh()
@@ -271,56 +291,123 @@ export default function Record() {
   const activeUpload = queue.some((q) => q.status === 'uploading') || progress !== null
   const hasWork = queue.length > 0
   const timer = [Math.floor(elapsed / 60), elapsed % 60].map((v) => String(v).padStart(2, '0')).join(':')
+  const matchTitle = draft ? `${draft.teams[0].label} – ${draft.teams[1].label}` : 'Captation & Vidéo'
+  const r2Ready = r2UploadEnabled()
   return (
     <div className="space-y-4">
-      <header>
-        <p className="text-xs uppercase tracking-widest text-white/55">{online ? 'Appareil connecté' : 'Hors ligne'}</p>
-        <h1 className="text-2xl font-bold">{draft ? `${draft.teams[0].label} – ${draft.teams[1].label}` : 'Captation du match'}</h1>
-      </header>
-      <section className="card space-y-2 text-sm">
-        <h2 className="font-semibold">Avant le coup d’envoi</h2>
-        <p className="text-white/70">Stabilise la caméra en hauteur, libère de l’espace et garde une alimentation à portée.</p>
-        <p className="text-white/70">{platform.reason}</p>
-        <p className="text-white/70">Sur Android, garde SUNU MATCH au premier plan. Si le système interrompt la caméra, reprends depuis le dernier segment sauvegardé.</p>
-        {!capturing && platform.recommendedMode === 'segmented' && <label className="flex items-center gap-2">
-          <input type="checkbox" checked={useSensors} onChange={(e) => setUseSensors(e.target.checked)} />
-          Aider le recalage avec l’orientation et une position approximative
-        </label>}
-      </section>
-      {platform.recommendedMode === 'segmented' && <section className="space-y-3">
-        <video ref={videoRef} muted playsInline className="aspect-video w-full rounded-xl border border-line bg-black" />
-        <div className="flex justify-between">
-          <p className="text-3xl font-semibold tabular-nums">{timer}</p>
-          <button onClick={() => setHalf((v) => v % (draft?.halves ?? 2) + 1)} className="btn-ghost">Période {half}</button>
+      <PageHeader
+        backTo={online ? `/match/${matchId}` : '/'}
+        backLabel={online ? 'Fiche du match' : 'Matchs'}
+        title={matchTitle}
+        subtitle={`${online ? 'En ligne' : 'Hors ligne'} · ${r2Ready ? 'Cloudflare R2 (jusqu’à 5 Go par fichier)' : 'Stockage standard'}`}
+        crumbs={[
+          { label: 'Matchs', to: '/' },
+          { label: matchTitle, to: online ? `/match/${matchId}` : '/' },
+          { label: 'Captation & Vidéo' },
+        ]}
+        actions={
+          !capturing && online ? (
+            <Link to={`/match/${matchId}`} className="btn-primary px-3 py-1.5 text-xs">
+              Analyse & Fiche →
+            </Link>
+          ) : undefined
+        }
+      />
+
+      {/* Sélecteur rapide selon matériel : Importer un fichier (Veo/Drone/PC) vs Filmer en direct (Téléphone) */}
+      {!capturing && !paused && (
+        <div role="tablist" aria-label="Mode de capture" className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-surface p-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'import'}
+            onClick={() => setViewMode('import')}
+            className={`rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition ${
+              viewMode === 'import' ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'
+            }`}
+          >
+            Importer une vidéo (5 Go)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'live'}
+            onClick={() => setViewMode('live')}
+            className={`rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition ${
+              viewMode === 'live' ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'
+            }`}
+          >
+            Filmer en direct
+          </button>
         </div>
-        {capturing ? <>
-          <div className="grid grid-cols-2 gap-2">
-            <button className="btn-ghost" disabled={!online} onClick={() => void goal('A')}>But A ({score.a})</button>
-            <button className="btn-ghost" disabled={!online} onClick={() => void goal('B')}>But B ({score.b})</button>
+      )}
+
+      {(viewMode === 'import' && !capturing && !paused) && (
+        <section className="card space-y-3 border-pitch/35">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Importer la vidéo du match</h2>
+            <span className="rounded-full bg-pitch/15 px-2.5 py-0.5 text-[11px] font-medium text-pitch">
+              {r2Ready ? 'Direct R2 · 5 Go max' : '50 Mo max'}
+            </span>
           </div>
-          {online && <button className="btn-ghost w-full" onClick={() => void undo()}>Annuler la dernière saisie</button>}
-          <div className="grid grid-cols-2 gap-2">
-            <button className="btn-ghost" disabled={working} onClick={() => void pause()}>Mettre en pause</button>
-            <button className="btn-danger" disabled={working} onClick={() => void stop()}>Terminer</button>
-          </div>
-        </> : <button className="btn-primary w-full" disabled={working} onClick={() => void start()}>
-          {paused ? 'Reprendre l’enregistrement' : 'Démarrer l’enregistrement'}
-        </button>}
-      </section>}
+          <p className="text-xs text-white/65">
+            Compatible téléphone, caméra 180°, Veo, drone ou fichier PC (MP4, MOV, WebM). Le ratio panoramique est détecté automatiquement.
+          </p>
+          <label className="label">Choisir le fichier vidéo
+            <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
+          </label>
+          {platform.isIOS && <label className="label">Ouvrir la caméra iPhone
+            <input type="file" accept="video/*" capture="environment" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
+          </label>}
+        </section>
+      )}
+
+      {(viewMode === 'live' || capturing || paused) && (
+        <section className="card space-y-3">
+          <p className="text-xs text-white/65">{platform.reason}</p>
+          {!capturing && platform.recommendedMode === 'segmented' && <label className="flex items-center gap-2 text-xs text-white/75">
+            <input type="checkbox" checked={useSensors} onChange={(e) => setUseSensors(e.target.checked)} />
+            Aider le recalage avec les capteurs du téléphone
+          </label>}
+          {platform.recommendedMode === 'segmented' ? (
+            <>
+              <video ref={videoRef} muted playsInline className="aspect-video w-full rounded-xl border border-line bg-black" />
+              <div className="flex items-center justify-between">
+                <p className="text-3xl font-semibold tabular-nums">{timer}</p>
+                <button onClick={() => setHalf((v) => v % (draft?.halves ?? 2) + 1)} className="btn-ghost text-xs">Période {half}</button>
+              </div>
+              {capturing ? <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button className="btn-ghost" disabled={!online} onClick={() => void goal('A')}>But A ({score.a})</button>
+                  <button className="btn-ghost" disabled={!online} onClick={() => void goal('B')}>But B ({score.b})</button>
+                </div>
+                {online && <button className="btn-ghost w-full" onClick={() => void undo()}>Annuler la dernière saisie</button>}
+                <div className="grid grid-cols-2 gap-2">
+                  <button className="btn-ghost" disabled={working} onClick={() => void pause()}>Mettre en pause</button>
+                  <button className="btn-danger" disabled={working} onClick={() => void stop()}>Terminer</button>
+                </div>
+              </> : <button className="btn-primary w-full" disabled={working} onClick={() => void start()}>
+                {paused ? 'Reprendre l’enregistrement' : 'Démarrer l’enregistrement'}
+              </button>}
+            </>
+          ) : (
+            <div className="space-y-2 text-sm text-white/70">
+              <p>Sur cet appareil, importe directement ton fichier vidéo (jusqu’à 5 Go sur Cloudflare R2).</p>
+              <button type="button" onClick={() => setViewMode('import')} className="btn-primary w-full">
+                Passer à l’import vidéo →
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
       {paused && <section className="card space-y-2 text-sm">
         <p>{capture.nextIdx} segment(s) sauvegardé(s). Tu peux reprendre ou terminer cette vidéo.</p>
         <button className="btn-ghost w-full" disabled={working} onClick={() => void stop()}>Terminer la vidéo sauvegardée</button>
       </section>}
-      {!capturing && !paused && <section className="card space-y-3">
-        <label className="label">Importer une vidéo
-          <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
-        </label>
-        {platform.isIOS && <label className="label">Ouvrir la caméra iPhone
-          <input type="file" accept="video/*" capture="environment" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
-        </label>}
-      </section>}
+
       {capture && <CaptureProfileQuestion onChoose={chooseProfile} />}
-      <section className="card space-y-2 text-sm">
+      <section className="card space-y-2.5 text-sm">
         <label className="label">Mode d’envoi
           <select className="input mt-1" value={mode} onChange={(e) => {
             const next = e.target.value as UploadMode
@@ -332,8 +419,11 @@ export default function Record() {
         </label>
         <p role="status">{queued.length} segment(s) sur cet appareil{activeUpload ? ' · Envoi en cours' : ''}
           {progress !== null ? ` · ${progress} %` : ''}</p>
+        {activeUpload && (
+          <progress max={100} value={progress ?? undefined} className="h-2 w-full overflow-hidden rounded-full accent-pitch" />
+        )}
         {mode === 'wifi' && online && !canUpload() && <p className="text-white/65">
-          Wi-Fi non confirmé par le navigateur. Les vidéos restent ici. Si tu as vérifié le réseau, tu peux choisir l’envoi manuel.
+          Wi-Fi non confirmé par le navigateur. Clique ci-dessous pour envoyer immédiatement.
         </p>}
         {hasWork && <button className="btn-ghost w-full" disabled={!online || activeUpload}
           onClick={async () => {
@@ -350,7 +440,7 @@ export default function Record() {
             finally { setProgress(null); await refresh() }
           }}>Envoyer ou reprendre maintenant</button>}
         {queue.filter((item) => item.status === 'error').map((item) => <p key={item.id} className="text-alert">{item.error}</p>)}
-        <p className="text-white/65">Une fois un segment sauvegardé, il reste disponible après fermeture, jusqu’à confirmation de l’envoi.</p>
+        <p className="text-xs text-white/55">Les segments restent sur cet appareil jusqu’à confirmation serveur.</p>
       </section>
       {!capturing && online && draft?.visibility !== 'private' && <section className="card space-y-3">
         <h2 className="font-semibold">Inviter les participants</h2>
@@ -359,9 +449,14 @@ export default function Record() {
           <a href={sharing.url} className="block font-semibold underline">Code du match {sharing.code}</a>
         </div> : <button className="btn-ghost w-full" onClick={() => void showInvitation()}>Afficher le code du match</button>}
       </section>}
-      {!capturing && <Link to={online ? `/match/${matchId}` : '/'} className="btn-ghost w-full">
-        {online ? 'Voir la fiche du match' : 'Retour aux matchs de cet appareil'}
-      </Link>}
+      {!capturing && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Link to="/" className="btn-ghost w-full">← Retour aux matchs</Link>
+          <Link to={online ? `/match/${matchId}` : '/'} className="btn-primary w-full">
+            {online ? 'Continuer vers la fiche & Analyse IA →' : 'Matchs de cet appareil'}
+          </Link>
+        </div>
+      )}
       {error && <p role="alert" className="text-sm text-alert">{error}</p>}
     </div>
   )

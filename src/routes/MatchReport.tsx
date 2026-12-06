@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { PageHeader } from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
 import {
   calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, metaCoverage, teamColor, type AnalysisMeta, type Side,
@@ -21,7 +22,7 @@ function Heat({ meta, side, enabled }: { meta: AnalysisMeta; side: Side; enabled
   return <canvas ref={ref} width={640} height={400} className="w-full rounded-xl" />
 }
 
-function Report({ meta, title }: { meta: AnalysisMeta; title: string }) {
+function Report({ matchId, meta, title }: { matchId: string; meta: AnalysisMeta; title: string }) {
   const q = meta.quality
   const cov = metaCoverage(meta)
   const indicative = q.indicative || !cov.ballMetrics
@@ -37,10 +38,15 @@ function Report({ meta, title }: { meta: AnalysisMeta; title: string }) {
   const players = [...meta.players].sort((p, o) => (p.team > o.team ? 1 : p.team < o.team ? -1 : o.seconds - p.seconds))
   return (
     <div className="report space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-xl font-extrabold">Rapport de match — {title}</h1>
-        <button type="button" className="btn-primary print:hidden" onClick={() => window.print()}>Imprimer / PDF</button>
+      <div className="print:hidden">
+        <PageHeader
+          backTo={`/match/${matchId}`}
+          backLabel="Fiche du match"
+          crumbs={[{ label: 'Matchs', to: '/' }, { label: 'Fiche match', to: `/match/${matchId}` }, { label: 'Rapport' }]}
+          actions={<button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => window.print()}>Imprimer / PDF</button>}
+        />
       </div>
+      <h1 className="text-xl font-extrabold">Rapport de match — {title}</h1>
 
       <section className="card space-y-2">
         <h2 className="font-semibold">1. Qualité des données (à lire d’abord)</h2>
@@ -182,5 +188,5 @@ function ReportLoader({ matchId, recordingId, title }: { matchId: string; record
       </p>
     )
   }
-  return <Report meta={meta} title={title} />
+  return <Report matchId={matchId} meta={meta} title={title} />
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { PageHeader } from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
 import { loadMySpaces, type SpaceOption } from '../lib/roles'
@@ -110,7 +111,12 @@ export default function Invite() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold">Inviter</h1>
+      <PageHeader
+        backTo="/espaces"
+        backLabel="Espaces"
+        title="Inviter des membres"
+        crumbs={[{ label: 'Matchs', to: '/' }, { label: 'Espaces', to: '/espaces' }, { label: 'Inviter' }]}
+      />
 
       <div className="card space-y-4">
         <div className="space-y-1">

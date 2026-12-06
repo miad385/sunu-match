@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { PageHeader } from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
 import { clamp, dragRect, goalPoint, locateVenue, pixelToMetres, rectCorners, snapGoal, type Geo, type Point, type Rect } from '../lib/venueMap'
 
@@ -80,7 +81,12 @@ export default function VenueMap() {
   }
   const selected=pitches[index]
   return <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save()}}>
-    <h1 className="text-2xl font-bold">Cartographier un complexe</h1>
+    <PageHeader
+      backTo="/match/nouveau"
+      backLabel="Nouveau match"
+      title="Cartographier un complexe"
+      crumbs={[{ label: 'Matchs', to: '/' }, { label: 'Nouveau match', to: '/match/nouveau' }, { label: 'Complexe' }]}
+    />
     <label className="label">Nom du complexe<input required className="input" value={name} onChange={e=>setName(e.target.value)}/></label>
     <button type="button" className="btn-ghost" onClick={()=>void locateVenue().then(p=>{
       setGps({lat:Math.round(p.lat*1000)/1000,lon:Math.round(p.lon*1000)/1000})

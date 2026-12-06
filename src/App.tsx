@@ -36,27 +36,36 @@ function Shell({ children }: { children: React.ReactNode }) {
     return () => { active = false }
   }, [session])
 
+  const isNavActive = (to: string) =>
+    to === '/' ? loc.pathname === '/' : loc.pathname === to || loc.pathname.startsWith(to + '/')
+
   const navClass = (to: string) =>
     `rounded-full px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
-      loc.pathname === to
+      isNavActive(to)
         ? 'border border-pitch/45 bg-pitch/20 text-emerald-300'
         : 'text-white/70 hover:bg-white/5 hover:text-white'
     }`
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col lg:max-w-6xl">
-      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-night/95 px-4 py-3 backdrop-blur">
+      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-night/95 px-4 py-3 backdrop-blur">
         <Link to="/" className="flex items-center gap-2 font-extrabold tracking-tight text-white">
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-pitch text-xs font-black text-white" aria-hidden>S</span>
           <span>SUNU&nbsp;MATCH</span>
         </Link>
         {session ? (
-          <nav className="flex flex-wrap items-center gap-1.5">
-            <Link to="/" className={navClass('/')}>Matchs</Link>
-            <Link to="/espaces" className={navClass('/espaces')}>Espaces</Link>
-            <Link to="/demo" className={navClass('/demo')}>Démo IA</Link>
-            <Link to="/inviter" className={navClass('/inviter')}>Inviter</Link>
-            {isSuper && <Link to="/admin" className={navClass('/admin')}>Admin</Link>}
+          <nav aria-label="Navigation principale" className="flex flex-wrap items-center gap-1.5">
+            <Link to="/" className={`hidden sm:inline-flex ${navClass('/')}`}>Matchs</Link>
+            <Link
+              to="/match/nouveau"
+              className="hidden sm:inline-flex items-center gap-1 rounded-full bg-pitch px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-white transition hover:brightness-110"
+            >
+              <span>+ Nouveau</span>
+            </Link>
+            <Link to="/espaces" className={`hidden sm:inline-flex ${navClass('/espaces')}`}>Espaces</Link>
+            <Link to="/demo" className={`hidden sm:inline-flex ${navClass('/demo')}`}>Démo IA</Link>
+            <Link to="/inviter" className={`hidden md:inline-flex ${navClass('/inviter')}`}>Inviter</Link>
+            {isSuper && <Link to="/admin" className={`hidden sm:inline-flex ${navClass('/admin')}`}>Admin</Link>}
             <button onClick={() => void signOut()} className="ml-1 rounded-full border border-white/10 px-3 py-1.5 text-xs sm:text-sm text-white/65 hover:bg-white/5 hover:text-white">
               Déconnexion
             </button>
@@ -71,12 +80,40 @@ function Shell({ children }: { children: React.ReactNode }) {
       </header>
       <AdminBanner />
       {loc.pathname === '/' && <InstallPwa />}
-      <main className="flex-1 px-4 py-5">{children}</main>
-      <footer className="px-4 pb-6 pt-2 text-center text-[11px] text-white/35">
+      <main className="flex-1 px-4 py-5 pb-24 sm:pb-6">{children}</main>
+      <footer className="px-4 pb-24 pt-2 text-center text-[11px] text-white/35 sm:pb-6">
         Tous les prix sont indiqués hors taxes. Les statistiques sont produites automatiquement et
         affichent leur niveau de confiance.
         <div className="mt-1">Version PWA {import.meta.env.VITE_SUNU_BUILD}</div>
       </footer>
+      {session && (
+        <nav
+          aria-label="Navigation mobile"
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-night/95 px-2 py-2 backdrop-blur sm:hidden"
+        >
+          <Link to="/" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+            <span>Matchs</span>
+          </Link>
+          <Link to="/espaces" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/espaces') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+            <span>Espaces</span>
+          </Link>
+          <Link to="/match/nouveau" className="rounded-full bg-pitch px-3.5 py-1.5 text-xs font-bold text-white shadow">
+            + Match
+          </Link>
+          <Link to="/demo" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/demo') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+            <span>Démo IA</span>
+          </Link>
+          {isSuper ? (
+            <Link to="/admin" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/admin') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+              <span>Admin</span>
+            </Link>
+          ) : (
+            <Link to="/inviter" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/inviter') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+              <span>Inviter</span>
+            </Link>
+          )}
+        </nav>
+      )}
     </div>
   )
 }
