@@ -38,10 +38,28 @@ interface DemoPlayer {
 
 interface DemoPayload {
   meta: { fps: number; step_fps: number; width: number; height: number; length_m: number; width_m: number };
-  quality: { calibrated_rate: number; tracks_in_match: number; indicative: boolean; confidence: number };
+  quality: {
+    calibrated_rate: number;
+    tracks_in_match: number;
+    indicative: boolean;
+    confidence: number;
+    ball_visibility?: number;
+  };
   teams: Record<string, { team: string; confidence: number }>;
-  team_stats: Record<string, { distance_m: number | null; heatmap?: number[][] | null }>;
+  team_stats: Record<
+    string,
+    {
+      distance_m: number | null;
+      possession?: number | null;
+      passes?: number;
+      passes_failed?: number;
+      shots?: number;
+      goals?: number;
+      heatmap?: number[][] | null;
+    }
+  >;
   players: DemoPlayer[];
+  events?: Array<{ t_ms: number; type: string; side: string | null }>;
   template_local: number[][];
   timeline: TimelineRow[];
 }
@@ -63,35 +81,35 @@ const COPY = {
       { id: "follow" as DemoTab, label: "Follow-Cam & Avant/Après", icon: Video },
       { id: "radar" as DemoTab, label: "Radar 2D synchronisé", icon: Compass },
       { id: "heat" as DemoTab, label: "Vitesses & Heatmap réelles", icon: Flame },
-      { id: "test" as DemoTab, label: "Tester sur 1 min max", icon: Upload },
+      { id: "test" as DemoTab, label: "Tester sur 5 min max", icon: Upload },
     ],
     play: "Lire l’extrait",
     pause: "Pause",
     modeFollow: "Follow-Cam 16:9",
     modeSplit: "Comparer Brut / IA",
-    modeTracked: "Suivi IA",
-    modeRaw: "Vidéo brute",
+    modeTracked: "Plan large IA",
+    modeRaw: "Plan large brut",
     splitLabel: "Curseur Brut / Suivi IA",
     badgeCal: "100 % calibré · 105×68 m",
     oneVsTwoTitle: "1 téléphone vs 2 téléphones (SUNU Sync)",
     onePhone: "1 téléphone · Plan fixe, Follow-Cam IA, temps forts 9:16 et suivi des actions dans le champ visible.",
     twoPhones: "2 téléphones (SUNU Sync) · Chaque moitié filmée net : radar 2D, distances et heatmap complets sur 105×68 m.",
-    radarLead: "Projection métrique réelle synchronisée image par image avec la vidéo.",
+    radarLead: "Projection métrique réelle synchronisée à 60 FPS avec trajectoire du ballon.",
     heatLead: "Carte thermique réelle et vitesses lissées sur 0,6 s.",
     selectHeat: "Afficher la zone :",
     teamAll: "A + B (les deux)",
     teamA: "Équipe A",
     teamB: "Équipe B",
     tableHeaders: ["Piste", "Rôle / Équipe", "Temps suivi", "Vitesse max", "Distance"],
-    testTitle: "Teste SUNU MATCH sur ton propre extrait (1 min max)",
+    testTitle: "Teste SUNU MATCH sur ton propre extrait (5 min max)",
     testIntro:
-      "Sélectionne une vidéo de 60 secondes maximum depuis ton téléphone ou ton PC pour vérifier son format localement, puis lance l’analyse dans ton espace alpha.",
-    testDrop: "Choisir un extrait vidéo (MP4 / MOV / WebM · ≤ 60 s)",
-    testReady: "Extrait prêt pour le test gratuit 1 min",
-    testTooLong: "Cet extrait dépasse 60 secondes. Coupe un passage d’au plus 1 minute pour le test rapide.",
+      "Sélectionne une vidéo jusqu’à 5 minutes (300 s) depuis ton téléphone ou ton PC : upload direct haute vitesse sur Cloudflare R2 et analyse GPU RunPod dans ton espace alpha.",
+    testDrop: "Choisir un extrait vidéo (MP4 / MOV / WebM · ≤ 5 min · R2 sans limite 50 Mo)",
+    testReady: "Extrait prêt pour l’upload Cloudflare R2 et l’analyse GPU (5 min max)",
+    testTooLong: "Cet extrait dépasse 5 minutes (300 s). Coupe un passage d’au plus 5 minutes pour le test rapide.",
     testError: "Impossible de lire les métadonnées vidéo de ce fichier.",
     testCta: "Ouvrir l’espace d’analyse",
-    testLoginCta: "Créer un match (1 min max)",
+    testLoginCta: "Créer un match (5 min max)",
   },
   en: {
     eyebrow: "Real match demo · SoccerTrack v2 (CC BY 4.0)",
@@ -102,39 +120,80 @@ const COPY = {
       { id: "follow" as DemoTab, label: "Follow-Cam & Split", icon: Video },
       { id: "radar" as DemoTab, label: "Synced 2D Radar", icon: Compass },
       { id: "heat" as DemoTab, label: "Real Speeds & Heatmap", icon: Flame },
-      { id: "test" as DemoTab, label: "Test 1-min clip", icon: Upload },
+      { id: "test" as DemoTab, label: "Test 5-min clip", icon: Upload },
     ],
     play: "Play clip",
     pause: "Pause",
     modeFollow: "16:9 Follow-Cam",
     modeSplit: "Raw / AI Split",
-    modeTracked: "AI Tracking",
-    modeRaw: "Raw footage",
+    modeTracked: "Wide AI",
+    modeRaw: "Wide Raw",
     splitLabel: "Raw / AI Split",
     badgeCal: "100% calibrated · 105×68 m",
     oneVsTwoTitle: "1 phone vs 2 phones (SUNU Sync)",
     onePhone: "1 phone · Fixed wide angle, AI Follow-Cam, 9:16 highlights and reliable zone coverage in frame.",
     twoPhones: "2 phones (SUNU Sync) · Both halves covered cleanly for full 105×68 m 2D radar, speeds and heatmaps.",
-    radarLead: "Real metric pitch projection synchronized frame-by-frame with the match clip.",
+    radarLead: "Real metric pitch projection synchronized at 60 FPS with live ball trail.",
     heatLead: "Real density heatmap and 0.6s-smoothed top speeds.",
     selectHeat: "Heatmap layer:",
     teamAll: "A + B (Both)",
     teamA: "Team A",
     teamB: "Team B",
     tableHeaders: ["Track", "Team / Role", "Tracked", "Top speed", "Distance"],
-    testTitle: "Test SUNU MATCH on your own clip (1 min max)",
+    testTitle: "Test SUNU MATCH on your own clip (5 min max)",
     testIntro:
-      "Pick a clip up to 60 seconds from your phone or PC to check compatibility locally, then open the alpha workspace to process it.",
-    testDrop: "Choose a video clip (MP4 / MOV / WebM · ≤ 60s)",
-    testReady: "Clip ready for 1-minute demo processing",
-    testTooLong: "This clip is longer than 60 seconds. Trim it to 1 minute max for the quick test.",
+      "Pick a clip up to 5 minutes (300s) from your phone or PC: fast direct upload to Cloudflare R2 and GPU processing on RunPod.",
+    testDrop: "Choose a video clip (MP4 / MOV / WebM · ≤ 5 min · Cloudflare R2)",
+    testReady: "Clip ready for Cloudflare R2 upload & RunPod processing",
+    testTooLong: "This clip is longer than 5 minutes (300s). Trim it to 5 minutes max for the quick test.",
     testError: "Could not read video duration from this file.",
     testCta: "Open analysis workspace",
-    testLoginCta: "Create match (1 min max)",
+    testLoginCta: "Create match (5 min max)",
   },
 } as const;
 
-function drawDemoRadar(canvas: HTMLCanvasElement, row: TimelineRow | undefined, teamFilter: RadarFilter) {
+function interpolateDemoRow(timeline: TimelineRow[], timeMs: number): { row: TimelineRow | undefined; trail: [number, number][] } {
+  const idx = frameAt(timeline, timeMs);
+  if (idx < 0) return { row: timeline[1] ?? timeline[0], trail: [] };
+  const r0 = timeline[idx];
+  const r1 = timeline[idx + 1];
+  const trail: [number, number][] = [];
+  for (let i = Math.max(0, idx - 6); i <= idx; i++) {
+    if (timeline[i]?.om) trail.push(timeline[i].om as [number, number]);
+  }
+  if (!r1 || r1.t <= r0.t || r1.t - r0.t > 1200) {
+    return { row: r0, trail };
+  }
+  const alpha = Math.max(0, Math.min(1, (timeMs - r0.t) / (r1.t - r0.t)));
+  const p: Record<string, [number, number]> = {};
+  for (const [tid, pos0] of Object.entries(r0.p ?? {})) {
+    const pos1 = r1.p?.[tid];
+    p[tid] = pos1
+      ? [pos0[0] + (pos1[0] - pos0[0]) * alpha, pos0[1] + (pos1[1] - pos0[1]) * alpha]
+      : pos0;
+  }
+  let om: [number, number] | undefined = r0.om;
+  if (r0.om && r1.om) {
+    om = [r0.om[0] + (r1.om[0] - r0.om[0]) * alpha, r0.om[1] + (r1.om[1] - r0.om[1]) * alpha];
+  } else if (!om) {
+    // Garde la dernière position connue du ballon sur une courte occlusion (< 800 ms)
+    for (let j = idx - 1; j >= Math.max(0, idx - 3); j--) {
+      if (timeline[j]?.om && r0.t - timeline[j].t <= 800) {
+        om = timeline[j].om;
+        break;
+      }
+    }
+  }
+  if (om) trail.push(om);
+  return { row: { ...r0, p, om }, trail };
+}
+
+function drawDemoRadar(
+  canvas: HTMLCanvasElement,
+  row: TimelineRow | undefined,
+  teamFilter: RadarFilter,
+  ballTrail: [number, number][] = [],
+) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const tf = drawPitch2D(
@@ -154,16 +213,29 @@ function drawDemoRadar(canvas: HTMLCanvasElement, row: TimelineRow | undefined, 
   );
   if (!tf || !row) return;
 
+  if (ballTrail.length > 1) {
+    for (let i = 0; i < ballTrail.length - 1; i++) {
+      const [x0, y0] = ballTrail[i];
+      const [x1, y1] = ballTrail[i + 1];
+      ctx.beginPath();
+      ctx.moveTo(tf.tx(Math.max(0, Math.min(DEMO.meta.length_m, x0))), tf.ty(Math.max(0, Math.min(DEMO.meta.width_m, y0))));
+      ctx.lineTo(tf.tx(Math.max(0, Math.min(DEMO.meta.length_m, x1))), tf.ty(Math.max(0, Math.min(DEMO.meta.width_m, y1))));
+      ctx.strokeStyle = `rgba(249, 115, 22, ${(((i + 1) / ballTrail.length) * 0.7).toFixed(2)})`;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+  }
+
   const points = row.p ?? {};
   for (const [trackId, [x, y]] of Object.entries(points)) {
-    if (x < -1 || x > DEMO.meta.length_m + 1 || y < -1 || y > DEMO.meta.width_m + 1) continue;
+    if (x < -4 || x > DEMO.meta.length_m + 4 || y < -4 || y > DEMO.meta.width_m + 4) continue;
     const team = DEMO.teams[trackId]?.team ?? "inconnu";
     if (team === "hors") continue;
     if (teamFilter !== "all" && team !== teamFilter) continue;
-    const px = tf.tx(x);
-    const py = tf.ty(y);
+    const cx = Math.max(0, Math.min(DEMO.meta.length_m, x));
+    const cy = Math.max(0, Math.min(DEMO.meta.width_m, y));
     ctx.beginPath();
-    ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+    ctx.arc(tf.tx(cx), tf.ty(cy), 5.5, 0, Math.PI * 2);
     ctx.fillStyle = teamColor(team);
     ctx.fill();
     ctx.lineWidth = 1.5;
@@ -173,12 +245,14 @@ function drawDemoRadar(canvas: HTMLCanvasElement, row: TimelineRow | undefined, 
 
   if (row.om && row.om.length >= 2) {
     const [bx, by] = row.om;
-    if (bx >= -1 && bx <= DEMO.meta.length_m + 1 && by >= -1 && by <= DEMO.meta.width_m + 1) {
+    if (bx >= -4 && bx <= DEMO.meta.length_m + 4 && by >= -4 && by <= DEMO.meta.width_m + 4) {
+      const cx = Math.max(0, Math.min(DEMO.meta.length_m, bx));
+      const cy = Math.max(0, Math.min(DEMO.meta.width_m, by));
       ctx.beginPath();
-      ctx.arc(tf.tx(bx), tf.ty(by), 4.5, 0, Math.PI * 2);
+      ctx.arc(tf.tx(cx), tf.ty(cy), 5.5, 0, Math.PI * 2);
       ctx.fillStyle = "#ffffff";
       ctx.fill();
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.5;
       ctx.strokeStyle = "#f97316";
       ctx.stroke();
     }
@@ -214,10 +288,18 @@ export function RealMatch() {
 
   const durationMs = DEMO.timeline.length ? DEMO.timeline[DEMO.timeline.length - 1].t : 34800;
 
-  const activeRow = useMemo(() => {
-    const idx = frameAt(DEMO.timeline, timeMs);
-    return idx >= 0 ? DEMO.timeline[idx] : DEMO.timeline[1];
-  }, [timeMs]);
+  const { row: activeRow, trail: ballTrail } = useMemo(
+    () => interpolateDemoRow(DEMO.timeline, timeMs),
+    [timeMs],
+  );
+
+  const teamTopSpeed = useMemo(() => {
+    const maxFor = (side: "A" | "B") =>
+      DEMO.players
+        .filter((p) => p.team === side && p.top_speed_kmh !== null)
+        .reduce((mx, p) => Math.max(mx, p.top_speed_kmh ?? 0), 0);
+    return { A: maxFor("A"), B: maxFor("B") };
+  }, []);
 
   const sortedPlayers = useMemo(
     () =>
@@ -250,9 +332,9 @@ export function RealMatch() {
 
   useEffect(() => {
     if (tab === "radar" && radarCanvasRef.current) {
-      drawDemoRadar(radarCanvasRef.current, activeRow, radarFilter);
+      drawDemoRadar(radarCanvasRef.current, activeRow, radarFilter, ballTrail);
     }
-  }, [tab, activeRow, radarFilter]);
+  }, [tab, activeRow, radarFilter, ballTrail]);
 
   useEffect(() => {
     if (tab !== "heat" || !heatCanvasRef.current) return;
@@ -316,7 +398,7 @@ export function RealMatch() {
         name: file.name,
         durationSec: Number.isFinite(sec) ? sec : null,
         url,
-        error: sec > 60 ? c.testTooLong : null,
+        error: sec > 300 ? c.testTooLong : null,
       });
     };
     probe.onerror = () => {
@@ -439,7 +521,7 @@ export function RealMatch() {
               </div>
 
               {videoMode === "split" ? (
-                <div className="relative aspect-[2/1] overflow-hidden rounded-2xl border border-white/15 bg-black">
+                <div className="relative aspect-[3.8/1] overflow-hidden rounded-2xl border border-white/15 bg-slate-950">
                   <video
                     ref={splitRawRef}
                     muted
@@ -447,7 +529,7 @@ export function RealMatch() {
                     playsInline
                     preload="metadata"
                     poster={LANDING_MEDIA["demo-raw"].img}
-                    className="absolute inset-0 size-full object-cover"
+                    className="absolute inset-0 size-full object-contain"
                   >
                     {LANDING_MEDIA["demo-raw"].mp4 ? (
                       <source src={LANDING_MEDIA["demo-raw"].mp4} type="video/mp4" />
@@ -461,7 +543,7 @@ export function RealMatch() {
                       playsInline
                       preload="metadata"
                       poster={LANDING_MEDIA["demo-tracked"].img}
-                      className="absolute inset-0 size-full object-cover"
+                      className="absolute inset-0 size-full object-contain"
                     >
                       {LANDING_MEDIA["demo-tracked"].mp4 ? (
                         <source src={LANDING_MEDIA["demo-tracked"].mp4} type="video/mp4" />
@@ -483,8 +565,8 @@ export function RealMatch() {
               ) : (
                 <div
                   className={cn(
-                    "relative overflow-hidden rounded-2xl border border-white/15 bg-black",
-                    videoMode === "follow" ? "aspect-video" : "aspect-[2/1]",
+                    "relative overflow-hidden rounded-2xl border border-white/15 bg-slate-950",
+                    videoMode === "follow" ? "aspect-video" : "aspect-[3.8/1]",
                   )}
                 >
                   <video
@@ -495,7 +577,7 @@ export function RealMatch() {
                     playsInline
                     preload="metadata"
                     poster={singleAsset.img}
-                    className="size-full object-cover"
+                    className={cn("size-full", videoMode === "follow" ? "object-cover" : "object-contain")}
                   >
                     {singleAsset.mp4 ? <source src={singleAsset.mp4} type="video/mp4" /> : null}
                   </video>
@@ -602,6 +684,29 @@ export function RealMatch() {
                   <span className="ml-auto font-semibold text-emerald-300">
                     {DEMO.quality.tracks_in_match} pistes détectées
                   </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/10 bg-white/5 p-3 text-xs">
+                  <div>
+                    <p className="text-white/55">Possession (extrait)</p>
+                    <p className="mt-0.5 font-bold tabular-nums text-white">
+                      {DEMO.team_stats.A?.possession != null ? `${DEMO.team_stats.A.possession}%` : "—"} ·{" "}
+                      {DEMO.team_stats.B?.possession != null ? `${DEMO.team_stats.B.possession}%` : "—"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-white/55">Distance cumulée</p>
+                    <p className="mt-0.5 font-bold tabular-nums text-white">
+                      {DEMO.team_stats.A?.distance_m != null ? `${Math.round(DEMO.team_stats.A.distance_m)} m` : "—"} /{" "}
+                      {DEMO.team_stats.B?.distance_m != null ? `${Math.round(DEMO.team_stats.B.distance_m)} m` : "—"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-white/55">Vitesse pointe</p>
+                    <p className="mt-0.5 font-bold tabular-nums text-emerald-300">
+                      {teamTopSpeed.A.toFixed(1)} · {teamTopSpeed.B.toFixed(1)} km/h
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -718,7 +823,7 @@ export function RealMatch() {
 
                 <div className="flex flex-wrap gap-3 pt-1">
                   <Link
-                    to="/match/nouveau?demo=60s"
+                    to="/match/nouveau?demo=5m"
                     className="inline-flex min-h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90"
                   >
                     {c.testLoginCta}

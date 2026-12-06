@@ -27,9 +27,9 @@ const HERO_COPY = {
       { value: "1 à 3", label: "téléphones (Android + iOS)" },
       { value: "90 min", label: "match complet & clips 9:16" },
     ],
-    viewRaw: "Plan large",
-    viewTracked: "Suivi IA",
-    caption: "Extrait réel HD calibré 105×68 m (SoccerTrack v2) — suivi joueurs, arbitre & ballon",
+    viewRaw: "Plan large 180° · IA",
+    viewTracked: "Follow-Cam TV · IA",
+    caption: "Extrait réel panoramique 105×68 m (SoccerTrack v2) — Follow-Cam TV & suivi intégral 22 joueurs",
   },
   en: {
     eyebrow: "Phone & multi-camera capture · AI match analytics",
@@ -48,9 +48,9 @@ const HERO_COPY = {
       { value: "1–3", label: "phones (Android + iOS)" },
       { value: "90 min", label: "full match & 9:16 clips" },
     ],
-    viewRaw: "Wide view",
-    viewTracked: "AI Tracking",
-    caption: "Real calibrated 105×68 m HD clip (SoccerTrack v2) — player, ref & ball tracking",
+    viewRaw: "180° Wide AI",
+    viewTracked: "AI Follow-Cam TV",
+    caption: "Real calibrated 105×68 m panoramic clip (SoccerTrack v2) — TV Follow-Cam & full 22-player tracking",
   },
 };
 
@@ -159,20 +159,20 @@ export function Hero() {
             </button>
           </div>
 
-          <div className="relative aspect-video bg-black">
+          <div className={cn("relative bg-slate-950", tracked ? "aspect-video" : "aspect-[2/1]")}>
             <video
-              key={tracked ? "tracked" : "raw"}
+              key={tracked ? "follow" : "wide"}
               ref={videoRef}
               muted
               loop
               playsInline
               preload="metadata"
-              poster={tracked ? LANDING_MEDIA["demo-tracked"].img : LANDING_MEDIA["demo-raw"].img}
-              className="size-full object-cover"
+              poster={tracked ? LANDING_MEDIA["demo-follow"].img : LANDING_MEDIA["demo-tracked"].img}
+              className={cn("size-full", tracked ? "object-cover" : "object-contain")}
             >
-              {(tracked ? LANDING_MEDIA["demo-tracked"].mp4 : LANDING_MEDIA["demo-raw"].mp4) ? (
+              {(tracked ? LANDING_MEDIA["demo-follow"].mp4 : LANDING_MEDIA["demo-tracked"].mp4) ? (
                 <source
-                  src={tracked ? LANDING_MEDIA["demo-tracked"].mp4 : LANDING_MEDIA["demo-raw"].mp4}
+                  src={tracked ? LANDING_MEDIA["demo-follow"].mp4 : LANDING_MEDIA["demo-tracked"].mp4}
                   type="video/mp4"
                 />
               ) : null}

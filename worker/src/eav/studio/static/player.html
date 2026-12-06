@@ -73,6 +73,30 @@ $("banner").innerHTML = (indicative ? "<b>Chiffres indicatifs.</b> " : "<b>Donn�
   "Terrain recalé sur " + C.fmtPercent(cov.terrain) + " des images. Ballon détecté sur " +
   C.fmtPercent(cov.ball) + " des images, projeté au sol sur " + C.fmtPercent(cov.ballGround) + ". " + q.notes.join(" ");
 
+function interpolateStudioFrame(t) {
+  var k = C.frameAt(D.timeline, t);
+  if (k < 0) return null;
+  var r0 = D.timeline[k];
+  if (t - r0.t_ms >= 400) return null;
+  var r1 = D.timeline[k + 1];
+  if (!r1 || !r1.calibrated || r1.t_ms <= r0.t_ms || r1.t_ms - r0.t_ms > 1000) return r0;
+  var a = Math.max(0, Math.min(1, (t - r0.t_ms) / (r1.t_ms - r0.t_ms)));
+  var xy = {};
+  Object.keys(r0.xy || {}).forEach(function (tid) {
+    var p0 = r0.xy[tid], p1 = r1.xy && r1.xy[tid];
+    xy[tid] = p1 ? [p0[0] + (p1[0] - p0[0]) * a, p0[1] + (p1[1] - p0[1]) * a] : p0;
+  });
+  var bm = r0.ball_m && r1.ball_m
+    ? [r0.ball_m[0] + (r1.ball_m[0] - r0.ball_m[0]) * a, r0.ball_m[1] + (r1.ball_m[1] - r0.ball_m[1]) * a]
+    : r0.ball_m;
+  var trail = [];
+  for (var i = Math.max(0, k - 5); i <= k; i++) {
+    if (D.timeline[i] && D.timeline[i].ball_m) trail.push(D.timeline[i].ball_m);
+  }
+  if (bm) trail.push(bm);
+  return Object.assign({}, r0, { xy: xy, ball_m: bm, ball_trail: trail });
+}
+
 function draw() {
   var t = video.currentTime * 1000, k = C.frameAt(D.timeline, t);
   var width = video.videoWidth || D.meta.width, height = video.videoHeight || D.meta.height;
@@ -98,7 +122,7 @@ function draw() {
       ctx.beginPath(); ctx.arc((b[0] + b[2]) / 2 * sx, (b[1] + b[3]) / 2 * sy, 9, 0, 7); ctx.stroke(); }
   }
   $("calib").textContent = fr?.calibrated ? "Image recalée sur le terrain" : "Terrain non recalé à cet instant (couleurs d’équipes indicatives en pointillés).";
-  drawPitch(fr);
+  drawPitch(interpolateStudioFrame(t));
   live(t);
 }
 
@@ -186,13 +210,25 @@ function drawPitch(fr) {
     if (heatReady) C.drawHeat(ctx, D.team_stats[h].heatmap, p2d.width, p2d.height, C.teamColor(h));
   }
   if (!xf || !fr?.calibrated) return;
+  if (fr.ball_trail && fr.ball_trail.length > 1) {
+    for (var i = 0; i < fr.ball_trail.length - 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(xf.tx(fr.ball_trail[i][0]), xf.ty(fr.ball_trail[i][1]));
+      ctx.lineTo(xf.tx(fr.ball_trail[i + 1][0]), xf.ty(fr.ball_trail[i + 1][1]));
+      ctx.strokeStyle = "rgba(249,115,22," + (((i + 1) / fr.ball_trail.length) * 0.65).toFixed(2) + ")";
+      ctx.lineWidth = 2.5; ctx.stroke();
+    }
+  }
   Object.keys(fr.xy || {}).forEach(function (tid) {
     var p = fr.xy[tid], team = (D.teams[tid] || {}).team;
     if (tFilter !== "all" && team !== tFilter) return;
     ctx.fillStyle = C.teamColor(team); ctx.beginPath(); ctx.arc(xf.tx(p[0]), xf.ty(p[1]), 7, 0, 7); ctx.fill();
     if (fr.carrier === +tid) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
   });
-  if (fr.ball_m) { ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.arc(xf.tx(fr.ball_m[0]), xf.ty(fr.ball_m[1]), 5, 0, 7); ctx.fill(); }
+  if (fr.ball_m) {
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(xf.tx(fr.ball_m[0]), xf.ty(fr.ball_m[1]), 5.5, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#f97316"; ctx.lineWidth = 2.5; ctx.stroke();
+  }
 }
 
 var lastSec = -1;

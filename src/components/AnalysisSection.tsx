@@ -60,8 +60,30 @@ function drawOverlay(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: Timelin
 type HeatSelection = '' | 'AB' | Side
 type TeamFilter = 'all' | Side
 
+/** Interpole linéairement les positions joueurs et ballon entre deux instants de la timeline (60 FPS). */
+function interpolateRow(rows: TimelineRow[], tMs: number): TimelineRow | null {
+  const k = frameAt(rows, tMs)
+  if (k < 0) return null
+  const r0 = rows[k]
+  if (tMs - r0.t >= 600) return null
+  const r1 = rows[k + 1]
+  if (!r1 || !r1.c || r1.t <= r0.t || r1.t - r0.t > 1000) return r0
+  const alpha = Math.max(0, Math.min(1, (tMs - r0.t) / (r1.t - r0.t)))
+  const p: Record<string, [number, number]> = {}
+  for (const [tid, pos0] of Object.entries(r0.p ?? {})) {
+    const pos1 = r1.p?.[tid]
+    p[tid] = pos1
+      ? [pos0[0] + (pos1[0] - pos0[0]) * alpha, pos0[1] + (pos1[1] - pos0[1]) * alpha]
+      : pos0
+  }
+  const om: [number, number] | undefined = r0.om && r1.om
+    ? [r0.om[0] + (r1.om[0] - r0.om[0]) * alpha, r0.om[1] + (r1.om[1] - r0.om[1]) * alpha]
+    : r0.om
+  return { ...r0, p, om }
+}
+
 function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null,
-  heat: HeatSelection, team2d: TeamFilter, groundMetrics: boolean) {
+  heat: HeatSelection, team2d: TeamFilter, groundMetrics: boolean, ballTrail: [number, number][] = []) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const xf = drawPitch2D(ctx, meta, canvas.width, canvas.height)
@@ -74,6 +96,16 @@ function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineR
     }
   }
   if (!xf || !row?.c) return
+  if (ballTrail.length > 1) {
+    for (let i = 0; i < ballTrail.length - 1; i++) {
+      ctx.beginPath()
+      ctx.moveTo(xf.tx(ballTrail[i][0]), xf.ty(ballTrail[i][1]))
+      ctx.lineTo(xf.tx(ballTrail[i + 1][0]), xf.ty(ballTrail[i + 1][1]))
+      ctx.strokeStyle = `rgba(249,115,22,${((i + 1) / ballTrail.length) * 0.65})`
+      ctx.lineWidth = 2.5
+      ctx.stroke()
+    }
+  }
   for (const [tid, [x, y]] of Object.entries(row.p ?? {})) {
     const team = meta.teams[tid]?.team
     if (team2d !== 'all' && team !== team2d) continue
@@ -82,8 +114,9 @@ function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineR
     if (row.k === Number(tid)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke() }
   }
   if (row.om) {
-    ctx.fillStyle = '#f97316'
-    ctx.beginPath(); ctx.arc(xf.tx(row.om[0]), xf.ty(row.om[1]), 5, 0, 7); ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath(); ctx.arc(xf.tx(row.om[0]), xf.ty(row.om[1]), 5.5, 0, 7); ctx.fill()
+    ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2.5; ctx.stroke()
   }
 }
 
@@ -146,9 +179,15 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
       const t = (video.current?.currentTime ?? 0) * 1000
       const rows = rowsAt(t)
       const k = frameAt(rows, t)
-      const row = k >= 0 && t - rows[k].t < 600 ? rows[k] : null
-      if (overlay.current) drawOverlay(overlay.current, meta, row, showOut)
-      if (radar.current) drawRadar(radar.current, meta, row, heat, team2d, cov.groundMetrics)
+      const rawRow = k >= 0 && t - rows[k].t < 600 ? rows[k] : null
+      const smoothRow = interpolateRow(rows, t)
+      const trail: [number, number][] = []
+      for (let i = Math.max(0, k - 5); i <= k; i++) {
+        if (rows[i]?.om) trail.push(rows[i].om as [number, number])
+      }
+      if (smoothRow?.om) trail.push(smoothRow.om)
+      if (overlay.current) drawOverlay(overlay.current, meta, rawRow, showOut)
+      if (radar.current) drawRadar(radar.current, meta, smoothRow, heat, team2d, cov.groundMetrics, trail)
       const s = Math.floor(t / 1000)
       if (s !== lastS) { lastS = s; setNowS(s) }
       raf = requestAnimationFrame(tick)
@@ -224,78 +263,84 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
       </div>
       <QualityBanner meta={meta} />
 
-      <div className="relative overflow-hidden rounded-2xl border border-line bg-black">
-        {src
-          ? <video ref={video} src={src} controls playsInline preload="metadata" className="block w-full"
-              onError={() => setVideoError(true)} />
-          : <p className="grid aspect-video place-items-center px-3 text-center text-sm text-white/70">
-              {videoError ? 'Aperçu vidéo indisponible.' : 'Chargement de l’aperçu vidéo…'}
-            </p>}
-        {showTracking && <canvas ref={overlay} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />}
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn-ghost" aria-pressed={showTracking}
-          onClick={() => setShowTracking((visible) => !visible)}>Suivi des joueurs</button>
-        {showTracking && <label className="flex items-center gap-2 text-sm text-white/70">
-          <input type="checkbox" checked={showOut} onChange={(e) => setShowOut(e.target.checked)} />
-          Personnes hors du match
-        </label>}
-      </div>
-      {src && videoError && <p role="status" className="text-sm text-alert">La vidéo ne répond plus. Recharge la fiche pour renouveler l’accès à l’aperçu.</p>}
-
-      <div className="card">
-        <div className="flex items-center justify-between text-sm text-white/60">
-          <span>En direct</span><span className="tabular-nums">{fmtTime(nowS * 1000)}</span>
+      <div className="lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start lg:gap-5">
+        <div className="space-y-3">
+          <div className="relative overflow-hidden rounded-2xl border border-line bg-black">
+            {src
+              ? <video ref={video} src={src} controls playsInline preload="metadata" className="block w-full"
+                  onError={() => setVideoError(true)} />
+              : <p className="grid aspect-video place-items-center px-3 text-center text-sm text-white/70">
+                  {videoError ? 'Aperçu vidéo indisponible.' : 'Chargement de l’aperçu vidéo…'}
+                </p>}
+            {showTracking && <canvas ref={overlay} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-ghost" aria-pressed={showTracking}
+              onClick={() => setShowTracking((visible) => !visible)}>Suivi des joueurs</button>
+            {showTracking && <label className="flex items-center gap-2 text-sm text-white/70">
+              <input type="checkbox" checked={showOut} onChange={(e) => setShowOut(e.target.checked)} />
+              Personnes hors du match
+            </label>}
+          </div>
+          {src && videoError && <p role="status" className="text-sm text-alert">La vidéo ne répond plus. Recharge la fiche pour renouveler l’accès à l’aperçu.</p>}
         </div>
-        <div className="my-1 flex justify-around text-3xl font-extrabold tabular-nums">
-          <span style={{ color: teamColor('A') }}>{showBall ? live.A.goals : '—'}</span>
-          <span className="text-white/30">–</span>
-          <span style={{ color: teamColor('B') }}>{showBall ? live.B.goals : '—'}</span>
-        </div>
-        <table className="w-full text-sm">
-          <thead><tr className="text-white/50"><th /><th className="text-right">A</th><th className="text-right">B</th></tr></thead>
-          <tbody>
-            {row(`Possession${ballTag}`, fmtValue(showBall ? live.possession.A : null, '%'), fmtValue(showBall ? live.possession.B : null, '%'))}
-            {showBall
-              ? <>
-                  {row(`Passes réussies${ballTag}`, String(live.A.passes), String(live.B.passes))}
-                  {row(`Passes perdues${ballTag}`, String(live.A.passes_failed), String(live.B.passes_failed))}
-                  {row(`Tirs${ballTag}`, String(live.A.shots), String(live.B.shots))}
-                  {row('xG (estimation)', String(live.A.xg), String(live.B.xg))}
-                </>
-              : row('Passes, tirs et xG', 'non mesurable', 'non mesurable')}
-            {row('Distance équipe', distA, distB)}
-            {row('Vitesse pointe max', topSpeed('A'), topSpeed('B'))}
-          </tbody>
-        </table>
-        <p className="mt-1 text-[11px] text-white/45">Chiffres cumulés jusqu’à l’instant lu.</p>
-      </div>
 
-      <div className="card space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold">Vue 2D</h3>
-          <div className="flex flex-wrap gap-2">
-            <select aria-label="Filtre joueurs 2D" className="rounded-lg bg-night px-2 py-1 text-sm" value={team2d}
-              onChange={(e) => setTeam2d(e.target.value as TeamFilter)}>
-              <option value="all">Toutes (A + B)</option>
-              <option value="A">Équipe A</option>
-              <option value="B">Équipe B</option>
-            </select>
-            <select aria-label="Carte de chaleur" className="rounded-lg bg-night px-2 py-1 text-sm" value={heat}
-              onChange={(e) => setHeat(e.target.value as HeatSelection)}>
-              <option value="AB">Chaleur A + B</option>
-              <option value="A">Chaleur équipe A</option>
-              <option value="B">Chaleur équipe B</option>
-              <option value="">Sans carte de chaleur</option>
-            </select>
+        <div className="mt-3 space-y-3 lg:mt-0">
+          <div className="card">
+            <div className="flex items-center justify-between text-sm text-white/60">
+              <span>En direct</span><span className="tabular-nums">{fmtTime(nowS * 1000)}</span>
+            </div>
+            <div className="my-1 flex justify-around text-3xl font-extrabold tabular-nums">
+              <span style={{ color: teamColor('A') }}>{showBall ? live.A.goals : '—'}</span>
+              <span className="text-white/30">–</span>
+              <span style={{ color: teamColor('B') }}>{showBall ? live.B.goals : '—'}</span>
+            </div>
+            <table className="w-full text-sm">
+              <thead><tr className="text-white/50"><th /><th className="text-right">A</th><th className="text-right">B</th></tr></thead>
+              <tbody>
+                {row(`Possession${ballTag}`, fmtValue(showBall ? live.possession.A : null, '%'), fmtValue(showBall ? live.possession.B : null, '%'))}
+                {showBall
+                  ? <>
+                      {row(`Passes réussies${ballTag}`, String(live.A.passes), String(live.B.passes))}
+                      {row(`Passes perdues${ballTag}`, String(live.A.passes_failed), String(live.B.passes_failed))}
+                      {row(`Tirs${ballTag}`, String(live.A.shots), String(live.B.shots))}
+                      {row('xG (estimation)', String(live.A.xg), String(live.B.xg))}
+                    </>
+                  : row('Passes, tirs et xG', 'non mesurable', 'non mesurable')}
+                {row('Distance équipe', distA, distB)}
+                {row('Vitesse pointe max', topSpeed('A'), topSpeed('B'))}
+              </tbody>
+            </table>
+            <p className="mt-1 text-[11px] text-white/45">Chiffres cumulés jusqu’à l’instant lu.</p>
+          </div>
+
+          <div className="card space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">Vue 2D</h3>
+              <div className="flex flex-wrap gap-2">
+                <select aria-label="Filtre joueurs 2D" className="rounded-lg bg-night px-2 py-1 text-sm" value={team2d}
+                  onChange={(e) => setTeam2d(e.target.value as TeamFilter)}>
+                  <option value="all">Toutes (A + B)</option>
+                  <option value="A">Équipe A</option>
+                  <option value="B">Équipe B</option>
+                </select>
+                <select aria-label="Carte de chaleur" className="rounded-lg bg-night px-2 py-1 text-sm" value={heat}
+                  onChange={(e) => setHeat(e.target.value as HeatSelection)}>
+                  <option value="AB">Chaleur A + B</option>
+                  <option value="A">Chaleur équipe A</option>
+                  <option value="B">Chaleur équipe B</option>
+                  <option value="">Sans carte de chaleur</option>
+                </select>
+              </div>
+            </div>
+            <canvas ref={radar} width={900} height={560} className="w-full rounded-xl" />
+            {heat && !cov.groundMetrics && (
+              <p className="text-xs text-amber-300">
+                Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.
+              </p>
+            )}
           </div>
         </div>
-        <canvas ref={radar} width={900} height={560} className="w-full rounded-xl" />
-        {heat && !cov.groundMetrics && (
-          <p className="text-xs text-amber-300">
-            Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.
-          </p>
-        )}
       </div>
 
       <div className="card space-y-1">

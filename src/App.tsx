@@ -24,7 +24,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
   const loc = useLocation()
   return (
-    <div className="mx-auto flex min-h-dvh max-w-2xl flex-col">
+    <div className="mx-auto flex min-h-dvh max-w-2xl flex-col lg:max-w-6xl">
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-night/90 px-4 py-3 backdrop-blur">
         <Link to="/" className="flex items-center gap-2 font-extrabold tracking-tight">
           <span className="inline-block h-6 w-6 rounded bg-pitch" aria-hidden />
