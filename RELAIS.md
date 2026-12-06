@@ -6,7 +6,7 @@
 
 ---
 
-**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Console Super Admin (`Admin.tsx` onglets Matchs/IA, Rôles/Permissions & Audit), rôles personnalisés multi-portées (`0023`, `custom_roles`, `role_assignments`), création d’espaces (`create_space`), suppression douce de matchs (`delete_my_match`), Studio bureau avec pause/reprise (`/api/pause`, `/api/resume`), checkpoint incrémental (`detect_checkpoint.json`), et exécution RunPod intégrée sans redirection externe livrés et vérifiés (**61** Vitest locaux, **166** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
+**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Console Super Admin (`Admin.tsx`), rôles personnalisés (`0023`), création d’espaces (`create_space`), suppression douce (`delete_my_match`), création/envoi match PWA fiable (`await syncDraft`, repli navigateur `connection.type` absent, bouton manuel non bloqué), Studio bureau (`SETUP_IDLE_SECONDS=7200`, battement reprise onglet, pause/reprise, checkpoint 100 images et RunPod intégré) livrés et vérifiés (**62** Vitest locaux, **166** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
 
 ## 1. Qui fait quoi
 

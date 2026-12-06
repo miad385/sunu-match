@@ -47,7 +47,7 @@
     "worker/tests/test_capture.py": 21,
     "tests/venue-map.spec.ts": 5,
     "tests/analysis.spec.ts": 5,
-    "tests/field-upload.spec.ts": 2,
+    "tests/field-upload.spec.ts": 3,
     "tests/landing-i18n.spec.ts": 3,
     "tests/landmarks.spec.ts": 4,
     "tests/rls-analysis-c12.spec.ts": 7,
@@ -63,5 +63,5 @@
     "worker/tests/test_studio_server.py": 16,
     "worker/tests/test_web_results.py": 9
   },
-  "updated_at": "2026-12-06T17:37:34.155Z"
+  "updated_at": "2026-12-06T19:19:39.070Z"
 }

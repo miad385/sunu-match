@@ -1,5 +1,16 @@
 # PASSATION — le bâton du relais
 
+## 06/12/2026 (fin de soirée) — Fiabilisation création/upload match PWA & maintien session Studio (Antigravity)
+
+Suite sur `codex/alpha-terrain` après recette réelle sur `dba9b4a8-.../filmer` et `clip_128057_720p_20261206-1838`.
+
+- **Synchronisation match et upload PWA (`NewMatch.tsx`, `fieldDraft.ts`, `uploadPolicy.ts`, `Record.tsx`).**
+  - `NewMatch.tsx` attend désormais `await syncDraft(ready)` en ligne avant navigation (avec `owner_id` résolu depuis la session active dans `fieldDraft.ts`) au lieu de lancer une synchronisation asynchrone ignorée, et `Record.tsx` resynchronise le brouillon local à l’ouverture et avant envoi/but (`syncQueuedMatch`).
+  - `readUploadMode()` choisit `mobile` par défaut lorsque `navigator.connection?.type` est indisponible (PC Windows/macOS, Safari iOS) sans modifier le contrat `uploadAllowed`, et le bouton **Envoyer ou reprendre maintenant** reste cliquable en ligne.
+- **Expiration configuration Studio (`app.py`, `setup.html`).**
+  - `SETUP_IDLE_SECONDS` porté de `300` s à `7200` s (tout en gardant `IDLE_SECONDS = 60` hors configuration), ajout de battements `/api/status` sur `visibilitychange` / `focus`, et message explicite de reprise vers `http://127.0.0.1:48763/` si le serveur local a été arrêté.
+- **Suites vertes après les modifications.** Web : `npm run lint`, `npm run typecheck`, `tsc -b` et **62/62** (`npm run test:local` dont `tests/field-upload.spec.ts`) verts. Worker : **166 passed, 1 deselected** (`pytest worker -q -m "not gpu"`).
+
 ## 06/12/2026 (nuit · suite) — Console Admin complète, rôles multi-portées, pause/reprise Studio & RunPod intégré (Antigravity)
 
 Suite sur `codex/alpha-terrain` (`0021`, `0022`, `0023` appliquées en production sur `vxhxqqcsumbnazxourqe`).
