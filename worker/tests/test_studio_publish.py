@@ -62,3 +62,19 @@ def test_publish_studio_vers_stockage_prive(tmp_path: Path) -> None:
         "status": "ready",
     })
     assert MAX_FILE_BYTES == 50_000_000
+
+
+def test_publish_studio_bascule_vers_r2_au_dela_de_50_mo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    analysis_dir = _make_analysis(tmp_path, proxy_size=2048)
+    match_id, rec_id = str(uuid4()), str(uuid4())
+    jobs = Mock(spec=JobClient)
+    storage = Mock(spec=IngestStorage)
+    jobs.select.return_value = [{"id": rec_id, "match_id": match_id}]
+    fake_r2 = Mock()
+
+    monkeypatch.setattr("eav.studio.publish.MAX_FILE_BYTES", 512)
+    monkeypatch.setattr("eav.studio.publish._r2_client", lambda: fake_r2)
+
+    res = publish_studio_analysis(analysis_dir, match_id, rec_id, jobs=jobs, storage=storage)
+    fake_r2.upload_file.assert_called_once()
+    assert f"r2://matches/{match_id}/{rec_id}/proxy.mp4" in res["uploaded"]

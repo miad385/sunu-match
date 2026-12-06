@@ -2,9 +2,9 @@ const FREE_FILE_LIMIT = 50_000_000
 export const R2_FILE_LIMIT = 5_000_000_000
 const megabytes = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
 
-/** Vrai lorsque l’envoi direct vers Cloudflare R2 (sans limite 50 Mo) est activé. */
+/** Vrai par défaut : Cloudflare R2 (jusqu'à 5 Go) est le stockage vidéo actif. */
 export function r2UploadEnabled(): boolean {
-  return import.meta.env.VITE_R2_UPLOAD_ENABLED === 'true'
+  return import.meta.env.VITE_R2_UPLOAD_ENABLED !== 'false'
 }
 
 /** Motif d’un refus définitif pour un fichier sur l’offre Supabase 50 Mo. */

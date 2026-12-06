@@ -17,3 +17,7 @@ it('autorise jusqu’à 5 Go lorsque Cloudflare R2 direct est activé', () => {
   expect(uploadSizeError(R2_FILE_LIMIT + 1, true)).toContain('5 Go')
   expect(uploadSizeError(60_000_000, false)).toContain('50 Mo')
 })
+
+it('active Cloudflare R2 (5 Go) par défaut sans retomber sur 50 Mo', () => {
+  expect(uploadSizeError(250_000_000)).toBeUndefined()
+})

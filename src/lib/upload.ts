@@ -145,18 +145,27 @@ export async function processQueue(opts?: {
           prepared.add(item.recordingId)
         }
         if (item.kind !== 'complete' && !item.stored) {
+          const emitProgress = (p: UploadProgress) => {
+            opts?.onProgress?.(p)
+            window.dispatchEvent(new CustomEvent('sunu-upload-progress', {
+              detail: { matchId: item.matchId, recordingId: item.recordingId, ...p },
+            }))
+          }
           const useR2 = r2UploadEnabled() && item.kind !== 'sensors'
           if (useR2) {
-            const key = await uploadToR2(item, opts?.onProgress, opts?.manual)
+            const key = await uploadToR2(item, emitProgress, opts?.manual)
             await patchItem(item.id, { stored: true, bucket: 'r2', path: key })
             item.bucket = 'r2'
             item.path = key
           } else {
             const storage = supabase.storage.from(item.bucket)
             const existing = item.status === 'pending' && item.attempts === 0 ? null : await storage.info(item.path)
-            if (existing?.data?.size !== item.bytes) await uploadOne(item, token, opts?.onProgress, opts?.manual)
+            if (existing?.data?.size !== item.bytes) await uploadOne(item, token, emitProgress, opts?.manual)
             await patchItem(item.id, { stored: true })
           }
+          window.dispatchEvent(new CustomEvent('sunu-upload-progress', {
+            detail: { matchId: item.matchId, recordingId: item.recordingId, percent: 100 },
+          }))
         }
         if (!item.kind) await markSegmentUploaded(item)
         if (item.final || item.kind === 'complete') {
@@ -207,7 +216,15 @@ async function uploadToR2(
     body: { matchId: item.matchId, recordingId: item.recordingId, path: item.path },
   })
   if (error || !data?.url || !data?.key) {
-    throw new Error(error?.message || 'URL Cloudflare R2 indisponible.')
+    let detail = (data as { error?: string } | null)?.error
+    const ctx = (error as { context?: Response } | null)?.context
+    if (!detail && ctx && typeof ctx.json === 'function') {
+      try {
+        const body = await ctx.clone().json() as { error?: string }
+        detail = body?.error
+      } catch { /* ignore JSON parse fallback */ }
+    }
+    throw new Error(detail || error?.message || 'URL Cloudflare R2 indisponible.')
   }
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest()

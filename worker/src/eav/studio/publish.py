@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,30 @@ from uuid import UUID
 
 from .. import web_results
 from ..jobs import JobClient
-from ..local_worker import MAX_FILE_BYTES, IngestStorage, load_work_settings
+from ..local_worker import MAX_FILE_BYTES, R2_MAX_FILE_BYTES, IngestStorage, load_work_settings
+
+
+def _r2_client():
+    """Ouvre un client Cloudflare R2 si les identifiants sont présents dans l'environnement."""
+    host = (os.getenv("SUNU_R2_HOST") or "").strip()
+    account = (os.getenv("SUNU_R2_ACCOUNT_ID") or os.getenv("CF_ACCOUNT_ID") or "").strip()
+    if not host and account:
+        host = f"{account}.r2.cloudflarestorage.com"
+    key_id = (os.getenv("SUNU_R2_ACCESS_KEY_ID") or os.getenv("CF_R2_ACCESS_KEY_ID") or "").strip()
+    secret = (os.getenv("SUNU_R2_SECRET_ACCESS_KEY") or os.getenv("CF_R2_SECRET_ACCESS_KEY") or "").strip()
+    if not (host and key_id and secret):
+        return None
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client(
+        "s3",
+        endpoint_url=f"https://{host}",
+        region_name="auto",
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        aws_access_key_id=key_id,
+        aws_secret_access_key=secret,
+    )
 
 
 def publish_studio_analysis(
@@ -39,11 +63,14 @@ def publish_studio_analysis(
     proxy = analysis_dir / "ingest" / "proxy.mp4"
     proxy_bytes = proxy.stat().st_size if proxy.is_file() else 0
     upload_proxy = not skip_proxy and proxy.is_file()
-    if upload_proxy and proxy_bytes > MAX_FILE_BYTES:
+    r2 = _r2_client()
+    if upload_proxy and proxy_bytes > MAX_FILE_BYTES and r2 is None:
         raise ValueError(
             f"Aperçu trop volumineux ({proxy_bytes} octets > {MAX_FILE_BYTES}) pour Supabase Alpha : "
             "utilise --skip-proxy ou raccorde R2 avant envoi."
         )
+    if upload_proxy and r2 is not None and proxy_bytes > R2_MAX_FILE_BYTES:
+        raise ValueError(f"Aperçu trop volumineux ({proxy_bytes} octets > {R2_MAX_FILE_BYTES}) pour R2 (5 Go).")
     if dry_run:
         return {
             "dry_run": True,
@@ -61,12 +88,21 @@ def publish_studio_analysis(
         prefix, files,
     )
     if upload_proxy:
-        proxy_key = f"{prefix}/proxy.mp4"
-        storage.upload_object("proxies", proxy, proxy_key, "video/mp4")
-        jobs.update("recordings", {"id": recording_id}, {
-            "proxy_uri": f"proxies/{proxy_key}", "status": "ready",
-        })
-        uploaded.append(proxy_key)
+        if r2 is not None and proxy_bytes > MAX_FILE_BYTES:
+            bucket = (os.getenv("SUNU_R2_INPUT_BUCKET") or os.getenv("CF_R2_BUCKET") or "sunu-match-netlify-input").strip()
+            r2_key = f"matches/{prefix}/proxy.mp4"
+            r2.upload_file(str(proxy), bucket, r2_key)
+            jobs.update("recordings", {"id": recording_id}, {
+                "raw_uri": f"r2://{r2_key}", "status": "ready",
+            })
+            uploaded.append(f"r2://{r2_key}")
+        else:
+            proxy_key = f"{prefix}/proxy.mp4"
+            storage.upload_object("proxies", proxy, proxy_key, "video/mp4")
+            jobs.update("recordings", {"id": recording_id}, {
+                "proxy_uri": f"proxies/{proxy_key}", "status": "ready",
+            })
+            uploaded.append(proxy_key)
     return {"dry_run": False, "prefix": prefix, "uploaded": uploaded}
 
 
