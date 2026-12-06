@@ -4,10 +4,10 @@
 
 Suite sur `codex/alpha-terrain` (`a7735b8`, `ff0aec5`, `da46500`, `b772483`).
 
-- **Déploiement R2 (`b772483`, Cloudflare R2 + Supabase Edge Function).**
+- **Déploiement R2 (`b772483`, Cloudflare R2 + Supabase Edge Function + auto-reload SW).**
   - CORS configuré sur le bucket R2 `sunu-match-netlify-input` (`PUT`, `GET`, `HEAD` pour `terrain-alpha--sunu-match.netlify.app`, `sunu-match.netlify.app`, `localhost:5173`).
-  - Edge Function `presign-r2-upload` déployée et `ACTIVE` sur `vxhxqqcsumbnazxourqe` (accepte `SUNU_R2_*` et `R2_*`), secrets `SUNU_R2_ACCOUNT_ID` et `SUNU_R2_INPUT_BUCKET` enregistrés côté Supabase.
-  - Reste côté Miad : renseigner les 2 clés S3 Cloudflare R2 (`SUNU_R2_ACCESS_KEY_ID` et `SUNU_R2_SECRET_ACCESS_KEY`) dans Supabase puis activer `VITE_R2_UPLOAD_ENABLED=true` sur Netlify.
+  - Edge Function `presign-r2-upload` déployée et `ACTIVE` sur `vxhxqqcsumbnazxourqe` (accepte `SUNU_R2_*` et `R2_*`), les 4 secrets `SUNU_R2_*` enregistrés côté Supabase et `VITE_R2_UPLOAD_ENABLED=true` compilé sur Netlify `terrain-alpha`.
+  - Ajout d'un rechargement automatique sur `controllerchange` dans `src/main.tsx` (hors `/filmer`) pour appliquer immédiatement les futurs déploiements PWA sans vider manuellement le cache.
 
 - **Suivi 4K panoramique & Follow-Cam (`a7735b8`, `detect.py`, `followcam.py`, `src/landing/assets/media/`).**
   - Cause racine des défauts observés sur la démo précédente : découpage à la moitié gauche (`2160 px`) au lieu de la largeur complète `4096×1080` et redimensionnement `max_w=1920` écrasant le ballon à ~2,5 px.
