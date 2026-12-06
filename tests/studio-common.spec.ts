@@ -93,5 +93,7 @@ describe('studio-common (lecteur local C10)', () => {
     C.drawHeat(fakeCtx, [[0, 0.5], [0.9, 0]], 200, 120, '#22c55e')
     expect(gradients).toBe(2)
     expect(fills).toBe(2)
+    C.drawHeat(fakeCtx, [[0.8, 0], [0, 0.4]], 200, 120, '#3b82f6', true)
+    expect(gradients).toBe(4)
   })
 })

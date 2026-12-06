@@ -11,6 +11,7 @@ import { PitchRadar, type RadarPoint } from '../components/PitchRadar'
 import { describeScore, detectStatusText, goalsConfidence, parseDetectSummary, proposedStrategyFor, proposedStrategyLabel, type DetectSummary } from '../lib/scoreDisplay'
 import { isValidFarLine, isValidPolygon, type CalibrationStrategy } from '../lib/pitchPolygon'
 import { PitchCalibration, type CalibrationInitial, type SideLine } from '../components/PitchCalibration'
+import type { AnalysisMeta } from '../lib/analysis'
 import type { Lineup, Match, MatchEvent, MatchTeam, PitchProfile, PlayerMatchStats, Recording } from '../lib/types'
 
 const EVENT_LABEL: Record<string, string> = {
@@ -61,6 +62,7 @@ export default function MatchPage() {
   const [superExecMode, setSuperExecMode] = useState<'local' | 'runpod'>('local')
   const [runpodStatus, setRunpodStatus] = useState<string | null>(null)
   const [runpodBusy, setRunpodBusy] = useState(false)
+  const [analysisMeta, setAnalysisMeta] = useState<AnalysisMeta | null>(null)
 
   useEffect(() => {
     if (!profileId) { setIsSuperAdmin(false); setAdminActive(false); return }
@@ -459,6 +461,7 @@ export default function MatchPage() {
         <AnalysisSection key={`${recording.id}:${profileId ?? ''}`}
           matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri}
           canWrite={canWrite} version={detectJob?.status ?? ''}
+          onMeta={setAnalysisMeta}
           fallback={
             <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri}`}
               matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri} fallback={rawVideo} />
@@ -640,11 +643,22 @@ export default function MatchPage() {
           )}
           <StatValue
             label="Possession A"
-            value={null}
+            value={analysisMeta?.team_stats.A?.possession ?? null}
             unit="%"
+            confidence={analysisMeta?.team_stats.A?.possession_confidence ?? null}
             hint="Disponible après l'analyse vidéo"
           />
-          <StatValue label="Distance totale" value={null} unit="km" hint="Disponible après l'analyse vidéo" />
+          <StatValue
+            label="Distance totale"
+            value={
+              analysisMeta?.team_stats.A?.distance_m != null || analysisMeta?.team_stats.B?.distance_m != null
+                ? Number((((analysisMeta.team_stats.A?.distance_m ?? 0) + (analysisMeta.team_stats.B?.distance_m ?? 0)) / 1000).toFixed(2))
+                : null
+            }
+            unit="km"
+            confidence={analysisMeta?.quality.confidence ?? null}
+            hint="Disponible après l'analyse vidéo"
+          />
         </div>
       </section>
 

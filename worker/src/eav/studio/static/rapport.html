@@ -17,7 +17,8 @@
     <div class="score"><span><span class="dot" style="background:#22c55e"></span>A <span id="gA"></span></span>
       <span class="muted">–</span><span><span id="gB"></span> B<span class="dot" style="background:#3b82f6;margin:0 0 0 6px"></span></span></div>
     <table id="summary"></table></div>
-  <div class="card"><h2>3. Cartes de chaleur des équipes</h2>
+  <div class="card"><h2>3. Cartes de chaleur des équipes (A + B et par équipe)</h2>
+    <div style="margin-bottom:10px"><b>Vue combinée A (vert) + B (bleu)</b><canvas id="heatAB" width="640" height="400" style="width:100%;border-radius:8px"></canvas></div>
     <div class="grid2" style="grid-template-columns:1fr 1fr">
       <div><b>Équipe A</b><canvas id="heatA" width="640" height="400" style="width:100%;border-radius:8px"></canvas></div>
       <div><b>Équipe B</b><canvas id="heatB" width="640" height="400" style="width:100%;border-radius:8px"></canvas></div>
@@ -55,22 +56,30 @@ $("quality").innerHTML = "<div class='banner" + (indicative ? "" : " ok") + "'>"
   (q.notes.length ? "<ul>" + q.notes.map(function (n) { return "<li>" + n + "</li>"; }).join("") + "</ul>" : "");
 
 var A = D.team_stats.A || {}, B = D.team_stats.B || {};
-$("gA").textContent = cov.ballMetrics && A.goals != null ? A.goals : "—";
-$("gB").textContent = cov.ballMetrics && B.goals != null ? B.goals : "—";
-function ballValue(value, unit) { return C.fmtValue(cov.ballMetrics ? value : null, unit); }
-function groundValue(value, unit) { return C.fmtValue(cov.groundMetrics ? value : null, unit); }
+var hasEvents = D.events.some(function (e) { return e.side === "A" || e.side === "B"; });
+var showBall = cov.ballMetrics || hasEvents || cov.ball > 0;
+$("gA").textContent = showBall && A.goals != null ? A.goals : "—";
+$("gB").textContent = showBall && B.goals != null ? B.goals : "—";
+function ballValue(value, unit) { return C.fmtValue(showBall ? value : null, unit); }
+function groundValue(value, unit) { return C.fmtValue((cov.groundMetrics || value != null) ? value : null, unit); }
 function r(l, a, b) { return "<tr><td>" + l + "</td><td class='num'>" + a + "</td><td class='num'>" + b + "</td></tr>"; }
+var tag = !cov.ballMetrics && showBall ? " (indicatif)" : "";
 $("summary").innerHTML = "<tr><th></th><th class='num'>Équipe A</th><th class='num'>Équipe B</th></tr>" +
-  r("Possession", ballValue(A.possession, "%"), ballValue(B.possession, "%")) +
-  r("Passes réussies", ballValue(A.passes), ballValue(B.passes)) +
-  r("Passes perdues", ballValue(A.passes_failed), ballValue(B.passes_failed)) +
-  r("Tirs", ballValue(A.shots), ballValue(B.shots)) +
-  r("Buts", ballValue(A.goals), ballValue(B.goals)) +
+  r("Possession" + tag, ballValue(A.possession, "%"), ballValue(B.possession, "%")) +
+  r("Passes réussies" + tag, ballValue(A.passes), ballValue(B.passes)) +
+  r("Passes perdues" + tag, ballValue(A.passes_failed), ballValue(B.passes_failed)) +
+  r("Tirs" + tag, ballValue(A.shots), ballValue(B.shots)) +
+  r("Buts" + tag, ballValue(A.goals), ballValue(B.goals)) +
   r("xG (estimation)", ballValue(A.xg), ballValue(B.xg)) +
   r("Distance parcourue", groundValue(A.distance_m != null ? Math.round(A.distance_m / 100) / 10 : null, "km"),
     groundValue(B.distance_m != null ? Math.round(B.distance_m / 100) / 10 : null, "km")) +
   r("Confiance", pct(A.confidence), pct(B.confidence));
 
+var cvAB = $("heatAB"), ctxAB = cvAB.getContext("2d");
+if (C.drawPitch2D(ctxAB, D, cvAB.width, cvAB.height) && cov.groundMetrics) {
+  if (A.heatmap) C.drawHeat(ctxAB, A.heatmap, cvAB.width, cvAB.height, C.teamColor("A"), true);
+  if (B.heatmap) C.drawHeat(ctxAB, B.heatmap, cvAB.width, cvAB.height, C.teamColor("B"), true);
+}
 ["A", "B"].forEach(function (s) {
   var cv = $("heat" + s), ctx = cv.getContext("2d");
   if (C.drawPitch2D(ctx, D, cv.width, cv.height) && cov.groundMetrics && D.team_stats[s])

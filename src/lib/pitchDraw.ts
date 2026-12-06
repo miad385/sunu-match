@@ -40,15 +40,16 @@ export function drawPitch2D(ctx: CanvasRenderingContext2D, data: Pick<AnalysisMe
   return { tx, ty }
 }
 
-/** Carte de chaleur thermique douce (grille normalisée 0-1) par-dessus le terrain. */
+/** Carte de chaleur douce (thermique, ou teintée par couleur en mode A+B). */
 export function drawHeat(ctx: CanvasRenderingContext2D, grid: number[][] | null | undefined,
-  w: number, h: number, _color: string): void {
+  w: number, h: number, color: string, tinted = false): void {
   if (!grid?.length || !grid[0]?.length) return
   const rows = grid.length
   const cols = grid[0].length
   const cw = (w - 2 * PAD) / cols
   const ch = (h - 2 * PAD) / rows
   const radius = Math.max(cw, ch) * 1.35
+  const tint = color === '#22c55e' ? '34,197,94' : color === '#3b82f6' ? '59,130,246' : '250,204,21'
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const v = grid[r][c]
@@ -56,12 +57,18 @@ export function drawHeat(ctx: CanvasRenderingContext2D, grid: number[][] | null 
       const cx = PAD + (c + 0.5) * cw
       const cy = PAD + (r + 0.5) * ch
       const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius)
-      const core = v >= 0.65
-        ? `rgba(239, 68, 68, ${Math.min(0.85, 0.3 + 0.55 * v)})`
-        : `rgba(249, 115, 22, ${Math.min(0.75, 0.25 + 0.5 * v)})`
-      grad.addColorStop(0, core)
-      grad.addColorStop(0.55, `rgba(250, 204, 21, ${0.28 * v})`)
-      grad.addColorStop(1, 'rgba(250, 204, 21, 0)')
+      if (tinted) {
+        grad.addColorStop(0, `rgba(${tint}, ${Math.min(0.75, 0.22 + 0.52 * v)})`)
+        grad.addColorStop(0.65, `rgba(${tint}, ${0.22 * v})`)
+        grad.addColorStop(1, `rgba(${tint}, 0)`)
+      } else {
+        const core = v >= 0.65
+          ? `rgba(239, 68, 68, ${Math.min(0.85, 0.3 + 0.55 * v)})`
+          : `rgba(249, 115, 22, ${Math.min(0.75, 0.25 + 0.5 * v)})`
+        grad.addColorStop(0, core)
+        grad.addColorStop(0.55, `rgba(250, 204, 21, ${0.28 * v})`)
+        grad.addColorStop(1, 'rgba(250, 204, 21, 0)')
+      }
       ctx.fillStyle = grad
       ctx.beginPath()
       ctx.arc(cx, cy, radius, 0, Math.PI * 2)

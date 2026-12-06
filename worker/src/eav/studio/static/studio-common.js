@@ -88,22 +88,29 @@
     return { tx: tx, ty: ty, sx: sx, sy: sy };
   }
 
-  /** Carte de chaleur thermique douce (grille normalisée 0-1) par-dessus la vue 2D. */
-  function drawHeat(ctx, grid, w, h, color) {
+  /** Carte de chaleur douce (thermique, ou teintée vert/bleu si A+B superposées). */
+  function drawHeat(ctx, grid, w, h, color, tinted) {
     if (!grid || !grid.length || !grid[0] || !grid[0].length) return;
     var rows = grid.length, cols = grid[0].length, pad = 8;
     var cw = (w - 2 * pad) / cols, ch = (h - 2 * pad) / rows;
     var radius = Math.max(cw, ch) * 1.35;
+    var tint = color === "#22c55e" ? "34,197,94" : color === "#3b82f6" ? "59,130,246" : "250,204,21";
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         var v = grid[r][c];
         if (v <= 0) continue;
         var cx = pad + (c + 0.5) * cw, cy = pad + (r + 0.5) * ch;
         var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-        var core = v >= 0.65 ? "rgba(239,68,68," + Math.min(0.85, 0.3 + 0.55 * v) + ")" : "rgba(249,115,22," + Math.min(0.75, 0.25 + 0.5 * v) + ")";
-        g.addColorStop(0, core);
-        g.addColorStop(0.55, "rgba(250,204,21," + (0.28 * v) + ")");
-        g.addColorStop(1, "rgba(250,204,21,0)");
+        if (tinted) {
+          g.addColorStop(0, "rgba(" + tint + "," + Math.min(0.75, 0.22 + 0.52 * v) + ")");
+          g.addColorStop(0.65, "rgba(" + tint + "," + (0.22 * v) + ")");
+          g.addColorStop(1, "rgba(" + tint + ",0)");
+        } else {
+          var core = v >= 0.65 ? "rgba(239,68,68," + Math.min(0.85, 0.3 + 0.55 * v) + ")" : "rgba(249,115,22," + Math.min(0.75, 0.25 + 0.5 * v) + ")";
+          g.addColorStop(0, core);
+          g.addColorStop(0.55, "rgba(250,204,21," + (0.28 * v) + ")");
+          g.addColorStop(1, "rgba(250,204,21,0)");
+        }
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(cx, cy, radius, 0, Math.PI * 2);

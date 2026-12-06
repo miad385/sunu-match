@@ -23,7 +23,8 @@ import { cn } from "./utils";
 
 type DemoTab = "follow" | "radar" | "heat" | "test";
 type VideoMode = "follow" | "split" | "tracked" | "raw";
-type HeatTarget = "B" | "A" | number;
+type HeatTarget = "AB" | "B" | "A" | number;
+type RadarFilter = "all" | "A" | "B";
 
 interface DemoPlayer {
   track_id: number;
@@ -78,6 +79,7 @@ const COPY = {
     radarLead: "Projection métrique réelle synchronisée image par image avec la vidéo.",
     heatLead: "Carte thermique réelle et vitesses lissées sur 0,6 s.",
     selectHeat: "Afficher la zone :",
+    teamAll: "A + B (les deux)",
     teamA: "Équipe A",
     teamB: "Équipe B",
     tableHeaders: ["Piste", "Rôle / Équipe", "Temps suivi", "Vitesse max", "Distance"],
@@ -116,6 +118,7 @@ const COPY = {
     radarLead: "Real metric pitch projection synchronized frame-by-frame with the match clip.",
     heatLead: "Real density heatmap and 0.6s-smoothed top speeds.",
     selectHeat: "Heatmap layer:",
+    teamAll: "A + B (Both)",
     teamA: "Team A",
     teamB: "Team B",
     tableHeaders: ["Track", "Team / Role", "Tracked", "Top speed", "Distance"],
@@ -131,7 +134,7 @@ const COPY = {
   },
 } as const;
 
-function drawDemoRadar(canvas: HTMLCanvasElement, row: TimelineRow | undefined) {
+function drawDemoRadar(canvas: HTMLCanvasElement, row: TimelineRow | undefined, teamFilter: RadarFilter) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const tf = drawPitch2D(
@@ -156,6 +159,7 @@ function drawDemoRadar(canvas: HTMLCanvasElement, row: TimelineRow | undefined) 
     if (x < -1 || x > DEMO.meta.length_m + 1 || y < -1 || y > DEMO.meta.width_m + 1) continue;
     const team = DEMO.teams[trackId]?.team ?? "inconnu";
     if (team === "hors") continue;
+    if (teamFilter !== "all" && team !== teamFilter) continue;
     const px = tf.tx(x);
     const py = tf.ty(y);
     ctx.beginPath();
@@ -191,7 +195,8 @@ export function RealMatch() {
   const [split, setSplit] = useState(55);
   const [playing, setPlaying] = useState(false);
   const [timeMs, setTimeMs] = useState(2000);
-  const [heatTarget, setHeatTarget] = useState<HeatTarget>("B");
+  const [heatTarget, setHeatTarget] = useState<HeatTarget>("AB");
+  const [radarFilter, setRadarFilter] = useState<RadarFilter>("all");
 
   const [testFile, setTestFile] = useState<{
     name: string;
@@ -245,9 +250,9 @@ export function RealMatch() {
 
   useEffect(() => {
     if (tab === "radar" && radarCanvasRef.current) {
-      drawDemoRadar(radarCanvasRef.current, activeRow);
+      drawDemoRadar(radarCanvasRef.current, activeRow, radarFilter);
     }
-  }, [tab, activeRow]);
+  }, [tab, activeRow, radarFilter]);
 
   useEffect(() => {
     if (tab !== "heat" || !heatCanvasRef.current) return;
@@ -269,11 +274,16 @@ export function RealMatch() {
       canvas.width,
       canvas.height,
     );
-    const grid =
-      typeof heatTarget === "number"
-        ? DEMO.players.find((p) => p.track_id === heatTarget)?.heatmap
-        : DEMO.team_stats[heatTarget]?.heatmap;
-    drawHeat(ctx, grid, canvas.width, canvas.height, teamColor(typeof heatTarget === "string" ? heatTarget : "B"));
+    if (heatTarget === "AB") {
+      drawHeat(ctx, DEMO.team_stats.A?.heatmap, canvas.width, canvas.height, teamColor("A"), true);
+      drawHeat(ctx, DEMO.team_stats.B?.heatmap, canvas.width, canvas.height, teamColor("B"), true);
+    } else {
+      const grid =
+        typeof heatTarget === "number"
+          ? DEMO.players.find((p) => p.track_id === heatTarget)?.heatmap
+          : DEMO.team_stats[heatTarget]?.heatmap;
+      drawHeat(ctx, grid, canvas.width, canvas.height, teamColor(typeof heatTarget === "string" ? heatTarget : "B"));
+    }
   }, [tab, heatTarget]);
 
   useEffect(() => {
@@ -544,6 +554,29 @@ export function RealMatch() {
               </div>
 
               <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ["all", c.teamAll],
+                        ["A", c.teamA],
+                        ["B", c.teamB],
+                      ] as const
+                    ).map(([flt, lbl]) => (
+                      <button
+                        key={flt}
+                        type="button"
+                        onClick={() => setRadarFilter(flt)}
+                        className={cn(
+                          "rounded-full px-3 py-1 text-xs font-semibold",
+                          radarFilter === flt ? "bg-primary text-white" : "bg-white/10 text-white/75",
+                        )}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#14532d]">
                   <canvas
                     ref={radarCanvasRef}
@@ -624,7 +657,13 @@ export function RealMatch() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-white/80">{c.selectHeat}</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {(["B", "A"] as const).map((side) => (
+                    {(
+                      [
+                        ["AB", c.teamAll],
+                        ["B", c.teamB],
+                        ["A", c.teamA],
+                      ] as const
+                    ).map(([side, lbl]) => (
                       <button
                         key={side}
                         type="button"
@@ -634,7 +673,7 @@ export function RealMatch() {
                           heatTarget === side ? "bg-primary text-white" : "bg-white/10 text-white/75",
                         )}
                       >
-                        {side === "A" ? c.teamA : c.teamB}
+                        {lbl}
                       </button>
                     ))}
                   </div>

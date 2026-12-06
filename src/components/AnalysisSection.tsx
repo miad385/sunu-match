@@ -57,16 +57,27 @@ function drawOverlay(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: Timelin
   }
 }
 
-function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null, heat: '' | Side, groundMetrics: boolean) {
+type HeatSelection = '' | 'AB' | Side
+type TeamFilter = 'all' | Side
+
+function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null,
+  heat: HeatSelection, team2d: TeamFilter, groundMetrics: boolean) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const xf = drawPitch2D(ctx, meta, canvas.width, canvas.height)
-  if (groundMetrics && heat && meta.team_stats[heat]) {
-    drawHeat(ctx, meta.team_stats[heat]?.heatmap, canvas.width, canvas.height, teamColor(heat))
+  if (groundMetrics) {
+    if (heat === 'AB') {
+      if (meta.team_stats.A?.heatmap) drawHeat(ctx, meta.team_stats.A.heatmap, canvas.width, canvas.height, teamColor('A'), true)
+      if (meta.team_stats.B?.heatmap) drawHeat(ctx, meta.team_stats.B.heatmap, canvas.width, canvas.height, teamColor('B'), true)
+    } else if (heat && meta.team_stats[heat]) {
+      drawHeat(ctx, meta.team_stats[heat]?.heatmap, canvas.width, canvas.height, teamColor(heat))
+    }
   }
   if (!xf || !row?.c) return
   for (const [tid, [x, y]] of Object.entries(row.p ?? {})) {
-    ctx.fillStyle = teamColor(meta.teams[tid]?.team)
+    const team = meta.teams[tid]?.team
+    if (team2d !== 'all' && team !== team2d) continue
+    ctx.fillStyle = teamColor(team)
     ctx.beginPath(); ctx.arc(xf.tx(x), xf.ty(y), 7, 0, 7); ctx.fill()
     if (row.k === Number(tid)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke() }
   }
@@ -81,13 +92,14 @@ function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineR
  * surimpressions, statistiques en direct, radar 2D, frise et correction des
  * équipes. Sans résultats publiés, la fiche garde l'aperçu simple (`fallback`).
  */
-export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, version, fallback }: {
+export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, version, fallback, onMeta }: {
   matchId: string
   recordingId: string
   proxyUri: string
   canWrite: boolean
   version: unknown
   fallback: ReactNode
+  onMeta?: (meta: AnalysisMeta) => void
 }) {
   const [reload, setReload] = useState(0)
   const { state, meta, rowsAt } = useAnalysis(matchId, recordingId, `${String(version)}:${reload}`)
@@ -99,10 +111,15 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
   const [showTracking, setShowTracking] = useState(true)
   const [showOut, setShowOut] = useState(false)
   const [videoError, setVideoError] = useState(false)
-  const [heat, setHeat] = useState<'' | Side>('')
+  const [heat, setHeat] = useState<HeatSelection>('AB')
+  const [team2d, setTeam2d] = useState<TeamFilter>('all')
   const [changes, setChanges] = useState<Record<string, string>>({})
   const [teamMsg, setTeamMsg] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    if (meta && onMeta) onMeta(meta)
+  }, [meta, onMeta])
 
   useEffect(() => {
     if (state !== 'ready') return
@@ -131,20 +148,30 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
       const k = frameAt(rows, t)
       const row = k >= 0 && t - rows[k].t < 600 ? rows[k] : null
       if (overlay.current) drawOverlay(overlay.current, meta, row, showOut)
-      if (radar.current) drawRadar(radar.current, meta, row, heat, cov.groundMetrics)
+      if (radar.current) drawRadar(radar.current, meta, row, heat, team2d, cov.groundMetrics)
       const s = Math.floor(t / 1000)
       if (s !== lastS) { lastS = s; setNowS(s) }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [meta, rowsAt, showOut, heat])
+  }, [meta, rowsAt, showOut, heat, team2d])
 
   if (state === 'loading') return <p className="text-sm text-white/60">Chargement de l’analyse…</p>
   if (state === 'absent' || !meta) return <>{fallback}</>
 
   const cov = metaCoverage(meta)
   const live = statsAt(meta.events, meta.possession, meta.timeline.first_ms, nowS * 1000)
+  const hasTeamEvents = meta.events.some((e) => e.side === 'A' || e.side === 'B')
+  const showBall = cov.ballMetrics || hasTeamEvents || (cov.ball !== null && cov.ball > 0)
+  const ballTag = !cov.ballMetrics && showBall ? ' (indicatif)' : ''
+  const distA = meta.team_stats.A?.distance_m != null ? `${(meta.team_stats.A.distance_m / 1000).toFixed(2)} km` : 'non mesurable'
+  const distB = meta.team_stats.B?.distance_m != null ? `${(meta.team_stats.B.distance_m / 1000).toFixed(2)} km` : 'non mesurable'
+  const topSpeed = (side: Side) => {
+    const mx = meta.players.filter((p) => p.team === side && p.top_speed_kmh != null)
+      .reduce((m, p) => Math.max(m, p.top_speed_kmh ?? 0), 0)
+    return mx > 0 ? `${mx.toFixed(1)} km/h` : 'non mesurable'
+  }
   const seek = (tMs: number) => {
     if (!video.current) return
     video.current.currentTime = Math.max(0, tMs / 1000 - 2)
@@ -221,36 +248,47 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
           <span>En direct</span><span className="tabular-nums">{fmtTime(nowS * 1000)}</span>
         </div>
         <div className="my-1 flex justify-around text-3xl font-extrabold tabular-nums">
-          <span style={{ color: teamColor('A') }}>{cov.ballMetrics ? live.A.goals : '—'}</span>
+          <span style={{ color: teamColor('A') }}>{showBall ? live.A.goals : '—'}</span>
           <span className="text-white/30">–</span>
-          <span style={{ color: teamColor('B') }}>{cov.ballMetrics ? live.B.goals : '—'}</span>
+          <span style={{ color: teamColor('B') }}>{showBall ? live.B.goals : '—'}</span>
         </div>
         <table className="w-full text-sm">
           <thead><tr className="text-white/50"><th /><th className="text-right">A</th><th className="text-right">B</th></tr></thead>
           <tbody>
-            {row('Possession', fmtValue(cov.ballMetrics ? live.possession.A : null, '%'), fmtValue(cov.ballMetrics ? live.possession.B : null, '%'))}
-            {cov.ballMetrics
+            {row(`Possession${ballTag}`, fmtValue(showBall ? live.possession.A : null, '%'), fmtValue(showBall ? live.possession.B : null, '%'))}
+            {showBall
               ? <>
-                  {row('Passes réussies', String(live.A.passes), String(live.B.passes))}
-                  {row('Passes perdues', String(live.A.passes_failed), String(live.B.passes_failed))}
-                  {row('Tirs', String(live.A.shots), String(live.B.shots))}
+                  {row(`Passes réussies${ballTag}`, String(live.A.passes), String(live.B.passes))}
+                  {row(`Passes perdues${ballTag}`, String(live.A.passes_failed), String(live.B.passes_failed))}
+                  {row(`Tirs${ballTag}`, String(live.A.shots), String(live.B.shots))}
                   {row('xG (estimation)', String(live.A.xg), String(live.B.xg))}
                 </>
               : row('Passes, tirs et xG', 'non mesurable', 'non mesurable')}
+            {row('Distance équipe', distA, distB)}
+            {row('Vitesse pointe max', topSpeed('A'), topSpeed('B'))}
           </tbody>
         </table>
         <p className="mt-1 text-[11px] text-white/45">Chiffres cumulés jusqu’à l’instant lu.</p>
       </div>
 
       <div className="card space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Vue 2D</h3>
-          <select className="rounded-lg bg-night px-2 py-1 text-sm" value={heat}
-            onChange={(e) => setHeat(e.target.value as '' | Side)}>
-            <option value="">Sans carte de chaleur</option>
-            <option value="A">Chaleur équipe A</option>
-            <option value="B">Chaleur équipe B</option>
-          </select>
+          <div className="flex flex-wrap gap-2">
+            <select aria-label="Filtre joueurs 2D" className="rounded-lg bg-night px-2 py-1 text-sm" value={team2d}
+              onChange={(e) => setTeam2d(e.target.value as TeamFilter)}>
+              <option value="all">Toutes (A + B)</option>
+              <option value="A">Équipe A</option>
+              <option value="B">Équipe B</option>
+            </select>
+            <select aria-label="Carte de chaleur" className="rounded-lg bg-night px-2 py-1 text-sm" value={heat}
+              onChange={(e) => setHeat(e.target.value as HeatSelection)}>
+              <option value="AB">Chaleur A + B</option>
+              <option value="A">Chaleur équipe A</option>
+              <option value="B">Chaleur équipe B</option>
+              <option value="">Sans carte de chaleur</option>
+            </select>
+          </div>
         </div>
         <canvas ref={radar} width={900} height={560} className="w-full rounded-xl" />
         {heat && !cov.groundMetrics && (
