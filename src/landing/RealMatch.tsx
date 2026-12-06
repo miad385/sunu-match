@@ -1,192 +1,354 @@
-import { Activity, Camera, Compass, Crosshair, Pause, Play, Smartphone, Video } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowRight,
+  Compass,
+  FileVideo,
+  Flame,
+  Pause,
+  Play,
+  Smartphone,
+  Upload,
+  Users,
+  Video,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { Link } from "react-router-dom";
 
+import { frameAt, teamColor, type TimelineRow } from "../lib/analysis";
+import { drawHeat, drawPitch2D } from "../lib/pitchDraw";
+import rawDemoJson from "./assets/media/demo.json";
 import { useI18n } from "./i18n";
+import { LANDING_MEDIA } from "./media";
 import { SectionHeading } from "./parts";
 import { cn } from "./utils";
 
-type DemoTab = "follow" | "radar" | "speed" | "shots";
+type DemoTab = "follow" | "radar" | "heat" | "test";
+type VideoMode = "follow" | "split" | "tracked" | "raw";
+type HeatTarget = "B" | "A" | number;
 
-const DEMO_COPY = {
+interface DemoPlayer {
+  track_id: number;
+  name: string;
+  team: "A" | "B" | "autres" | "hors" | "inconnu";
+  seconds: number;
+  distance_m: number | null;
+  top_speed_kmh: number | null;
+  heatmap?: number[][] | null;
+}
+
+interface DemoPayload {
+  meta: { fps: number; step_fps: number; width: number; height: number; length_m: number; width_m: number };
+  quality: { calibrated_rate: number; tracks_in_match: number; indicative: boolean; confidence: number };
+  teams: Record<string, { team: string; confidence: number }>;
+  team_stats: Record<string, { distance_m: number | null; heatmap?: number[][] | null }>;
+  players: DemoPlayer[];
+  template_local: number[][];
+  timeline: TimelineRow[];
+}
+
+const DEMO = rawDemoJson as unknown as DemoPayload;
+
+const TEAM_LABELS = {
+  fr: { A: "Équipe A", B: "Équipe B", autres: "Arbitre / gardien", hors: "Hors terrain", inconnu: "Non classé" },
+  en: { A: "Team A", B: "Team B", autres: "Ref / keeper", hors: "Off pitch", inconnu: "Unassigned" },
+} as const;
+
+const COPY = {
   fr: {
-    eyebrow: "Démonstrateur interactif · Vidéo réelle SN Boys",
-    title: "Tout ce qu’une caméra pro produit, depuis votre téléphone.",
+    eyebrow: "Démonstration sur match réel · SoccerTrack v2 (CC BY 4.0)",
+    title: "Données réelles extraites par SUNU MATCH.",
     intro:
-      "Bascule entre les vues réelles d’analyse : glisse entre vidéo brute et suivi IA, explore le radar 2D synchronisé, les vitesses en km/h, la carte des tirs et les passes.",
+      "Aucun point simulé : cet extrait HD de 35 s est passé dans le moteur réel (RF-DETR + ByteTrack + homographie). 1 téléphone suffit pour la vidéo et la Follow-Cam ; 2 téléphones synchronisés (SUNU Sync) donnent la vue 2D complète.",
     tabs: [
       { id: "follow" as DemoTab, label: "Follow-Cam & Avant/Après", icon: Video },
-      { id: "radar" as DemoTab, label: "Radar 2D Tactique", icon: Compass },
-      { id: "speed" as DemoTab, label: "Vitesses & Physique", icon: Activity },
-      { id: "shots" as DemoTab, label: "Tirs, Passes & Clips 9:16", icon: Crosshair },
+      { id: "radar" as DemoTab, label: "Radar 2D synchronisé", icon: Compass },
+      { id: "heat" as DemoTab, label: "Vitesses & Heatmap réelles", icon: Flame },
+      { id: "test" as DemoTab, label: "Tester sur 1 min max", icon: Upload },
     ],
-    raw: "Vidéo brute",
-    tracked: "Suivi & Follow-Cam SUNU",
-    sliderLabel: "Comparer vidéo brute et suivi IA",
-    followCam: "Simulation Follow-Cam 16:9",
-    followHint: "Recadrage fluide centré sur le ballon depuis un plan fixe large",
-    indicativeNote: "Aperçu démonstration basé sur le moteur RF-DETR + ByteTrack + homographie.",
-    speedRows: [
-      { id: "#7", team: "SN Boys A", role: "Ailier", topSpeed: "31,4 km/h", sprints: 14, dist: "8,4 km" },
-      { id: "#10", team: "SN Boys A", role: "Meneur", topSpeed: "29,1 km/h", sprints: 11, dist: "9,2 km" },
-      { id: "#9", team: "Dakar Sud", role: "Attaquant", topSpeed: "30,6 km/h", sprints: 13, dist: "8,1 km" },
-      { id: "#4", team: "SN Boys A", role: "Défenseur", topSpeed: "27,8 km/h", sprints: 7, dist: "7,6 km" },
-    ],
-    shotCards: [
-      { min: "14'", player: "#7 SN Boys A", dist: "18,4 m", speed: "~86 km/h", status: "Cadré · But", xg: "0,34 xG" },
-      { min: "38'", player: "#9 Dakar Sud", dist: "14,2 m", speed: "~79 km/h", status: "Arrêt gardien", xg: "0,28 xG" },
-      { min: "67'", player: "#10 SN Boys A", dist: "21,5 m", speed: "~91 km/h", status: "Hors cadre", xg: "0,09 xG" },
-    ],
+    play: "Lire l’extrait",
+    pause: "Pause",
+    modeFollow: "Follow-Cam 16:9",
+    modeSplit: "Comparer Brut / IA",
+    modeTracked: "Suivi IA",
+    modeRaw: "Vidéo brute",
+    splitLabel: "Curseur Brut / Suivi IA",
+    badgeCal: "100 % calibré · 105×68 m",
+    oneVsTwoTitle: "1 téléphone vs 2 téléphones (SUNU Sync)",
+    onePhone: "1 téléphone · Plan fixe, Follow-Cam IA, temps forts 9:16 et suivi des actions dans le champ visible.",
+    twoPhones: "2 téléphones (SUNU Sync) · Chaque moitié filmée net : radar 2D, distances et heatmap complets sur 105×68 m.",
+    radarLead: "Projection métrique réelle synchronisée image par image avec la vidéo.",
+    heatLead: "Carte thermique réelle et vitesses lissées sur 0,6 s.",
+    selectHeat: "Afficher la zone :",
+    teamA: "Équipe A",
+    teamB: "Équipe B",
+    tableHeaders: ["Piste", "Rôle / Équipe", "Temps suivi", "Vitesse max", "Distance"],
+    testTitle: "Teste SUNU MATCH sur ton propre extrait (1 min max)",
+    testIntro:
+      "Sélectionne une vidéo de 60 secondes maximum depuis ton téléphone ou ton PC pour vérifier son format localement, puis lance l’analyse dans ton espace alpha.",
+    testDrop: "Choisir un extrait vidéo (MP4 / MOV / WebM · ≤ 60 s)",
+    testReady: "Extrait prêt pour le test gratuit 1 min",
+    testTooLong: "Cet extrait dépasse 60 secondes. Coupe un passage d’au plus 1 minute pour le test rapide.",
+    testError: "Impossible de lire les métadonnées vidéo de ce fichier.",
+    testCta: "Ouvrir l’espace d’analyse",
+    testLoginCta: "Créer un match (1 min max)",
   },
   en: {
-    eyebrow: "Interactive demo · Real SN Boys footage",
-    title: "Everything a pro camera produces, straight from your phone.",
+    eyebrow: "Real match demo · SoccerTrack v2 (CC BY 4.0)",
+    title: "Real telemetry computed by SUNU MATCH.",
     intro:
-      "Switch across live analysis views: drag between raw video and AI tracking, inspect the synced 2D radar, player sprint speeds (km/h), shot map and pass network.",
+      "Zero fake curves: this 35s HD clip ran through our actual pipeline (RF-DETR + ByteTrack + pitch homography). 1 phone handles Follow-Cam & highlights; 2 synced phones (SUNU Sync) cover the full 2D pitch reliably.",
     tabs: [
       { id: "follow" as DemoTab, label: "Follow-Cam & Split", icon: Video },
-      { id: "radar" as DemoTab, label: "2D Tactical Radar", icon: Compass },
-      { id: "speed" as DemoTab, label: "Speed & Physical", icon: Activity },
-      { id: "shots" as DemoTab, label: "Shots, Passes & 9:16", icon: Crosshair },
+      { id: "radar" as DemoTab, label: "Synced 2D Radar", icon: Compass },
+      { id: "heat" as DemoTab, label: "Real Speeds & Heatmap", icon: Flame },
+      { id: "test" as DemoTab, label: "Test 1-min clip", icon: Upload },
     ],
-    raw: "Raw footage",
-    tracked: "SUNU AI Tracking",
-    sliderLabel: "Compare raw footage and AI tracking",
-    followCam: "16:9 Follow-Cam crop",
-    followHint: "Smooth virtual pan & zoom anchored to ball trajectory",
-    indicativeNote: "Demo preview powered by RF-DETR + ByteTrack + pitch homography.",
-    speedRows: [
-      { id: "#7", team: "SN Boys A", role: "Winger", topSpeed: "31.4 km/h", sprints: 14, dist: "8.4 km" },
-      { id: "#10", team: "SN Boys A", role: "Playmaker", topSpeed: "29.1 km/h", sprints: 11, dist: "9.2 km" },
-      { id: "#9", team: "Dakar Sud", role: "Striker", topSpeed: "30.6 km/h", sprints: 13, dist: "8.1 km" },
-      { id: "#4", team: "SN Boys A", role: "Defender", topSpeed: "27.8 km/h", sprints: 7, dist: "7.6 km" },
-    ],
-    shotCards: [
-      { min: "14'", player: "#7 SN Boys A", dist: "18.4 m", speed: "~86 km/h", status: "Goal", xg: "0.34 xG" },
-      { min: "38'", player: "#9 Dakar Sud", dist: "14.2 m", speed: "~79 km/h", status: "Saved", xg: "0.28 xG" },
-      { min: "67'", player: "#10 SN Boys A", dist: "21.5 m", speed: "~91 km/h", status: "Wide", xg: "0.09 xG" },
-    ],
+    play: "Play clip",
+    pause: "Pause",
+    modeFollow: "16:9 Follow-Cam",
+    modeSplit: "Raw / AI Split",
+    modeTracked: "AI Tracking",
+    modeRaw: "Raw footage",
+    splitLabel: "Raw / AI Split",
+    badgeCal: "100% calibrated · 105×68 m",
+    oneVsTwoTitle: "1 phone vs 2 phones (SUNU Sync)",
+    onePhone: "1 phone · Fixed wide angle, AI Follow-Cam, 9:16 highlights and reliable zone coverage in frame.",
+    twoPhones: "2 phones (SUNU Sync) · Both halves covered cleanly for full 105×68 m 2D radar, speeds and heatmaps.",
+    radarLead: "Real metric pitch projection synchronized frame-by-frame with the match clip.",
+    heatLead: "Real density heatmap and 0.6s-smoothed top speeds.",
+    selectHeat: "Heatmap layer:",
+    teamA: "Team A",
+    teamB: "Team B",
+    tableHeaders: ["Track", "Team / Role", "Tracked", "Top speed", "Distance"],
+    testTitle: "Test SUNU MATCH on your own clip (1 min max)",
+    testIntro:
+      "Pick a clip up to 60 seconds from your phone or PC to check compatibility locally, then open the alpha workspace to process it.",
+    testDrop: "Choose a video clip (MP4 / MOV / WebM · ≤ 60s)",
+    testReady: "Clip ready for 1-minute demo processing",
+    testTooLong: "This clip is longer than 60 seconds. Trim it to 1 minute max for the quick test.",
+    testError: "Could not read video duration from this file.",
+    testCta: "Open analysis workspace",
+    testLoginCta: "Create match (1 min max)",
   },
-};
+} as const;
 
-function Radar2DPanel({ phase }: { phase: number }) {
-  const playersA = useMemo(
-    () => [
-      [14, 50],
-      [30 + Math.sin(phase) * 4, 24],
-      [32 + Math.sin(phase) * 5, 50],
-      [28 + Math.cos(phase) * 4, 76],
-      [48 + Math.sin(phase * 1.3) * 8, 34],
-      [54 + Math.cos(phase) * 9, 58],
-      [68 + Math.sin(phase * 1.1) * 9, 28],
-      [74 + Math.sin(phase * 0.9) * 10, 62],
-    ],
-    [phase],
+function drawDemoRadar(canvas: HTMLCanvasElement, row: TimelineRow | undefined) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const tf = drawPitch2D(
+    ctx,
+    {
+      meta: {
+        fps: DEMO.meta.fps,
+        width: DEMO.meta.width,
+        height: DEMO.meta.height,
+        length_m: DEMO.meta.length_m,
+        width_m: DEMO.meta.width_m,
+      },
+      template_local: DEMO.template_local,
+    },
+    canvas.width,
+    canvas.height,
   );
-  const playersB = useMemo(
-    () => [
-      [88, 50],
-      [72 + Math.cos(phase) * 5, 22],
-      [70 + Math.sin(phase) * 4, 50],
-      [73 + Math.cos(phase) * 5, 78],
-      [58 + Math.cos(phase * 1.2) * 7, 30],
-      [52 + Math.sin(phase) * 8, 66],
-      [39 + Math.cos(phase) * 7, 40],
-      [36 + Math.sin(phase) * 6, 70],
-    ],
-    [phase],
-  );
-  const bx = 56 + Math.sin(phase * 1.4) * 18;
-  const by = 48 + Math.cos(phase * 1.1) * 16;
+  if (!tf || !row) return;
 
-  return (
-    <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:p-8">
-      <div className="relative aspect-[105/68] overflow-hidden rounded-2xl border border-white/15 bg-[#0f3d21]">
-        <svg viewBox="0 0 105 68" className="size-full" aria-label="Radar 2D tactique">
-          <g fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="0.45">
-            <rect x="2" y="2" width="101" height="64" />
-            <line x1="52.5" y1="2" x2="52.5" y2="66" />
-            <circle cx="52.5" cy="34" r="9.15" />
-            <rect x="2" y="13.84" width="16.5" height="40.32" />
-            <rect x="86.5" y="13.84" width="16.5" height="40.32" />
-            <rect x="2" y="24.84" width="5.5" height="18.32" />
-            <rect x="97.5" y="24.84" width="5.5" height="18.32" />
-          </g>
-          {playersA.map(([x, y], i) => (
-            <circle key={`a-${i}`} cx={x} cy={y} r="1.9" fill="#10b981" stroke="#052e16" strokeWidth="0.4" />
-          ))}
-          {playersB.map(([x, y], i) => (
-            <circle key={`b-${i}`} cx={x} cy={y} r="1.9" fill="#f59e0b" stroke="#451a03" strokeWidth="0.4" />
-          ))}
-          <circle cx={bx} cy={by} r="1.3" fill="#ffffff" stroke="#f97316" strokeWidth="0.55" />
-        </svg>
-      </div>
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-white/5 p-5">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-primary">Télémétrie terrain · mètre réel</p>
-          <div className="mt-4 space-y-3">
-            <div>
-              <div className="flex justify-between text-xs font-semibold">
-                <span className="text-emerald-400">SN Boys A · 57 %</span>
-                <span className="text-amber-400">43 % · Dakar Sud</span>
-              </div>
-              <div className="mt-1.5 flex h-2.5 overflow-hidden rounded-full bg-white/10">
-                <div className="w-[57%] bg-emerald-500" />
-                <div className="w-[43%] bg-amber-500" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3 pt-2 text-xs">
-              <div className="rounded-xl bg-white/5 p-3">
-                <span className="text-white/60">Passes réussies</span>
-                <p className="mt-1 font-display text-xl font-bold tabular-nums">184 (81 %)</p>
-              </div>
-              <div className="rounded-xl bg-white/5 p-3">
-                <span className="text-white/60">Hauteur de bloc</span>
-                <p className="mt-1 font-display text-xl font-bold tabular-nums">44,2 m</p>
-              </div>
-            </div>
-          </div>
-        </div>
-        <p className="text-xs text-white/65">
-          Chaque point est projeté en mètres par homographie sur le gabarit exact du terrain (5c5 à 11c11).
-        </p>
-      </div>
-    </div>
-  );
+  const points = row.p ?? {};
+  for (const [trackId, [x, y]] of Object.entries(points)) {
+    if (x < -1 || x > DEMO.meta.length_m + 1 || y < -1 || y > DEMO.meta.width_m + 1) continue;
+    const team = DEMO.teams[trackId]?.team ?? "inconnu";
+    if (team === "hors") continue;
+    const px = tf.tx(x);
+    const py = tf.ty(y);
+    ctx.beginPath();
+    ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = teamColor(team);
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#08140d";
+    ctx.stroke();
+  }
+
+  if (row.om && row.om.length >= 2) {
+    const [bx, by] = row.om;
+    if (bx >= -1 && bx <= DEMO.meta.length_m + 1 && by >= -1 && by <= DEMO.meta.width_m + 1) {
+      ctx.beginPath();
+      ctx.arc(tf.tx(bx), tf.ty(by), 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#f97316";
+      ctx.stroke();
+    }
+  }
 }
 
 export function RealMatch() {
   const { lang } = useI18n();
-  const c = DEMO_COPY[lang];
+  const c = COPY[lang];
+  const teamLabels = TEAM_LABELS[lang];
+
   const [tab, setTab] = useState<DemoTab>("follow");
+  const [videoMode, setVideoMode] = useState<VideoMode>("follow");
   const [split, setSplit] = useState(55);
-  const [followZoom, setFollowZoom] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [phase, setPhase] = useState(0.6);
-  const rawRef = useRef<HTMLVideoElement>(null);
-  const trackedRef = useRef<HTMLVideoElement>(null);
+  const [timeMs, setTimeMs] = useState(2000);
+  const [heatTarget, setHeatTarget] = useState<HeatTarget>("B");
+
+  const [testFile, setTestFile] = useState<{
+    name: string;
+    durationSec: number | null;
+    url: string;
+    error: string | null;
+  } | null>(null);
+
+  const primaryVideoRef = useRef<HTMLVideoElement>(null);
+  const splitRawRef = useRef<HTMLVideoElement>(null);
+  const splitTrackedRef = useRef<HTMLVideoElement>(null);
+  const radarVideoRef = useRef<HTMLVideoElement>(null);
+  const radarCanvasRef = useRef<HTMLCanvasElement>(null);
+  const heatCanvasRef = useRef<HTMLCanvasElement>(null);
+
+  const durationMs = DEMO.timeline.length ? DEMO.timeline[DEMO.timeline.length - 1].t : 34800;
+
+  const activeRow = useMemo(() => {
+    const idx = frameAt(DEMO.timeline, timeMs);
+    return idx >= 0 ? DEMO.timeline[idx] : DEMO.timeline[1];
+  }, [timeMs]);
+
+  const sortedPlayers = useMemo(
+    () =>
+      [...DEMO.players]
+        .filter((p) => p.team !== "hors")
+        .sort((a, b) => (b.distance_m ?? 0) - (a.distance_m ?? 0))
+        .slice(0, 8),
+    [],
+  );
+
+  // Synchronise le radar 2D sur la vidéo si en lecture, ou boucle doucement sur la timeline réelle.
+  useEffect(() => {
+    if (tab !== "radar") return;
+    let raf = 0;
+    let lastTick = performance.now();
+    const tick = (now: number) => {
+      const vid = radarVideoRef.current;
+      if (vid && !vid.paused && vid.duration > 0) {
+        setTimeMs(Math.round(vid.currentTime * 1000));
+      } else if (playing) {
+        const dt = now - lastTick;
+        setTimeMs((prev) => (prev + dt) % Math.max(1000, durationMs));
+      }
+      lastTick = now;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [tab, playing, durationMs]);
 
   useEffect(() => {
-    if (tab !== "radar" && !playing) return;
-    const id = window.setInterval(() => setPhase((p) => p + 0.14), 140);
-    return () => window.clearInterval(id);
-  }, [tab, playing]);
+    if (tab === "radar" && radarCanvasRef.current) {
+      drawDemoRadar(radarCanvasRef.current, activeRow);
+    }
+  }, [tab, activeRow]);
+
+  useEffect(() => {
+    if (tab !== "heat" || !heatCanvasRef.current) return;
+    const canvas = heatCanvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    drawPitch2D(
+      ctx,
+      {
+        meta: {
+          fps: DEMO.meta.fps,
+          width: DEMO.meta.width,
+          height: DEMO.meta.height,
+          length_m: DEMO.meta.length_m,
+          width_m: DEMO.meta.width_m,
+        },
+        template_local: DEMO.template_local,
+      },
+      canvas.width,
+      canvas.height,
+    );
+    const grid =
+      typeof heatTarget === "number"
+        ? DEMO.players.find((p) => p.track_id === heatTarget)?.heatmap
+        : DEMO.team_stats[heatTarget]?.heatmap;
+    drawHeat(ctx, grid, canvas.width, canvas.height, teamColor(typeof heatTarget === "string" ? heatTarget : "B"));
+  }, [tab, heatTarget]);
+
+  useEffect(() => {
+    return () => {
+      if (testFile?.url) URL.revokeObjectURL(testFile.url);
+    };
+  }, [testFile]);
 
   const togglePlay = () => {
     const next = !playing;
     setPlaying(next);
-    [rawRef.current, trackedRef.current].forEach((v) => {
-      if (!v) return;
+    const refs = [primaryVideoRef.current, splitRawRef.current, splitTrackedRef.current, radarVideoRef.current];
+    for (const v of refs) {
+      if (!v) continue;
       if (next) void v.play().catch(() => undefined);
       else v.pause();
-    });
+    }
   };
+
+  const handleClipPick = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (testFile?.url) URL.revokeObjectURL(testFile.url);
+    const url = URL.createObjectURL(file);
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => {
+      const sec = Math.round(probe.duration);
+      setTestFile({
+        name: file.name,
+        durationSec: Number.isFinite(sec) ? sec : null,
+        url,
+        error: sec > 60 ? c.testTooLong : null,
+      });
+    };
+    probe.onerror = () => {
+      setTestFile({ name: file.name, durationSec: null, url, error: c.testError });
+    };
+    probe.src = url;
+  };
+
+  const singleAsset =
+    videoMode === "follow"
+      ? LANDING_MEDIA["demo-follow"]
+      : videoMode === "raw"
+        ? LANDING_MEDIA["demo-raw"]
+        : LANDING_MEDIA["demo-tracked"];
 
   return (
     <section id="demo-interactive" aria-labelledby="real-title" className="bg-surface py-16 lg:py-24">
       <div className="shell">
         <SectionHeading id="real-title" eyebrow={c.eyebrow} title={c.title} intro={c.intro} />
 
-        <div className="stage-dark mt-10 overflow-hidden rounded-3xl border border-border">
+        <div className="mt-8 grid gap-4 md:grid-cols-2">
+          <div className="panel-card flex items-start gap-3.5 rounded-2xl p-4">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <Smartphone className="size-5" aria-hidden />
+            </span>
+            <div>
+              <h3 className="text-sm font-bold text-foreground">1 téléphone</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{c.onePhone}</p>
+            </div>
+          </div>
+          <div className="panel-card flex items-start gap-3.5 rounded-2xl border-primary/30 p-4">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-gold">
+              <Users className="size-5" aria-hidden />
+            </span>
+            <div>
+              <h3 className="text-sm font-bold text-foreground">2 téléphones · SUNU Sync</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{c.twoPhones}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="stage-dark mt-6 overflow-hidden rounded-3xl border border-border">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-6">
             <div role="tablist" aria-label={c.title} className="flex flex-wrap gap-1.5">
               {c.tabs.map(({ id, label, icon: Icon }) => {
@@ -209,172 +371,339 @@ export function RealMatch() {
                 );
               })}
             </div>
+            <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-300">
+              {c.badgeCal}
+            </span>
           </div>
 
           {tab === "follow" && (
             <div className="p-4 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={togglePlay}
                     className="inline-flex min-h-9 items-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white"
                   >
                     {playing ? <Pause className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
-                    {playing ? "Pause" : "Lire l’extrait réel"}
+                    {playing ? c.pause : c.play}
                   </button>
-                  <button
-                    type="button"
-                    aria-pressed={followZoom}
-                    onClick={() => setFollowZoom((z) => !z)}
-                    className={cn(
-                      "inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors",
-                      followZoom ? "border-amber-400 bg-amber-500/20 text-amber-200" : "border-white/15 bg-white/5 text-white/80",
-                    )}
-                  >
-                    <Camera className="size-3.5" aria-hidden />
-                    {c.followCam}
-                  </button>
+                  {(
+                    [
+                      ["follow", c.modeFollow],
+                      ["split", c.modeSplit],
+                      ["tracked", c.modeTracked],
+                      ["raw", c.modeRaw],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={videoMode === mode}
+                      onClick={() => setVideoMode(mode)}
+                      className={cn(
+                        "inline-flex min-h-9 items-center rounded-full border px-3 text-xs font-semibold transition-colors",
+                        videoMode === mode
+                          ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
+                          : "border-white/15 bg-white/5 text-white/75 hover:text-white",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
-                <label className="flex items-center gap-3 text-xs text-white/80">
-                  <span>{c.sliderLabel}</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={split}
-                    onChange={(e) => setSplit(Number(e.target.value))}
-                    className="w-28 accent-emerald-500 sm:w-40"
-                  />
-                </label>
+
+                {videoMode === "split" && (
+                  <label className="flex items-center gap-3 text-xs text-white/80">
+                    <span>{c.splitLabel}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={split}
+                      onChange={(e) => setSplit(Number(e.target.value))}
+                      className="w-28 accent-emerald-500 sm:w-40"
+                    />
+                  </label>
+                )}
               </div>
 
-              <div className="relative aspect-video overflow-hidden rounded-2xl border border-white/15 bg-black">
-                <div
-                  className={cn(
-                    "absolute inset-0 transition-transform duration-500",
-                    followZoom && "scale-[1.32] origin-[58%_52%]",
-                  )}
-                >
+              {videoMode === "split" ? (
+                <div className="relative aspect-[2/1] overflow-hidden rounded-2xl border border-white/15 bg-black">
                   <video
-                    ref={rawRef}
+                    ref={splitRawRef}
                     muted
                     loop
                     playsInline
                     preload="metadata"
-                    poster="/media/real-raw.jpg"
+                    poster={LANDING_MEDIA["demo-raw"].img}
                     className="absolute inset-0 size-full object-cover"
                   >
-                    <source src="/media/real-raw.mp4" type="video/mp4" />
+                    {LANDING_MEDIA["demo-raw"].mp4 ? (
+                      <source src={LANDING_MEDIA["demo-raw"].mp4} type="video/mp4" />
+                    ) : null}
                   </video>
                   <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${100 - split}%)` }}>
                     <video
-                      ref={trackedRef}
+                      ref={splitTrackedRef}
                       muted
                       loop
                       playsInline
                       preload="metadata"
-                      poster="/media/real-tracked.jpg"
+                      poster={LANDING_MEDIA["demo-tracked"].img}
                       className="absolute inset-0 size-full object-cover"
                     >
-                      <source src="/media/real-tracked.mp4" type="video/mp4" />
+                      {LANDING_MEDIA["demo-tracked"].mp4 ? (
+                        <source src={LANDING_MEDIA["demo-tracked"].mp4} type="video/mp4" />
+                      ) : null}
                     </video>
                   </div>
+                  <div
+                    className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-400"
+                    style={{ left: `${100 - split}%` }}
+                    aria-hidden
+                  />
+                  <span className="absolute left-3 top-3 rounded-full bg-black/75 px-3 py-1 text-xs font-semibold text-white">
+                    {c.modeRaw}
+                  </span>
+                  <span className="absolute right-3 top-3 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white">
+                    {c.modeTracked}
+                  </span>
                 </div>
-                <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-400" style={{ left: `${100 - split}%` }} aria-hidden />
-                <span className="absolute left-3 top-3 rounded-full bg-black/70 px-3 py-1 text-xs font-semibold text-white">
-                  {c.raw}
-                </span>
-                <span className="absolute right-3 top-3 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-white">
-                  {followZoom ? c.followCam : c.tracked}
-                </span>
-              </div>
-              <p className="mt-3 text-xs text-white/65">{followZoom ? c.followHint : c.indicativeNote}</p>
+              ) : (
+                <div
+                  className={cn(
+                    "relative overflow-hidden rounded-2xl border border-white/15 bg-black",
+                    videoMode === "follow" ? "aspect-video" : "aspect-[2/1]",
+                  )}
+                >
+                  <video
+                    key={videoMode}
+                    ref={primaryVideoRef}
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                    poster={singleAsset.img}
+                    className="size-full object-cover"
+                  >
+                    {singleAsset.mp4 ? <source src={singleAsset.mp4} type="video/mp4" /> : null}
+                  </video>
+                </div>
+              )}
             </div>
           )}
 
-          {tab === "radar" && <Radar2DPanel phase={phase} />}
+          {tab === "radar" && (
+            <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:p-8">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    className="inline-flex min-h-9 items-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white"
+                  >
+                    {playing ? <Pause className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
+                    {playing ? c.pause : c.play}
+                  </button>
+                  <span className="font-mono text-xs tabular-nums text-white/70">
+                    {(timeMs / 1000).toFixed(1)} s / {(durationMs / 1000).toFixed(1)} s
+                  </span>
+                </div>
+                <div className="overflow-hidden rounded-2xl border border-white/15 bg-black aspect-video">
+                  <video
+                    ref={radarVideoRef}
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                    poster={LANDING_MEDIA["demo-follow"].img}
+                    onTimeUpdate={(e) => setTimeMs(Math.round(e.currentTarget.currentTime * 1000))}
+                    className="size-full object-cover"
+                  >
+                    {LANDING_MEDIA["demo-follow"].mp4 ? (
+                      <source src={LANDING_MEDIA["demo-follow"].mp4} type="video/mp4" />
+                    ) : null}
+                  </video>
+                </div>
+                <input
+                  aria-label="Position temporelle du radar 2D"
+                  type="range"
+                  min={0}
+                  max={durationMs}
+                  step={200}
+                  value={timeMs}
+                  onChange={(e) => {
+                    const ms = Number(e.target.value);
+                    setTimeMs(ms);
+                    if (radarVideoRef.current) radarVideoRef.current.currentTime = ms / 1000;
+                  }}
+                  className="w-full accent-emerald-500"
+                />
+                <p className="text-xs text-white/70">{c.radarLead}</p>
+              </div>
 
-          {tab === "speed" && (
+              <div className="space-y-3">
+                <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#14532d]">
+                  <canvas
+                    ref={radarCanvasRef}
+                    width={630}
+                    height={408}
+                    aria-label="Radar 2D réel synchronisé"
+                    className="aspect-[105/68] w-full"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-xs text-white/80">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-full bg-[#22c55e]" /> {teamLabels.A}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-full bg-[#3b82f6]" /> {teamLabels.B}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-full bg-[#facc15]" /> {teamLabels.autres}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-full border-2 border-[#f97316] bg-white" /> Ballon
+                  </span>
+                  <span className="ml-auto font-semibold text-emerald-300">
+                    {DEMO.quality.tracks_in_match} pistes détectées
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === "heat" && (
             <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:p-8">
               <div className="overflow-x-auto rounded-2xl border border-white/10 bg-white/5">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-white/10 text-xs uppercase text-white/60">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="border-b border-white/10 text-[11px] uppercase text-white/60">
                     <tr>
-                      <th className="p-3.5">Joueur</th>
-                      <th className="p-3.5">Vitesse max</th>
-                      <th className="p-3.5">Sprints</th>
-                      <th className="p-3.5">Distance</th>
+                      {c.tableHeaders.map((h) => (
+                        <th key={h} className="p-3">
+                          {h}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {c.speedRows.map((row) => (
-                      <tr key={row.id} className="border-b border-white/5 last:border-0">
-                        <td className="p-3.5 font-semibold">
-                          {row.id} · <span className="text-white/75">{row.role}</span>
-                        </td>
-                        <td className="p-3.5 font-bold tabular-nums text-emerald-400">{row.topSpeed}</td>
-                        <td className="p-3.5 tabular-nums">{row.sprints}</td>
-                        <td className="p-3.5 tabular-nums">{row.dist}</td>
-                      </tr>
-                    ))}
+                    {sortedPlayers.map((p) => {
+                      const active = heatTarget === p.track_id;
+                      return (
+                        <tr
+                          key={p.track_id}
+                          onClick={() => setHeatTarget(p.track_id)}
+                          className={cn(
+                            "cursor-pointer border-b border-white/5 transition-colors last:border-0 hover:bg-white/10",
+                            active && "bg-emerald-500/15",
+                          )}
+                        >
+                          <td className="p-3 font-semibold">{p.name}</td>
+                          <td className="p-3">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="size-2 rounded-full" style={{ backgroundColor: teamColor(p.team) }} />
+                              {teamLabels[p.team] ?? p.team}
+                            </span>
+                          </td>
+                          <td className="p-3 tabular-nums text-white/75">{p.seconds.toFixed(1)} s</td>
+                          <td className="p-3 font-bold tabular-nums text-emerald-400">
+                            {p.top_speed_kmh !== null ? `${p.top_speed_kmh.toFixed(1)} km/h` : "—"}
+                          </td>
+                          <td className="p-3 tabular-nums">
+                            {p.distance_m !== null ? `${p.distance_m.toFixed(1)} m` : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-primary">Zone d’influence (#7)</p>
-                <svg viewBox="0 0 105 68" className="mt-3 aspect-[105/68] w-full rounded-xl bg-[#0f3d21]">
-                  <rect x="2" y="2" width="101" height="64" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="0.5" />
-                  <line x1="52.5" y1="2" x2="52.5" y2="66" stroke="rgba(255,255,255,0.4)" strokeWidth="0.5" />
-                  <defs>
-                    <radialGradient id="demo-heat">
-                      <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.85" />
-                      <stop offset="55%" stopColor="#10b981" stopOpacity="0.4" />
-                      <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
-                    </radialGradient>
-                  </defs>
-                  <circle cx="68" cy="18" r="14" fill="url(#demo-heat)" />
-                  <circle cx="84" cy="24" r="11" fill="url(#demo-heat)" />
-                  <circle cx="52" cy="22" r="10" fill="url(#demo-heat)" />
-                </svg>
+
+              <div className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white/80">{c.selectHeat}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(["B", "A"] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => setHeatTarget(side)}
+                        className={cn(
+                          "rounded-full px-3 py-1 text-xs font-semibold",
+                          heatTarget === side ? "bg-primary text-white" : "bg-white/10 text-white/75",
+                        )}
+                      >
+                        {side === "A" ? c.teamA : c.teamB}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <canvas
+                  ref={heatCanvasRef}
+                  width={525}
+                  height={340}
+                  aria-label="Heatmap thermique réelle"
+                  className="aspect-[105/68] w-full rounded-xl"
+                />
+                <p className="text-xs text-white/65">{c.heatLead}</p>
               </div>
             </div>
           )}
 
-          {tab === "shots" && (
-            <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:p-8">
-              <div className="space-y-3">
-                {c.shotCards.map((shot) => (
-                  <div key={shot.min + shot.player} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 p-4">
-                    <div>
-                      <p className="text-sm font-bold">
-                        {shot.min} · {shot.player}
-                      </p>
-                      <p className="text-xs text-white/70">
-                        Distance {shot.dist} · Vitesse ballon estimée <span className="font-semibold text-amber-300">{shot.speed}</span>
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <span className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300">
-                        {shot.status}
-                      </span>
-                      <p className="mt-1 text-xs text-white/60">{shot.xg}</p>
-                    </div>
+          {tab === "test" && (
+            <div className="grid gap-6 p-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:p-8">
+              <div className="space-y-4">
+                <h3 className="text-xl font-extrabold text-white">{c.testTitle}</h3>
+                <p className="text-sm leading-relaxed text-white/75">{c.testIntro}</p>
+
+                <label className="flex cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-white/25 bg-white/5 px-5 py-7 text-center transition-colors hover:border-primary">
+                  <FileVideo className="size-6 shrink-0 text-primary" aria-hidden />
+                  <span className="text-sm font-semibold text-white">{c.testDrop}</span>
+                  <input type="file" accept="video/*" onChange={handleClipPick} className="sr-only" />
+                </label>
+
+                {testFile && (
+                  <div className="rounded-xl border border-white/15 bg-black/40 p-4 text-xs">
+                    <p className="font-semibold text-white">
+                      {testFile.name}{" "}
+                      {testFile.durationSec !== null ? `· ${testFile.durationSec} s` : ""}
+                    </p>
+                    {testFile.error ? (
+                      <p className="mt-1 font-medium text-amber-300">{testFile.error}</p>
+                    ) : (
+                      <p className="mt-1 font-medium text-emerald-400">{c.testReady}</p>
+                    )}
                   </div>
-                ))}
-              </div>
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-white/5 p-5 text-center">
-                <div className="relative aspect-[9/16] w-36 overflow-hidden rounded-2xl border-2 border-primary/70 bg-black shadow-lg">
-                  <img src="/media/real-tracked.jpg" alt="Clip vertical 9:16 prêt pour WhatsApp" className="size-full object-cover" />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/60 to-transparent p-2.5 text-left">
-                    <span className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white">BUT 14’</span>
-                    <p className="mt-1 text-[11px] font-bold text-white">#7 · ~86 km/h</p>
-                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-3 pt-1">
+                  <Link
+                    to="/match/nouveau?demo=60s"
+                    className="inline-flex min-h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90"
+                  >
+                    {c.testLoginCta}
+                    <ArrowRight className="size-4" aria-hidden />
+                  </Link>
+                  <Link
+                    to="/login"
+                    className="inline-flex min-h-10 items-center rounded-full border border-white/20 px-5 text-sm font-semibold text-white hover:bg-white/10"
+                  >
+                    {c.testCta}
+                  </Link>
                 </div>
-                <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-white/75">
-                  <Smartphone className="size-3.5 text-primary" aria-hidden />
-                  Export auto 9:16 (WhatsApp / TikTok) &amp; 16:9
-                </p>
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-white/15 bg-black aspect-video flex items-center justify-center">
+                {testFile?.url ? (
+                  <video src={testFile.url} controls playsInline className="size-full object-contain" />
+                ) : (
+                  <img
+                    src={LANDING_MEDIA["demo-tracked"].img}
+                    alt="Aperçu de détection sur extrait court"
+                    className="size-full object-cover opacity-85"
+                  />
+                )}
               </div>
             </div>
           )}

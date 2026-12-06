@@ -7,6 +7,7 @@ import { useI18n } from "./i18n";
 import { cn } from "./utils";
 import { MotionToggle, useMotion } from "./motion";
 import { pill } from "./parts";
+import { LANDING_MEDIA } from "./media";
 
 const HERO_COPY = {
   fr: {
@@ -28,7 +29,7 @@ const HERO_COPY = {
     ],
     viewRaw: "Plan large",
     viewTracked: "Suivi IA",
-    caption: "Match réel SN Boys à Dakar — suivi automatique joueurs & ballon",
+    caption: "Extrait réel HD calibré 105×68 m (SoccerTrack v2) — suivi joueurs, arbitre & ballon",
   },
   en: {
     eyebrow: "Phone & multi-camera capture · AI match analytics",
@@ -49,7 +50,7 @@ const HERO_COPY = {
     ],
     viewRaw: "Wide view",
     viewTracked: "AI Tracking",
-    caption: "Real SN Boys match in Dakar — automatic player & ball tracking",
+    caption: "Real calibrated 105×68 m HD clip (SoccerTrack v2) — player, ref & ball tracking",
   },
 };
 
@@ -166,10 +167,15 @@ export function Hero() {
               loop
               playsInline
               preload="metadata"
-              poster={tracked ? "/media/real-tracked.jpg" : "/media/real-raw.jpg"}
+              poster={tracked ? LANDING_MEDIA["demo-tracked"].img : LANDING_MEDIA["demo-raw"].img}
               className="size-full object-cover"
             >
-              <source src={tracked ? "/media/real-tracked.mp4" : "/media/real-raw.mp4"} type="video/mp4" />
+              {(tracked ? LANDING_MEDIA["demo-tracked"].mp4 : LANDING_MEDIA["demo-raw"].mp4) ? (
+                <source
+                  src={tracked ? LANDING_MEDIA["demo-tracked"].mp4 : LANDING_MEDIA["demo-raw"].mp4}
+                  type="video/mp4"
+                />
+              ) : null}
             </video>
           </div>
 

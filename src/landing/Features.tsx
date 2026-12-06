@@ -6,11 +6,13 @@ import { cn } from "./utils";
 import { useReveal } from "./gsap";
 import { useMotion } from "./motion";
 import { LiveBadge, SectionHeading, VersionBadge, type Version } from "./parts";
+import { LANDING_MEDIA, type LandingMediaName } from "./media";
 
 /** Boucle vidéo réelle (match SN Boys), lancée seulement quand elle est visible et si les animations sont actives. */
-function Loop({ name, className, position = "center" }: { name: string; className?: string; position?: string }) {
+function Loop({ name, className, position = "center" }: { name: LandingMediaName; className?: string; position?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const { playing } = useMotion();
+  const asset = LANDING_MEDIA[name];
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
@@ -30,21 +32,21 @@ function Loop({ name, className, position = "center" }: { name: string; classNam
       muted
       loop
       playsInline
-      preload="none"
-      poster={`/media/${name}.jpg`}
+      preload="metadata"
+      poster={asset.img}
       aria-hidden
       className={cn("absolute inset-0 size-full object-cover", className)}
       style={{ objectPosition: position }}
     >
-      <source src={`/media/${name}.mp4`} type="video/mp4" />
+      {asset.mp4 ? <source src={asset.mp4} type="video/mp4" /> : null}
     </video>
   );
 }
 
-function Still({ name, position = "center" }: { name: string; position?: string }) {
+function Still({ name, position = "center" }: { name: LandingMediaName; position?: string }) {
   return (
     <img
-      src={`/media/${name}.jpg`}
+      src={LANDING_MEDIA[name].img}
       alt=""
       aria-hidden
       loading="eager"

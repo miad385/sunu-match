@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { fr } from '../src/landing/i18n/fr'
 import { en } from '../src/landing/i18n/en'
+import demoJson from '../src/landing/assets/media/demo.json'
+import { LANDING_MEDIA } from '../src/landing/media'
 import { PLANS, formatAmount, planAmount } from '../src/landing/pricing'
 
 describe('landing i18n and pricing parity', () => {
@@ -15,5 +17,14 @@ describe('landing i18n and pricing parity', () => {
     const club = PLANS.find((p) => p.id === 'club')!
     expect(formatAmount(planAmount(club, 'africa', 'monthly'), 'africa', 'fr')).toContain('39\u00a0900')
     expect(formatAmount(planAmount(club, 'intl', 'monthly'), 'intl', 'en')).toContain('€79')
+  })
+
+  it('exposes real calibrated demo telemetry and valid poster URLs', () => {
+    expect(demoJson.quality.calibrated_rate).toBe(1)
+    expect(demoJson.quality.indicative).toBe(false)
+    expect(demoJson.players.length).toBeGreaterThan(3)
+    expect(demoJson.timeline.length).toBeGreaterThan(50)
+    expect(LANDING_MEDIA['demo-raw'].img).toBeTruthy()
+    expect(LANDING_MEDIA['demo-tracked'].img).toBeTruthy()
   })
 })
