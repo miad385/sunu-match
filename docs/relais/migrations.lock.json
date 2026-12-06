@@ -32,7 +32,7 @@
     "worker/tests/test_ingest.py": 7,
     "worker/tests/test_render.py": 8,
     "tests/roles.spec.ts": 1,
-    "tests/upload-limit.spec.ts": 3,
+    "tests/upload-limit.spec.ts": 4,
     "worker/tests/test_shake.py": 3,
     "worker/tests/test_local_worker.py": 4,
     "tests/rls-jobs-c6.spec.ts": 11,
@@ -59,9 +59,9 @@
     "worker/tests/test_studio.py": 11,
     "worker/tests/test_studio_main.py": 7,
     "worker/tests/test_studio_pitch_proposal.py": 4,
-    "worker/tests/test_studio_publish.py": 2,
+    "worker/tests/test_studio_publish.py": 3,
     "worker/tests/test_studio_server.py": 16,
     "worker/tests/test_web_results.py": 9
   },
-  "updated_at": "2026-12-06T19:19:39.070Z"
+  "updated_at": "2026-12-06T19:56:49.587Z"
 }

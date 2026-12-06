@@ -6,7 +6,7 @@
 
 ---
 
-**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Console Super Admin (`Admin.tsx`), rôles personnalisés (`0023`), création d’espaces (`create_space`), suppression douce (`delete_my_match`), création/envoi match PWA fiable (`await syncDraft`, repli navigateur `connection.type` absent, bouton manuel non bloqué), Studio bureau (`SETUP_IDLE_SECONDS=7200`, battement reprise onglet, pause/reprise, checkpoint 100 images et RunPod intégré) livrés et vérifiés (**62** Vitest locaux, **166** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
+**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Quota 50 Mo levé par défaut au profit de Cloudflare R2 **5 Go** (`upload-limit.ts`, `local_worker.py`, `publish.py`), architecture de navigation refondue (`PageHeader` retour/fil d’Ariane sur toutes les routes, barre mobile fixe, présélections matériel en 1 clic dans `NewMatch`, écran `/filmer` adaptatif par matériel + barre R2 temps réel), console Super Admin & Studio 2 h / pause-reprise livrés et vérifiés (**63** Vitest locaux, **167** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
 
 ## 1. Qui fait quoi
 

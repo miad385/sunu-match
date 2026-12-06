@@ -1,5 +1,18 @@
 # PASSATION — le bâton du relais
 
+## 06/12/2026 (minuit) — Levée complète quota 50 Mo (R2 5 Go par défaut) & refonte navigation multi-matériel (Antigravity)
+
+Suite sur `codex/alpha-terrain` (`PR #12`).
+
+- **Quota 50 Mo levé vers Cloudflare R2 5 Go (`upload-limit.ts`, `local_worker.py`, `publish.py`).**
+  - `r2UploadEnabled()` est désormais actif par défaut (`VITE_R2_UPLOAD_ENABLED !== 'false'`) afin de ne jamais retomber silencieusement sur la limite Supabase `50 Mo`.
+  - `local_worker.py` (`R2_MAX_FILE_BYTES = 5_000_000_000`) et `studio/publish.py` (`_r2_client()`) acceptent et publient jusqu’à **5 Go** vers Cloudflare R2 lorsque les variables R2 sont présentes, en gardant `50 Mo` uniquement en secours Supabase sans R2.
+- **Refonte architecture de navigation & flux multi-matériel (`PageHeader.tsx`, `App.tsx`, `NewMatch.tsx`, `Record.tsx`, `upload.ts`, `Match.tsx`, `MatchReport.tsx`, `Invite.tsx`, `VenueMap.tsx`).**
+  - Nouveau composant `PageHeader` (bouton **← Retour**, fil d’Ariane cliquable et actions d’étape suivante) déployé sur toutes les routes internes, plus barre de navigation fixe en bas sur mobile et bouton **`+ Nouveau`** en barre haute desktop.
+  - `NewMatch.tsx` : 4 présélections matériel en 1 clic (**1 Téléphone**, **2–3 Téléphones · Panoramique**, **Veo / Caméra tactique**, **Drone / Caméra PC**) et étapes interactives.
+  - `Record.tsx` + `upload.ts` : onglets adaptatifs selon le matériel (**Importer une vidéo (5 Go)** en priorité sur PC/Veo/Drone/Panoramique vs **Filmer en direct** sur téléphone), barre de progression R2 en temps réel (`sunu-upload-progress`) même lors de l’envoi automatique, décodage clair des erreurs Edge Function, et raccourcis directs **← Retour aux matchs** / **Continuer vers la fiche & Analyse IA →**.
+- **Suites vertes après les modifications.** Web : `npm run lint`, `npm run typecheck`, `tsc -b` et **63/63** (`npm run test:local`) verts. Worker : **167 passed, 1 deselected** (`pytest worker -q -m "not gpu"`).
+
 ## 06/12/2026 (fin de soirée) — Fiabilisation création/upload match PWA & maintien session Studio (Antigravity)
 
 Suite sur `codex/alpha-terrain` après recette réelle sur `dba9b4a8-.../filmer` et `clip_128057_720p_20261206-1838`.
