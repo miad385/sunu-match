@@ -1,5 +1,21 @@
 # PASSATION — le bâton du relais
 
+## 06/12/2026 (nuit) — Suivi 4K panoramique multi-bandes, radar 60 FPS, Follow-Cam TV et upload direct R2 5 Go (Antigravity)
+
+Suite sur `codex/alpha-terrain` (`a7735b8`, `ff0aec5`, `da46500`).
+
+- **Suivi 4K panoramique & Follow-Cam (`a7735b8`, `detect.py`, `followcam.py`, `src/landing/assets/media/`).**
+  - Cause racine des défauts observés sur la démo précédente : découpage à la moitié gauche (`2160 px`) au lieu de la largeur complète `4096×1080` et redimensionnement `max_w=1920` écrasant le ballon à ~2,5 px.
+  - Ajout de `panoramic_strips` (3 fenêtres 16:9 chevauchantes à pleine résolution jusqu’à `max_w=3840`), recherche ballon sur bandes manquées et `smooth_camera_centers` ancré sur le ballon sur des trous jusqu’à `2,5 s` avant fondu vers les joueurs.
+  - Régénération des extraits `demo-raw.mp4`, `demo-tracked.mp4` (`1920×506`), `demo-follow.mp4` (`1280×720`) et `demo.json` sur plein terrain SoccerTrack `128057` : **175/175 images calibrées (`100 %`)**, **59 détections ballon au sol**, **26 A / 26 B / 5 autres** (`0` inconnu), `59,1 %` vs `40,9 %` possession, `884,3 m` / `992,6 m`, 30 joueurs classés.
+- **Upload direct Cloudflare R2, démo 5 min max & détection auto (`ff0aec5`, `presign-r2-upload`, `upload-limit.ts`, `upload.ts`, `Record.tsx`, `NewMatch.tsx`, `dispatch_c12.py`).**
+  - Nouveau Edge Function Deno `presign-r2-upload` (signature S3 SigV4 `PUT` vers `SUNU_R2_INPUT_BUCKET` vérifiant `can_write_match`), plafond porté à **5 Go (`R2_FILE_LIMIT`)** via `uploadToR2` quand `VITE_R2_UPLOAD_ENABLED === 'true'` (tout en gardant `fileSizeError` à `50 Mo` pour le repli Supabase), ingestion directe `r2://` dans `dispatch_c12.py`.
+  - Test rapide démo porté à **5 minutes max (`<= 300 s`, `?demo=5m`)** et détection automatique du ratio panoramique à l’import (`width >= 2.15 * height` → `multi_cam`).
+- **Radar 60 FPS, Hero Follow-Cam & PWA responsive (`da46500`, `Hero.tsx`, `RealMatch.tsx`, `AnalysisSection.tsx`, `player.html`, `App.tsx`, `netlify.toml`).**
+  - Interpolation linéaire 60 FPS (`interpolateDemoRow`, `interpolateRow`, `interpolateStudioFrame`) des positions joueurs et ballon + traînée orange sur la landing, la PWA et le Studio local.
+  - Hero : `Follow-Cam TV · IA` (`demo-follow` 16:9) et `Plan large 180° · IA` (`demo-tracked` non recadré `object-contain`), statistiques équipe intégrées au radar, mise en page desktop `lg:max-w-6xl` + grille 2 colonnes dans `AnalysisSection.tsx` et `Cache-Control: no-cache` sur `/registerSW.js`.
+- **Suites vertes après tous les commits.** Worker : `ruff check worker` propre, `pytest worker -q -m "not gpu"` (**164 passed, 1 deselected**). Web : `npm run lint`, `npm run typecheck`, `npm run test:local` (**11 fichiers, 61 passed**), `npm run build` verts.
+
 ## 06/12/2026 (soir) — Médias `/assets/*`, démo réelle `demo.json`, parité RTX/RunPod, séparation équipes, mode panoramique & vue 2D `A + B` (Antigravity)
 
 Suite et clôture des correctifs de recette sur `codex/alpha-terrain` (`62f9151`, `38a5792`, `53fe8b0`, `cbc9742`, `a04ab55`, `123f7e1`, `80fb67b`).

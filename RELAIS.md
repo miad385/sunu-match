@@ -6,7 +6,7 @@
 
 ---
 
-**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Médias `/assets/*`, démo réelle calibrée `demo.json` (`11 A / 11 B`), séparation blanc/noir & gardiens, projection cylindrique panoramique + Follow-Cam TV (`followcam.py`), choix Super-Admin RTX local vs RunPod et vue 2D simultanée `A + B` livrés et vérifiés (**60** Vitest locaux, **163** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
+**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Suivi panoramique 4K complet (`panoramic_strips`), Follow-Cam TV ancrée ballon (`followcam.py`), démo plein terrain calibrée (`175/175` images, `59` détections ballon), radar 60 FPS interpolé + traînée ballon, PWA responsive (`lg:max-w-6xl`), test rapide 5 min max (`<= 300 s`) et upload direct Cloudflare R2 5 Go (`presign-r2-upload` + `r2://` RunPod) livrés et vérifiés (**61** Vitest locaux, **164** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
 
 ## 1. Qui fait quoi
 
