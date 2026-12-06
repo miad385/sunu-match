@@ -326,7 +326,12 @@ setInterval(() => void fetch("/api/status").catch(() => {}), 10000);
                                  landmark_points(VenueMap.from_json(state.venue)).items()}
                     self._json({**state.info, "venue": state.venue, "landmark_names": names,
                                 "desktop": state.desktop, "phase": state.phase,
-                                "draft": state.draft, "previous_config": state.previous_config, **options()})
+                                "draft": state.draft, "previous_config": state.previous_config,
+                                "online_runpod": {
+                                    "configured": bool(os.environ.get("RUNPOD_ENDPOINT_ID")),
+                                    "admin_url": os.environ.get("SUNU_ADMIN_URL", "https://terrain-alpha--sunu-match.netlify.app/admin"),
+                                },
+                                **options()})
                     return
                 if url.path == "/api/status":
                     self._json({"phase": state.phase, "message": state.message, **state.progress})

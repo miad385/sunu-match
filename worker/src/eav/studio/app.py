@@ -427,6 +427,10 @@ class StudioApp:
                         data = app.catalog()
                         for analysis in data["analyses"]:
                             analysis["player"], analysis["report"] = app.current_urls(analysis["id"])
+                        data["online_runpod"] = {
+                            "configured": bool(os.environ.get("RUNPOD_ENDPOINT_ID")),
+                            "admin_url": os.environ.get("SUNU_ADMIN_URL", "https://terrain-alpha--sunu-match.netlify.app/admin"),
+                        }
                         self._json(data)
                     elif path == "/api/app-status":
                         self._json(app.status)

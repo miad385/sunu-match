@@ -20,7 +20,9 @@ export default function Admin() {
   const [roleFor, setRoleFor] = useState<string | null>(null)
   const [audit, setAudit] = useState<Dict[]>([])
   const [sessions, setSessions] = useState<Dict[]>([])
+  const [recordings, setRecordings] = useState<Dict[]>([])
   const [recordingId, setRecordingId] = useState('')
+  const [execMode, setExecMode] = useState<'local' | 'runpod'>('local')
   const [dispatchMessage, setDispatchMessage] = useState('')
   const [sending, setSending] = useState(false)
   const desktop = window.matchMedia('(pointer: fine)').matches
@@ -53,6 +55,12 @@ export default function Admin() {
         .order('id', { ascending: false })
         .limit(30)
       if (current) setAudit((a ?? []) as Dict[])
+      const { data: recs } = await supabase
+        .from('recordings')
+        .select('id, match_id, status, created_at')
+        .order('created_at', { ascending: false })
+        .limit(10)
+      if (current) setRecordings((recs ?? []) as Dict[])
     })()
     return () => { current = false }
   }, [session])
@@ -87,20 +95,48 @@ export default function Admin() {
       <h1 className="text-2xl font-bold">Console d'administration</h1>
       <Link className="btn-ghost" to="/admin?vue=roles">Tester les rôles</Link>
 
-      {desktop && <section className="card space-y-4">
-        <h2 className="font-semibold">Traitement vidéo sur ordinateur</h2>
+      <section className="card space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Traitement vidéo · choix Super Admin</h2>
+          <div role="radiogroup" aria-label="Mode d'exécution" className="inline-flex rounded-xl border border-line bg-night p-1 text-xs">
+            <button type="button" onClick={() => setExecMode('local')}
+              className={`rounded-lg px-3 py-1 font-semibold ${execMode === 'local' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+              Local · PC RTX
+            </button>
+            <button type="button" onClick={() => setExecMode('runpod')}
+              className={`rounded-lg px-3 py-1 font-semibold ${execMode === 'runpod' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+              En ligne · RunPod
+            </button>
+          </div>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-2 rounded-xl border border-line p-3">
-            <h3 className="font-semibold">Sur ce PC</h3>
-            <p className="text-sm text-white/70">Ouvre le Studio depuis le raccourci du Bureau, puis sélectionne la vidéo originale. Le calcul utilise la carte graphique de ce PC.</p>
+          <div className={`space-y-2 rounded-xl border p-3 ${execMode === 'local' ? 'border-pitch bg-pitch/10' : 'border-line'}`}>
+            <h3 className="font-semibold">Sur ce PC (GPU local)</h3>
+            <p className="text-sm text-white/70">
+              {desktop
+                ? 'Ouvre le Studio depuis le raccourci du Bureau, puis sélectionne la vidéo originale. Le calcul utilise la carte graphique de ce PC.'
+                : 'Disponible depuis un PC Windows équipé du Studio local (http://127.0.0.1:48763/).'}
+            </p>
             <a className="btn-primary inline-flex" href="http://127.0.0.1:48763/" target="_blank" rel="noreferrer">Ouvrir le Studio local</a>
           </div>
-          <div className="space-y-2 rounded-xl border border-line p-3">
-            <h3 className="font-semibold">En ligne · RunPod</h3>
+          <div className={`space-y-2 rounded-xl border p-3 ${execMode === 'runpod' ? 'border-pitch bg-pitch/10' : 'border-line'}`}>
+            <h3 className="font-semibold">En ligne · RunPod (facturable)</h3>
             <p className="text-sm text-white/70">Analyse l’aperçu d’un enregistrement déjà envoyé. L’exécution GPU est facturable.</p>
             {!onlineConfigured ? <p className="text-sm text-white/60">En attente de configuration.</p>
               : !adminActive ? <p className="text-sm text-white/60">Active le mode administrateur, puis rouvre cette console.</p>
                 : <form onSubmit={(event) => void queueOnline(event)} className="space-y-2">
+                  {recordings.length > 0 && (
+                    <label className="label">Enregistrements récents
+                      <select className="input mt-1" value={recordingId} onChange={(event) => setRecordingId(event.target.value)}>
+                        <option value="">Sélectionner un enregistrement…</option>
+                        {recordings.map((r) => (
+                          <option key={r.id as string} value={r.id as string}>
+                            {(r.id as string).slice(0, 8)} · {r.status as string} · {new Date(r.created_at as string).toLocaleDateString('fr-FR')}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="label">Identifiant de l’enregistrement
                     <input className="input mt-1" value={recordingId} required
                       pattern="[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
@@ -111,7 +147,7 @@ export default function Admin() {
             {dispatchMessage && <p role="status" className="text-sm text-white/80">{dispatchMessage}</p>}
           </div>
         </div>
-      </section>}
+      </section>
 
       <section className="card space-y-2">
         <h2 className="font-semibold">Mes sessions de mode</h2>

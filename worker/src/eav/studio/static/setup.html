@@ -31,6 +31,15 @@
   <label class="choice"><input type="radio" name="cap" value="overhead"> Drone ou vue du dessus</label>
   <label class="choice"><input type="radio" name="cap" value="handheld"> Caméra à la main</label>
   <p class="muted" id="profileHelp"></p>
+  <h3>Calcul IA (Super Admin)</h3>
+  <label class="choice reco"><input type="radio" name="engine" value="local" checked>
+    En local sur ce PC (carte graphique RTX · gratuit)</label>
+  <label class="choice"><input type="radio" name="engine" value="runpod">
+    En ligne · RunPod (GPU serverless · facturable)</label>
+  <p class="muted" id="engineHelp" hidden>
+    Le calcul en ligne RunPod se lance depuis la console Super Admin sur un match déjà téléversé :
+    <a id="setupRunpodLink" href="https://terrain-alpha--sunu-match.netlify.app/admin" target="_blank" rel="noreferrer">Console RunPod</a>.
+  </p>
   <p><button class="primary" onclick="go(2)" id="matchNext" disabled>Configurer le terrain</button></p>
 </div></section>
 
@@ -500,6 +509,11 @@ async function preview(explicit = true) {
 
 async function launch(calibrationMode, acknowledged = null) {
   if (launching || processing) return;
+  if (document.querySelector('input[name="engine"]:checked')?.value === "runpod") {
+    $("launchStatus").textContent = "Mode RunPod sélectionné : lance cette analyse depuis la console Super Admin en ligne pour éviter un double traitement.";
+    window.open($("setupRunpodLink").href, "_blank", "noopener");
+    return;
+  }
   var g = {}; landmarks.forEach(function (l) { g[l.frame] = (g[l.frame] || 0) + 1; });
   var groups = Object.keys(g).filter(function (f) { return g[f] >= needCount(); });
   if (calibrationMode === "manual" && !groups.length) { $("launchStatus").textContent = "Place au moins une série complète de repères."; return; }
@@ -616,6 +630,10 @@ async function poll() {
 
 fetch("/api/setup").then(function (r) { return r.json(); }).then(async function (d) {
   info = d; $("vname").textContent = d.video_name || "";
+  if (d.online_runpod?.admin_url) $("setupRunpodLink").href = d.online_runpod.admin_url;
+  document.querySelectorAll('input[name="engine"]').forEach(el => {
+    el.onchange = () => { $("engineHelp").hidden = el.value !== "runpod" || !el.checked; };
+  });
   if (d.phase !== "setup") { void poll(); return; }
   const requested = (d.format || "").replace("v", "x");
   if (requested in d.formats) $("format").value = requested;

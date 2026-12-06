@@ -56,6 +56,29 @@ export default function MatchPage() {
   const [controlImages, setControlImages] = useState<string[]>([])
   const [controlDismissed, setControlDismissed] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false)
+  const [adminActive, setAdminActive] = useState(false)
+  const [superExecMode, setSuperExecMode] = useState<'local' | 'runpod'>('local')
+  const [runpodStatus, setRunpodStatus] = useState<string | null>(null)
+  const [runpodBusy, setRunpodBusy] = useState(false)
+
+  useEffect(() => {
+    if (!profileId) { setIsSuperAdmin(false); setAdminActive(false); return }
+    let active = true
+    void (async () => {
+      const { data: roles } = await supabase.from('platform_roles').select('role').eq('profile_id', profileId)
+      const found = (roles ?? []).some((r) => (r as { role?: string }).role === 'super_admin')
+      if (!active) return
+      setIsSuperAdmin(found)
+      if (!found) { setAdminActive(false); return }
+      const { data: sess } = await supabase.from('admin_sessions')
+        .select('kind, revoked_at, expires_at').eq('profile_id', profileId).limit(10)
+      if (!active) return
+      setAdminActive((sess ?? []).some((s) =>
+        s.kind === 'admin' && !s.revoked_at && Date.parse(String(s.expires_at)) > Date.now()))
+    })()
+    return () => { active = false }
+  }, [profileId])
 
   useEffect(() => {
     if (!id) return
@@ -371,6 +394,59 @@ export default function MatchPage() {
         )}
         {retryError && (
           <p className="mt-2 text-center text-xs text-red-300">{retryError}</p>
+        )}
+        {isSuperAdmin && recording && (
+          <div className="mt-3 space-y-2 rounded-xl border border-line bg-night p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-white/85">Super Admin · où exécuter le calcul ?</span>
+              <div className="inline-flex rounded-lg border border-line p-0.5">
+                <button type="button" onClick={() => setSuperExecMode('local')}
+                  className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'local' ? 'bg-pitch text-white' : 'text-white/65'}`}>
+                  Local PC (RTX)
+                </button>
+                <button type="button" onClick={() => setSuperExecMode('runpod')}
+                  className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'runpod' ? 'bg-pitch text-white' : 'text-white/65'}`}>
+                  En ligne · RunPod
+                </button>
+              </div>
+            </div>
+            {superExecMode === 'local' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-white/70">
+                <span>Analyse gratuite sur la carte graphique du PC (Studio local).</span>
+                <a className="btn-ghost py-1 text-xs" href="http://127.0.0.1:48763/" target="_blank" rel="noreferrer">
+                  Ouvrir le Studio local
+                </a>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-white/70">
+                <span>Calcul GPU en ligne facturable pour l’enregistrement {recording.id.slice(0, 8)}.</span>
+                {import.meta.env.VITE_RUNPOD_QUEUE_ENABLED !== 'true' ? (
+                  <span className="text-amber-300">RunPod non configuré.</span>
+                ) : !adminActive ? (
+                  <span className="text-amber-300">Active le mode admin dans le bandeau du haut.</span>
+                ) : (
+                  <button type="button" className="btn-primary py-1 text-xs" disabled={runpodBusy}
+                    onClick={() => {
+                      setRunpodBusy(true)
+                      setRunpodStatus(null)
+                      void (async () => {
+                        try {
+                          const { data, error } = await supabase.rpc('queue_runpod_analysis', { p_recording_id: recording.id })
+                          setRunpodStatus(error?.message ?? `Tâche RunPod en file (${data}).`)
+                        } catch {
+                          setRunpodStatus('Impossible de joindre la file RunPod.')
+                        } finally {
+                          setRunpodBusy(false)
+                        }
+                      })()
+                    }}>
+                    {runpodBusy ? 'Envoi…' : 'Lancer sur RunPod'}
+                  </button>
+                )}
+              </div>
+            )}
+            {runpodStatus && <p role="status" className="text-emerald-300">{runpodStatus}</p>}
+          </div>
         )}
         {match.status === 'draft' && (
           <Link to={`/match/${match.id}/filmer`} className="btn-primary mt-3 w-full">Filmer le match</Link>

@@ -13,6 +13,15 @@
 <main>
   <section class="card">
     <h2>Nouvelle analyse</h2>
+    <div class="row" style="margin-bottom:8px">
+      <span>Moteur (Super Admin) :</span>
+      <label><input type="radio" name="engine" value="local" checked> En local · GPU de ce PC (gratuit)</label>
+      <label><input type="radio" name="engine" value="runpod"> En ligne · RunPod (facturable)</label>
+    </div>
+    <p class="muted" id="runpodNotice" hidden>
+      L’exécution en ligne sur RunPod (facturable) se déclenche depuis la console Super Admin sur les matchs déjà envoyés :
+      <a id="runpodAdminLink" href="https://terrain-alpha--sunu-match.netlify.app/admin" target="_blank" rel="noreferrer">Ouvrir la console RunPod</a>.
+    </p>
     <div class="row">
       <label for="venue">Complexe</label>
       <select id="venue"><option value="">À configurer</option></select>
@@ -81,6 +90,9 @@ function showError(error) {
 async function refresh() {
   const data = await request("library");
   el("revision").textContent = "Version " + data.revision;
+  if (data.online_runpod?.admin_url) el("runpodAdminLink").href = data.online_runpod.admin_url;
+  const runpodCfg = data.online_runpod?.configured;
+  el("runpodNotice").dataset.state = runpodCfg ? "ready" : "pending";
   const analyses = el("analyses");
   analyses.replaceChildren();
   if (!data.analyses.length) analyses.append(node("p", "Aucune analyse enregistrée."));
@@ -168,7 +180,20 @@ async function poll() {
   setTimeout(poll, 2500);
 }
 
+document.querySelectorAll('input[name="engine"]').forEach(input => {
+  input.onchange = () => {
+    const isRunpod = input.value === "runpod" && input.checked;
+    el("runpodNotice").hidden = !isRunpod;
+    el("start").textContent = isRunpod ? "Ouvrir la console RunPod" : "Choisir une vidéo";
+  };
+});
+
 el("start").onclick = async () => {
+  const mode = document.querySelector('input[name="engine"]:checked')?.value || "local";
+  if (mode === "runpod") {
+    window.open(el("runpodAdminLink").href, "_blank", "noopener");
+    return;
+  }
   el("start").disabled = true;
   try {
     await request("new", {venue: el("venue").value || null});
