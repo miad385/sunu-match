@@ -176,7 +176,7 @@ export default function Admin() {
     const teamMap = new Map<string, { a?: string; b?: string }>()
     for (const tl of teamLinks ?? []) {
       const entry = teamMap.get(tl.match_id) ?? {}
-      if (tl.side === 'a') entry.a = tl.label
+      if (tl.side.toUpperCase() === 'A') entry.a = tl.label
       else entry.b = tl.label
       teamMap.set(tl.match_id, entry)
     }

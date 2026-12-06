@@ -4,7 +4,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, x-application-name, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
 async function hmac(key: Uint8Array, msg: string): Promise<Uint8Array> {
@@ -62,17 +63,21 @@ Deno.serve(async (req) => {
     if (!matchId || !recordingId || !path || String(path).includes('..')) {
       return new Response(JSON.stringify({ error: 'Paramètres invalides' }), { status: 400, headers: CORS })
     }
-    const { data: canWrite } = await userClient.rpc('can_write_match', { p_match_id: matchId })
-    if (!canWrite) return new Response(JSON.stringify({ error: 'Accès match refusé' }), { status: 403, headers: CORS })
+    const { data: canWrite, error: cwErr } = await userClient.rpc('can_write_match', { p_match: matchId })
+    if (cwErr || !canWrite) {
+      return new Response(JSON.stringify({ error: cwErr?.message || 'Accès match refusé' }), { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
 
-    const hostEnv = Deno.env.get('SUNU_R2_HOST') ?? ''
-    const accountId =
+    const clean = (s?: string) => (s ?? '').trim().replace(/^["']+|["']+$/g, '').trim()
+    const hostEnv = clean(Deno.env.get('SUNU_R2_HOST'))
+    const accountId = clean(
       Deno.env.get('SUNU_R2_ACCOUNT_ID') ??
       Deno.env.get('R2_ACCOUNT_ID') ??
-      (hostEnv.includes('.r2.') ? hostEnv.split('.r2.')[0] : '')
-    const accessKey = Deno.env.get('SUNU_R2_ACCESS_KEY_ID') ?? Deno.env.get('R2_ACCESS_KEY_ID') ?? ''
-    const secretKey = Deno.env.get('SUNU_R2_SECRET_ACCESS_KEY') ?? Deno.env.get('R2_SECRET_ACCESS_KEY') ?? ''
-    const bucket = Deno.env.get('SUNU_R2_INPUT_BUCKET') ?? 'sunu-match-netlify-input'
+      (hostEnv.includes('.r2.') ? hostEnv.split('.r2.')[0] : ''),
+    )
+    const accessKey = clean(Deno.env.get('SUNU_R2_ACCESS_KEY_ID') ?? Deno.env.get('R2_ACCESS_KEY_ID'))
+    const secretKey = clean(Deno.env.get('SUNU_R2_SECRET_ACCESS_KEY') ?? Deno.env.get('R2_SECRET_ACCESS_KEY'))
+    const bucket = clean(Deno.env.get('SUNU_R2_INPUT_BUCKET')) || 'sunu-match-netlify-input'
     if (!accountId || !accessKey || !secretKey) {
       return new Response(JSON.stringify({ error: 'R2 non configuré côté serveur' }), { status: 503, headers: CORS })
     }
