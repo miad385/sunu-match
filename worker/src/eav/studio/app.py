@@ -22,6 +22,7 @@ from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 from .__main__ import _prepare_proxy, run_analysis
+from .cloud import StudioCloudClient, send_windows_toast
 from .server import HOST, SOURCE_FILE, STATIC, StudioState, make_handler, save_json, serve
 
 PORT = 48763
@@ -183,6 +184,9 @@ class StudioApp:
         self.lock = threading.Lock()
         self.cancel = threading.Event()
         self.busy = False
+        self.engine = "local"
+        self.target_match_id: str | None = None
+        self.cloud = StudioCloudClient(root)
         self.status = {"phase": "idle", "message": ""}
         self.sessions: dict[str, tuple[StudioState, ThreadingHTTPServer]] = {}
 
@@ -214,7 +218,8 @@ class StudioApp:
         return {"analyses": analyses, "venues": [path.name for path in sorted(self.venues.glob("*.json"))],
                 "revision": self.revision}
 
-    def start(self, venue_file: str | None, analysis: str | None = None, engine: str = "local") -> None:
+    def start(self, venue_file: str | None, analysis: str | None = None, engine: str = "local",
+              match_id: str | None = None) -> None:
         """Démarre le sélecteur natif et la préparation dans un fil dédié."""
         with self.lock:
             if self.busy:
@@ -226,6 +231,7 @@ class StudioApp:
             self.busy = True
             self.cancel.clear()
             self.engine = "runpod" if engine == "runpod" else "local"
+            self.target_match_id = match_id or None
             self.status = {"phase": "choosing", "message": "Choisis la vidéo dans la fenêtre Windows.", "paused": False}
             threading.Thread(target=self._run, args=(venue, folder), daemon=True).start()
 
@@ -281,27 +287,42 @@ class StudioApp:
 
         os.environ.setdefault("SUNU_R2_INPUT_BUCKET", "sunu-match-netlify-input")
         os.environ.setdefault("SUNU_R2_OUTPUT_BUCKET", "sunu-match-netlify-output")
-        progress(0.1, "Envoi de l’aperçu vers Cloudflare R2…")
         s3 = storage()
-        prefix = f"studio/{folder.name}/"
-        source_key = prefix + "proxy.mp4"
-        s3.upload_file(str(state.proxy), os.environ["SUNU_R2_INPUT_BUCKET"], source_key)
         cfg = state.config or {}
-        options = {
-            "precision": "fp16",
-            "sample_fps": 10,
-            "web_results": True,
-            "camera": "fixed" if cfg.get("capture_profile") == "fixed_wide" else "moving",
-            "capture_profile": cfg.get("capture_profile"),
-            "venue_map": cfg.get("venue"),
-            "landmarks": cfg.get("landmarks") or [],
-            "match_format": cfg.get("format") or state.info.get("format"),
-        }
-        payload = payload_for(s3, source_key, prefix, options)
-        progress(0.35, "Calcul GPU en cours sur RunPod Serverless…")
-        remote = run_remote(payload)
+        job_meta_path = folder / "runpod_job.json"
+        saved_job = read_json(job_meta_path) if job_meta_path.is_file() else None
+        if saved_job and saved_job.get("remote_id") and saved_job.get("prefix"):
+            prefix = str(saved_job["prefix"])
+            remote_id = str(saved_job["remote_id"])
+            payload = {"options": (state.config or {})}
+            progress(0.35, f"Reprise du suivi RunPod (#{remote_id})…")
+        else:
+            prefix = f"studio/{folder.name}/"
+            source_key = prefix + "proxy.mp4"
+            progress(0.1, "Envoi de l’aperçu vers Cloudflare R2…")
+            s3.upload_file(str(state.proxy), os.environ["SUNU_R2_INPUT_BUCKET"], source_key)
+            options = {
+                "precision": "fp16",
+                "sample_fps": 10,
+                "web_results": True,
+                "camera": "fixed" if cfg.get("capture_profile") == "fixed_wide" else "moving",
+                "capture_profile": cfg.get("capture_profile"),
+                "venue_map": cfg.get("venue"),
+                "landmarks": cfg.get("landmarks") or [],
+                "match_format": cfg.get("format") or state.info.get("format"),
+            }
+            payload = payload_for(s3, source_key, prefix, options)
+            remote_id = None
+
+        def _on_submitted(jid: str) -> None:
+            save_json(job_meta_path, {"remote_id": jid, "prefix": prefix, "submitted_at": datetime.now().isoformat()})
+            progress(0.35, f"Calcul RunPod en cours (#{jid}) — tu peux fermer l’app, le calcul continue en ligne.")
+
+        progress(0.30, "Soumission GPU RunPod Serverless…")
+        remote = run_remote(payload, remote_id=remote_id, on_submitted=_on_submitted)
         if remote.get("status") != "COMPLETED" or "error" in (remote.get("output") or {}):
             raise RuntimeError(f"RunPod a échoué : {remote.get('status')}")
+        job_meta_path.unlink(missing_ok=True)
         progress(0.85, "Téléchargement des résultats RunPod…")
         out_bucket = os.environ["SUNU_R2_OUTPUT_BUCKET"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -345,6 +366,8 @@ class StudioApp:
             if folder:
                 manifest = read_json(folder / "analyse.json")
                 venue = source.get("venue")
+                if not self.target_match_id and source.get("match_id"):
+                    self.target_match_id = str(source["match_id"])
                 previous = self.sessions.pop(folder.name, None)
                 if previous:
                     previous[1].shutdown()
@@ -372,7 +395,10 @@ class StudioApp:
                 manifest = {"title": video.name, "date": datetime.now().isoformat(timespec="minutes")}
             manifest["phase"] = "interrupted"
             save_json(folder / "analyse.json", manifest)
-            save_json(folder / SOURCE_FILE, {"path": str(video), "venue": venue})
+            source_payload: dict[str, Any] = {"path": str(video), "venue": venue}
+            if self.target_match_id:
+                source_payload["match_id"] = self.target_match_id
+            save_json(folder / SOURCE_FILE, source_payload)
             self.status = {"phase": "preparing", "message": "Préparation de l’aperçu",
                            "percent": 0, "remaining_s": None}
             def prepare_progress(fraction: float, message: str) -> None:
@@ -448,6 +474,18 @@ class StudioApp:
             results = read_json(folder / "studio.json")
             manifest.update(phase="ready", format=results["meta"]["format"],
                             indicative=bool(results["quality"]["indicative"]))
+            if self.target_match_id and self.cloud.status()["signed_in"]:
+                try:
+                    self.cloud.sync_analysis(folder, self.target_match_id)
+                    manifest["synced_match_id"] = self.target_match_id
+                except Exception as exc:  # noqa: BLE001 — ne jamais masquer le résultat local
+                    LOG.warning("Synchronisation cloud différée : %s", exc)
+            elif self.cloud.status()["signed_in"]:
+                self.cloud.notify_user(
+                    "Analyse Studio prête",
+                    f"{manifest.get('title', folder.name)} est prêt sur ce PC.",
+                )
+            send_windows_toast("SUNU MATCH Studio", f"Analyse terminée : {manifest.get('title', folder.name)}")
             self.status = {"phase": "ready", "message": "Analyse terminée.", "url": url}
         except Cancelled:
             manifest["phase"] = "interrupted"
@@ -539,6 +577,10 @@ class StudioApp:
                 try:
                     if path == "/api/instance":
                         self._json({"app": APP_ID})
+                    elif path == "/api/cloud/status":
+                        self._json(app.cloud.status())
+                    elif path == "/api/cloud/matches":
+                        self._json(app.cloud.list_account_data())
                     elif path == "/api/library":
                         data = app.catalog()
                         for analysis in data["analyses"]:
@@ -584,9 +626,24 @@ class StudioApp:
                     body = self._body()
                     route = urlsplit(self.path).path
                     if route == "/api/new":
-                        app.start(body.get("venue"), engine=body.get("engine") or "local")
+                        app.start(body.get("venue"), engine=body.get("engine") or "local",
+                                  match_id=body.get("match_id") or None)
                     elif route == "/api/resume":
-                        app.start(None, body["id"], engine=body.get("engine") or "local")
+                        app.start(None, body["id"], engine=body.get("engine") or "local",
+                                  match_id=body.get("match_id") or None)
+                    elif route == "/api/cloud/login":
+                        self._json(app.cloud.login(body["email"], body["password"]))
+                        return
+                    elif route == "/api/cloud/logout":
+                        app.cloud.logout()
+                    elif route == "/api/cloud/publish":
+                        folder = app.find(app.analyses, body["id"])
+                        res = app.cloud.sync_analysis(folder, body["match_id"])
+                        manifest = read_json(folder / "analyse.json")
+                        manifest["synced_match_id"] = body["match_id"]
+                        save_json(folder / "analyse.json", manifest)
+                        self._json(res)
+                        return
                     elif route == "/api/app-pause":
                         app.set_paused(True)
                     elif route == "/api/app-resume":

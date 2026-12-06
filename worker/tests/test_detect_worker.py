@@ -546,3 +546,34 @@ def test_reprise_detect_checkpoint_saute_les_frames_deja_traitees(tmp_path: Path
     table = pq.read_table(res.detections_path)
     frames_written = sorted(set(table["frame"].to_pylist()))
     assert 2 in frames_written and all(idx in frames_written for idx in det.seen)
+
+
+def test_interruption_sauve_checkpoint_immediat(tmp_path: Path) -> None:
+    """Une interruption en cours de détection écrit aussitôt detect_checkpoint.json."""
+    import cv2
+    import numpy as np
+
+    vid = tmp_path / "pause_ckpt.mp4"
+    writer = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 90))
+    for _ in range(8):
+        writer.write(np.zeros((90, 160, 3), dtype=np.uint8))
+    writer.release()
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    class _InterruptDet:
+        def infer_batch(self, _frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            return [Detection(idx, "ball", 0.9, 10.0, 10.0, 18.0, 18.0) for idx in indices]
+
+    def stop_after_first_batch(frac: float, _msg: str) -> None:
+        if frac > 0.0:
+            raise RuntimeError("interrompu")
+
+    with pytest.raises(RuntimeError, match="interrompu"):
+        run_detect(vid, out_dir, detector=_InterruptDet(), step_fps=10.0, pitch=None, on_progress=stop_after_first_batch)
+
+    ckpt_file = out_dir / "detect_checkpoint.json"
+    assert ckpt_file.is_file()
+    saved = json.loads(ckpt_file.read_text(encoding="utf-8"))
+    assert saved["last_index"] == 3 and len(saved["detections"]) == 4

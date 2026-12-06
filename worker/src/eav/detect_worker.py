@@ -526,55 +526,63 @@ def run_detect(
     batch: list[np.ndarray] = []
     batch_indices: list[int] = []
     sampled = 0
+    last_ckpt_idx = resume_until
     first_frame: np.ndarray | None = None
     if on_progress is not None:
         on_progress(0.0, 'Début de la détection')
-    for index, frame in iter_frames(proxy, stride=stride):
-        measurer.add_frame(index, frame)
-        if venue_map is not None and first_frame is None:
-            # C9 / D-31 : la première image analysée sert de surface à la
-            # tâche des repères — le calibrateur y initialise la pose, les
-            # coordonnées touchées par l'utilisateur sont donc exactes.
-            first_frame = frame.copy()
-        if pitch_estimator is not None:
-            pitch_estimator.add_frame(index, frame)
-        if far_estimator is not None:
-            # Les segments blancs déjà calculés par le mesureur (même largeur
-            # de travail) sont réutilisés : un Hough de moins par image.
-            far_estimator.add_frame(index, frame, white_segments=measurer.last_segments)
-        if control_targets and index >= control_targets[0] and len(control_frames) < 3:
-            control_targets.pop(0)
-            # Clé = l'indice réellement ÉCHANTILLONNÉ : détections, géométrie
-            # et annotations sont toutes indexées sur les images lues, pas sur
-            # la cible théorique (qui tombe entre deux images dès stride > 1).
-            control_frames[index] = frame.copy()
-        if index <= resume_until:
-            replayed = cached_by_frame.get(index, [])
-            detections.extend(replayed)
-            if calibrator is not None:
-                _feed_calibrator(calibrator, replayed, [frame], [index])
-            if on_progress is not None and sampled % 16 == 0:
-                on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Reprise et recalage')
+    try:
+        for index, frame in iter_frames(proxy, stride=stride):
+            measurer.add_frame(index, frame)
+            if venue_map is not None and first_frame is None:
+                # C9 / D-31 : la première image analysée sert de surface à la
+                # tâche des repères — le calibrateur y initialise la pose, les
+                # coordonnées touchées par l'utilisateur sont donc exactes.
+                first_frame = frame.copy()
+            if pitch_estimator is not None:
+                pitch_estimator.add_frame(index, frame)
+            if far_estimator is not None:
+                # Les segments blancs déjà calculés par le mesureur (même largeur
+                # de travail) sont réutilisés : un Hough de moins par image.
+                far_estimator.add_frame(index, frame, white_segments=measurer.last_segments)
+            if control_targets and index >= control_targets[0] and len(control_frames) < 3:
+                control_targets.pop(0)
+                # Clé = l'indice réellement ÉCHANTILLONNÉ : détections, géométrie
+                # et annotations sont toutes indexées sur les images lues, pas sur
+                # la cible théorique (qui tombe entre deux images dès stride > 1).
+                control_frames[index] = frame.copy()
+            if index <= resume_until:
+                replayed = cached_by_frame.get(index, [])
+                detections.extend(replayed)
+                if calibrator is not None:
+                    _feed_calibrator(calibrator, replayed, [frame], [index])
+                if on_progress is not None and sampled % 16 == 0:
+                    on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Reprise et recalage')
+                sampled += 1
+                continue
+            batch.append(frame)
+            batch_indices.append(index)
+            if len(batch) == 4:
+                found = det.infer_batch(batch, batch_indices)
+                detections.extend(found)
+                if calibrator is not None:
+                    _feed_calibrator(calibrator, found, batch, batch_indices)
+                last_ckpt_idx = batch_indices[-1]
+                batch, batch_indices = [], []
+                if (sampled + 1) % 24 == 0:
+                    save_checkpoint(last_ckpt_idx)
+                if on_progress is not None:
+                    on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Détection et recalage')
             sampled += 1
-            continue
-        batch.append(frame)
-        batch_indices.append(index)
-        if len(batch) == 4:
+        if batch:
             found = det.infer_batch(batch, batch_indices)
             detections.extend(found)
             if calibrator is not None:
                 _feed_calibrator(calibrator, found, batch, batch_indices)
-            batch, batch_indices = [], []
-            if (sampled + 1) % 100 == 0:
-                save_checkpoint(index)
-            if on_progress is not None:
-                on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Détection et recalage')
-        sampled += 1
-    if batch:
-        found = det.infer_batch(batch, batch_indices)
-        detections.extend(found)
-        if calibrator is not None:
-            _feed_calibrator(calibrator, found, batch, batch_indices)
+            last_ckpt_idx = batch_indices[-1]
+    except BaseException:
+        if last_ckpt_idx > resume_until:
+            save_checkpoint(last_ckpt_idx)
+        raise
     ckpt_path.unlink(missing_ok=True)
     gpu_seconds = time.monotonic() - start
     if on_progress is not None:
