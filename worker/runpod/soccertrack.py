@@ -118,10 +118,10 @@ def load_gsr_annotations(
 def load_mot_annotations(
     path: Path,
     default_cls: str = "player",
-    frame_offset: int = -1,
+    frame_offset: int | None = None,
 ) -> dict[int, list[dict[str, Any]]]:
     """Charge des boîtes au format MOTChallenge CSV/TXT (frame, id, left, top, w, h, ...)."""
-    frames: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    raw_frames: dict[int, list[dict[str, Any]]] = defaultdict(list)
     lines = path.read_text("utf-8-sig").splitlines()
     if not lines:
         return {}
@@ -154,10 +154,18 @@ def load_mot_annotations(
             x, y, w, h = map(float, row[2:6])
             cls_raw = row[7] if len(row) > 7 and not row[7].strip().lstrip(".-").isdigit() else None
             cls = _normalize_cls(cls_raw, default=default_cls)
-        frame_idx = int(float(frame_raw)) + frame_offset
-        if frame_idx >= 0 and cls is not None and w > 0 and h > 0:
-            frames[frame_idx].append({"cls": cls, "xyxy": (x, y, x + w, y + h)})
-    return dict(frames)
+        frame_idx = int(float(frame_raw))
+        if cls is not None and w > 0 and h > 0:
+            raw_frames[frame_idx].append({"cls": cls, "xyxy": (x, y, x + w, y + h)})
+    if not raw_frames:
+        return {}
+    if frame_offset is None:
+        frame_offset = 0 if min(raw_frames) == 0 else -1
+    return {
+        idx + frame_offset: items
+        for idx, items in raw_frames.items()
+        if idx + frame_offset >= 0
+    }
 
 
 def build_manifest(
@@ -246,12 +254,10 @@ def main() -> None:
         if detected is not None and args.source_size == "3840x2160":
             src_size = detected
     else:
-        offset = -1 if args.frame_offset is None else args.frame_offset
-        frames = load_mot_annotations(args.input, default_cls="player", frame_offset=offset)
+        frames = load_mot_annotations(args.input, default_cls="player", frame_offset=args.frame_offset)
 
     if args.ball_input:
-        offset = -1 if args.frame_offset is None else args.frame_offset
-        ball_frames = load_mot_annotations(args.ball_input, default_cls="ball", frame_offset=offset)
+        ball_frames = load_mot_annotations(args.ball_input, default_cls="ball", frame_offset=args.frame_offset)
         for frame_idx, items in ball_frames.items():
             frames.setdefault(frame_idx, []).extend(items)
 

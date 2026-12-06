@@ -85,3 +85,16 @@ def test_convertisseur_mot_avec_ballon_et_plafond(tmp_path: Path, monkeypatch):
     assert "0" in manifest["annotations"]
     assert "10" in manifest["annotations"]
     assert any(item["cls"] == "ball" for item in manifest["annotations"]["10"])
+
+
+def test_convertisseur_mot_index_zero_base(tmp_path: Path, monkeypatch):
+    """Un MOT déjà indexé à 0 (comme les clips SoccerTrack v2) conserve la frame 0."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "runpod"))
+    from soccertrack import build_manifest, load_mot_annotations
+
+    mot = tmp_path / "128057.txt"
+    mot.write_text("0,1,400,200,40,80,-1,-1,-1,-1\n5,1,420,200,40,80,-1,-1,-1,-1\n", encoding="utf-8")
+    frames = load_mot_annotations(mot)
+    assert set(frames.keys()) == {0, 5}
+    manifest = build_manifest("benchmarks/test.mp4", frames, src_size=(4096, 1080), dst_size=(1280, 338))
+    assert set(manifest["annotations"].keys()) == {"0", "5"}
