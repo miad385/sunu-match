@@ -117,7 +117,7 @@ export function NotificationBell({ userId }: { userId: string }) {
         <div
           role="dialog"
           aria-label="Notifications récentes"
-          className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-3 shadow-xl"
+          className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-[#0d1914] p-3 shadow-2xl"
         >
           <div className="flex items-center justify-between border-b border-line/60 pb-2">
             <span className="text-xs font-semibold text-white">Notifications</span>
@@ -173,7 +173,7 @@ export function NotificationBell({ userId }: { userId: string }) {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-16 right-4 z-50 w-72 rounded-2xl border border-pitch/50 bg-surface p-3 text-xs shadow-2xl sm:bottom-4"
+          className="fixed bottom-16 right-4 z-50 w-72 rounded-2xl border border-pitch/50 bg-[#0d1914] p-3 text-xs shadow-2xl sm:bottom-4"
         >
           <div className="flex items-start justify-between gap-2">
             <button type="button" onClick={() => void openNotification(toast)} className="text-left">

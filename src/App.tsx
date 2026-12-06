@@ -49,26 +49,26 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col lg:max-w-6xl">
-      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-night/95 px-4 py-3 backdrop-blur">
-        <Link to="/" className="flex items-center gap-2 font-extrabold tracking-tight text-white">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line bg-night/95 px-4 py-3 backdrop-blur">
+        <Link to="/" className="flex shrink-0 items-center gap-2 font-extrabold tracking-tight text-white">
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-pitch text-xs font-black text-white" aria-hidden>S</span>
           <span>SUNU&nbsp;MATCH</span>
         </Link>
         {session ? (
-          <nav aria-label="Navigation principale" className="flex flex-wrap items-center gap-1.5">
+          <nav aria-label="Navigation principale" className="flex items-center gap-1 whitespace-nowrap">
             <Link to="/" className={`hidden sm:inline-flex ${navClass('/')}`}>Matchs</Link>
             <Link
               to="/match/nouveau"
-              className="hidden sm:inline-flex items-center gap-1 rounded-full bg-pitch px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-white transition hover:brightness-110"
+              className="hidden sm:inline-flex items-center gap-1 rounded-full bg-pitch px-3 py-1.5 text-xs font-semibold text-white transition hover:brightness-110"
             >
               <span>+ Nouveau</span>
             </Link>
             <Link to="/espaces" className={`hidden sm:inline-flex ${navClass('/espaces')}`}>Espaces</Link>
-            <Link to="/demo" className={`hidden sm:inline-flex ${navClass('/demo')}`}>Démo IA</Link>
-            <Link to="/inviter" className={`hidden md:inline-flex ${navClass('/inviter')}`}>Inviter</Link>
+            <Link to="/demo" className={`hidden md:inline-flex ${navClass('/demo')}`}>Démo IA</Link>
+            <Link to="/inviter" className={`hidden lg:inline-flex ${navClass('/inviter')}`}>Inviter</Link>
             {isSuper && <Link to="/admin" className={`hidden sm:inline-flex ${navClass('/admin')}`}>Admin</Link>}
             <NotificationBell userId={session.user.id} />
-            <button onClick={() => void signOut()} className="ml-1 rounded-full border border-white/10 px-3 py-1.5 text-xs sm:text-sm text-white/65 hover:bg-white/5 hover:text-white">
+            <button onClick={() => void signOut()} className="ml-0.5 rounded-full border border-white/10 px-2.5 py-1.5 text-xs text-white/65 hover:bg-white/5 hover:text-white">
               Déconnexion
             </button>
           </nav>
