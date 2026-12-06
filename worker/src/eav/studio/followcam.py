@@ -11,33 +11,55 @@ import numpy as np
 
 def smooth_camera_centers(timeline: list[dict[str, Any]], total_frames: int,
                           src_w: int, src_h: int, fps: float) -> np.ndarray:
-    """Calcule la trajectoire lissée (cx, cy) d'une caméra TV virtuelle centrée sur le ballon."""
+    """Calcule la trajectoire lissée (cx, cy) d'une caméra TV virtuelle centrée sur le ballon.
+
+    Les positions du ballon ancrent le cadrage ; les joueurs ne servent de repli que si
+    le ballon disparaît plus de 2,5 s, évitant tout décrochage brusque vers le milieu.
+    """
     centers = np.full((max(1, total_frames), 2), [src_w / 2.0, src_h / 2.0], dtype=np.float64)
     if not timeline:
         return centers
-    ts = []
-    xs = []
-    ys = []
+    ball_f: list[float] = []
+    ball_x: list[float] = []
+    ball_y: list[float] = []
+    act_f: list[float] = []
+    act_x: list[float] = []
+    act_y: list[float] = []
     for row in timeline:
         f = int(row.get("f", 0))
         b = row.get("ball")
         if b and len(b) >= 4:
-            ts.append(f)
-            xs.append((b[0] + b[2]) / 2.0)
-            ys.append((b[1] + b[3]) / 2.0)
-            continue
+            ball_f.append(float(f))
+            ball_x.append((b[0] + b[2]) / 2.0)
+            ball_y.append((b[1] + b[3]) / 2.0)
         boxes = [bx for bx in (row.get("boxes") or []) if len(bx) >= 6 and bx[5] != "hors"]
         if boxes:
-            ts.append(f)
-            xs.append(float(np.median([(bx[1] + bx[3]) / 2.0 for bx in boxes])))
-            ys.append(float(np.median([(bx[2] + bx[4]) / 2.0 for bx in boxes])))
-    if not ts:
+            act_f.append(float(f))
+            act_x.append(float(np.median([(bx[1] + bx[3]) / 2.0 for bx in boxes])))
+            act_y.append(float(np.median([(bx[2] + bx[4]) / 2.0 for bx in boxes])))
+
+    if not ball_f and not act_f:
         return centers
     all_f = np.arange(len(centers), dtype=np.float64)
-    raw_x = np.interp(all_f, ts, xs)
-    raw_y = np.interp(all_f, ts, ys)
-    # Lissage passe-bas (~1,2 s) pour éviter les à-coups de diffusion TV.
-    win = max(3, round(1.2 * max(1.0, fps)) | 1)
+    if ball_f:
+        raw_x = np.interp(all_f, ball_f, ball_x)
+        raw_y = np.interp(all_f, ball_f, ball_y)
+        if act_f:
+            # Dans les longs trous > 2,5 s sans ballon, glisse progressivement vers le bloc joueurs.
+            ax = np.interp(all_f, act_f, act_x)
+            ay = np.interp(all_f, act_f, act_y)
+            bf_arr = np.asarray(ball_f, dtype=np.float64)
+            dist_nearest = np.min(np.abs(all_f[:, None] - bf_arr[None, :]), axis=1)
+            gap_thr = 2.5 * max(1.0, fps)
+            blend = np.clip((dist_nearest - gap_thr) / max(1.0, gap_thr), 0.0, 0.85)
+            raw_x = (1.0 - blend) * raw_x + blend * ax
+            raw_y = (1.0 - blend) * raw_y + blend * ay
+    else:
+        raw_x = np.interp(all_f, act_f, act_x)
+        raw_y = np.interp(all_f, act_f, act_y)
+
+    # Lissage passe-bas (~1,6 s) pour éviter les à-coups de diffusion TV tout en suivant l'action.
+    win = max(5, round(1.6 * max(1.0, fps)) | 1)
     pad = win // 2
     kernel = np.hanning(win + 2)[1:-1]
     kernel /= kernel.sum()

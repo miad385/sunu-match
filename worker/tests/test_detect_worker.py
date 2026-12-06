@@ -466,3 +466,42 @@ def test_source_detector_reprend_le_ballon_sur_tuile_ciblee(video: Path) -> None
         assert inner.conf == pytest.approx(0.35)
     finally:
         sd.close()
+
+
+def test_panoramic_strips_et_dedup_sur_4k(tmp_path: Path) -> None:
+    """Un flux panoramique (>= 2.1x ratio) est découpé en 3 bandes horizontales avec chevauchement."""
+    import cv2
+    import numpy as np
+
+    from eav.detect import SourceDetector, panoramic_strips
+
+    strips = panoramic_strips(4096, 1080)
+    assert len(strips) == 3
+    assert strips[0][0] == 0
+    assert strips[-1][2] == 4096
+    assert strips[0][2] > strips[1][0]  # chevauchement effectif
+
+    pano_vid = tmp_path / "pano.mp4"
+    writer = cv2.VideoWriter(str(pano_vid), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (1280, 360))
+    for _ in range(3):
+        writer.write(np.zeros((360, 1280, 3), dtype=np.uint8))
+    writer.release()
+
+    class _PanoStub:
+        def __init__(self) -> None:
+            self.conf = 0.35
+            self.calls = 0
+
+        def infer_batch(self, frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            self.calls += len(frames)
+            return [Detection(indices[0], "player", 0.9, 10, 10, 40, 80)]
+
+    inner = _PanoStub()
+    sd = SourceDetector(inner, pano_vid, proxy_fps=25.0, tiled=True)
+    try:
+        proxy = np.zeros((360, 1280, 3), dtype=np.uint8)
+        dets = sd.infer_batch([proxy], [0])
+        assert inner.calls >= 3  # 3 bandes panoramiques évaluées
+        assert any(d.cls == "player" for d in dets)
+    finally:
+        sd.close()

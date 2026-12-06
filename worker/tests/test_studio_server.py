@@ -229,3 +229,11 @@ def test_apercu_panoramique_subdivise_les_courbes_et_followcam(studio):
     centers = smooth_camera_centers(tl, total_frames=50, src_w=2560, src_h=720, fps=25.0)
     assert centers.shape == (50, 2)
     assert centers[-1, 0] > centers[0, 0]
+
+    # Sur un trou d'occlusion de 1,5 s (frames 0..45) entre x=400 et x=460, le ballon reste ancré à ~400..460
+    gap_tl = [
+        {"f": 0, "ball": [395, 300, 405, 310], "boxes": [[1, 1800, 200, 1840, 300, "A"]]},
+        {"f": 38, "ball": [455, 300, 465, 310], "boxes": [[1, 1800, 200, 1840, 300, "A"]]},
+    ]
+    anchored = smooth_camera_centers(gap_tl, total_frames=50, src_w=2560, src_h=720, fps=25.0)
+    assert anchored[20, 0] < 700.0  # ne saute pas vers x=1800 malgré un joueur loin du ballon

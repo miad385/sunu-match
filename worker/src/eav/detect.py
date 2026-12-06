@@ -170,6 +170,15 @@ def suppress_overlaps(detections: list[Detection], threshold: float = 0.45) -> l
     return kept
 
 
+def panoramic_strips(width: int, height: int) -> list[tuple[int, int, int, int]]:
+    """Découpe une vue panoramique large en 3 fenêtres chevauchantes (~16:9)."""
+    strip_w = max(1, min(width, round(height * 1.85)))
+    if strip_w >= width:
+        return [(0, 0, width, height)]
+    xs = [0, max(0, (width - strip_w) // 2), max(0, width - strip_w)]
+    return [(x, 0, x + strip_w, height) for x in xs]
+
+
 def scale_detection(detection: Detection, sx: float, sy: float, x: int = 0, y: int = 0) -> Detection:
     """Ramène une boîte de la tuile ou de la source aux pixels du lecteur."""
     return replace(detection, x1=(detection.x1 + x) * sx, x2=(detection.x2 + x) * sx,
@@ -216,7 +225,8 @@ class SourceDetector(Detector):
                 return fallback
         frame = self.source if self.source is not None else fallback
         height, width = frame.shape[:2]
-        factor = min(1.0, 1080 / height, 1920 / width)
+        max_w = 3840 if width >= 2.1 * height else 1920
+        factor = min(1.0, 1080 / height, max_w / width)
         if factor < 1:
             frame = cv2.resize(frame, (round(width * factor), round(height * factor)),
                                interpolation=cv2.INTER_AREA)
@@ -231,28 +241,36 @@ class SourceDetector(Detector):
         for proxy, index in zip(frames, actual):
             frame = self._original(index, proxy)
             height, width = frame.shape[:2]
-            full = self.detector.infer_batch([frame], [index])
+            is_pano = width >= 2.1 * height
+            full = [] if (self.tiled and is_pano) else self.detector.infer_batch([frame], [index])
+            if self.tiled and is_pano:
+                for left, top, right, bottom in panoramic_strips(width, height):
+                    tile = frame[top:bottom, left:right]
+                    full.extend(scale_detection(d, 1, 1, left, top)
+                                for d in self.detector.infer_batch([tile], [index]))
+                full = suppress_overlaps(full)
             player_heights = [d.y2 - d.y1 for d in full if d.cls == "player"]
-            if self.tiled and (not player_heights or np.median(player_heights) < 30):
+            if self.tiled and not is_pano and (not player_heights or np.median(player_heights) < 30):
                 for left, top, right, bottom in overlapping_quadrants(width, height):
                     tile = frame[top:bottom, left:right]
                     full.extend(scale_detection(d, 1, 1, left, top)
                                 for d in self.detector.infer_batch([tile], [index]))
                 full = suppress_overlaps(full)
-            elif self.tiled and not any(d.cls == "ball" for d in full) and float(np.median(player_heights)) < 85:
+            elif self.tiled and not any(d.cls == "ball" for d in full) and (not player_heights or float(np.median(player_heights)) < 95):
                 tiles: list[tuple[int, int, int, int]] = []
-                if self._last_ball_center is not None and self._missed_ball_streak < 8:
+                if self._last_ball_center is not None and self._missed_ball_streak < 10:
                     # Fenêtre ciblée prédite par la vitesse autour du dernier ballon vu.
                     df = max(1, index - self._last_ball_frame) if self._last_ball_frame is not None else 1
                     vx, vy = self._last_ball_vel
-                    cx = self._last_ball_center[0] + max(-120.0, min(120.0, vx * df))
-                    cy = self._last_ball_center[1] + max(-90.0, min(90.0, vy * df))
-                    tw, th = round(width / 1.85), round(height / 1.85)
+                    cx = self._last_ball_center[0] + max(-180.0, min(180.0, vx * df))
+                    cy = self._last_ball_center[1] + max(-120.0, min(120.0, vy * df))
+                    tw = round(width / (2.6 if is_pano else 1.85))
+                    th = round(height / (1.35 if is_pano else 1.85))
                     left = max(0, min(width - tw, round(cx - tw / 2)))
                     top = max(0, min(height - th, round(cy - th / 2)))
                     tiles = [(left, top, left + tw, top + th)]
-                elif self._missed_ball_streak % 3 == 0:
-                    tiles = overlapping_quadrants(width, height)
+                elif self._missed_ball_streak % 2 == 0:
+                    tiles = panoramic_strips(width, height) if is_pano else overlapping_quadrants(width, height)
                 base_conf = getattr(self.detector, "conf", None)
                 if tiles and isinstance(base_conf, (int, float)):
                     self.detector.conf = min(float(base_conf), 0.22)
