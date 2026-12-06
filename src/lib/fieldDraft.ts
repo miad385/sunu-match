@@ -92,6 +92,9 @@ export function draftError(draft: FieldDraft) {
   return null
 }
 
+const ignoreDuplicate = (err: { code?: string } | null) =>
+  err && err.code !== '23505' ? err : null
+
 /** Enregistre un match préparé hors ligne sans le dupliquer après une coupure. */
 export async function syncDraft(draft: FieldDraft) {
   const error = draftError(draft)
@@ -99,23 +102,27 @@ export async function syncDraft(draft: FieldDraft) {
   const { data: { session } } = await supabase.auth.getSession()
   const ownerId = session?.user.id ?? draft.ownerId
   if (!ownerId) throw new Error('Connexion requise pour enregistrer ce match en ligne.')
-  const { error: pitchError } = await supabase.from('pitch_profiles').upsert({
+  const { error: pitchError } = await supabase.from('pitch_profiles').insert({
     id: draft.pitchId, label: `${draft.format} ${draft.length}×${draft.width} m`,
     length_m: draft.length, width_m: draft.width, marking: draft.marking, surface: draft.surface,
     is_estimated: draft.estimated || draft.marking === 'none', created_by: ownerId,
-  }, { onConflict: 'id', ignoreDuplicates: true })
-  if (pitchError) throw pitchError
-  const { error: matchError } = await supabase.from('matches').upsert({
+  })
+  const realPitchErr = ignoreDuplicate(pitchError)
+  if (realPitchErr) throw realPitchErr
+  const { error: matchError } = await supabase.from('matches').insert({
     id: draft.id, format: draft.format, pitch_profile_id: draft.pitchId, ...draft.map,
     kickoff_at: new Date(draft.kickoff).toISOString(), halves: draft.halves, half_minutes: draft.minutes,
     owner_id: ownerId, visibility: draft.visibility, status: 'draft',
-  }, { onConflict: 'id', ignoreDuplicates: true })
-  if (matchError) throw matchError
-  const { error: teamsError } = await supabase.from('match_teams').upsert(
+  })
+  const realMatchErr = ignoreDuplicate(matchError)
+  if (realMatchErr) throw realMatchErr
+  const { error: teamsError } = await supabase.from('match_teams').insert(
     draft.teams.map((team, index) => ({
       match_id: draft.id, side: index === 0 ? 'A' : 'B', label: team.label.trim(), color: team.color,
-    })), { onConflict: 'match_id,side', ignoreDuplicates: true })
-  if (teamsError) throw teamsError
+    })),
+  )
+  const realTeamsErr = ignoreDuplicate(teamsError)
+  if (realTeamsErr) throw realTeamsErr
   const { data: teams, error: readTeamsError } = await supabase.from('match_teams')
     .select('id,side').eq('match_id', draft.id).order('side')
   if (readTeamsError) throw readTeamsError
@@ -126,9 +133,9 @@ export async function syncDraft(draft: FieldDraft) {
     match_id: draft.id, match_team_id: team.id, ...player,
   })))
   if (lineups.length) {
-    const { error: lineupError } = await supabase.from('match_lineups')
-      .upsert(lineups, { onConflict: 'id', ignoreDuplicates: true })
-    if (lineupError) throw lineupError
+    const { error: lineupError } = await supabase.from('match_lineups').insert(lineups)
+    const realLineupErr = ignoreDuplicate(lineupError)
+    if (realLineupErr) throw realLineupErr
   }
 }
 

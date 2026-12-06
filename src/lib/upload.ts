@@ -319,12 +319,12 @@ async function prepareRecording(item: QueueItem, owner: string) {
   const details = readCapture(item.recordingId, owner)
   if (!details) return
   await syncQueuedMatch(item.matchId, owner)
-  const { error } = await supabase.from('recordings').upsert({
+  const { error } = await supabase.from('recordings').insert({
     id: details.id, match_id: item.matchId, source: details.source, position: details.position,
     capture_profile: details.camera, started_at: new Date(details.createdAt).toISOString(),
     status: 'uploading',
-  }, { onConflict: 'id', ignoreDuplicates: true })
-  if (error) throw error
+  })
+  if (error && error.code !== '23505') throw error
   const response = await supabase.from('matches').update({ status: 'recording' })
     .eq('id', item.matchId).eq('status', 'draft')
   if (response.error) throw response.error
