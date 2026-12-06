@@ -6,7 +6,7 @@
 
 ---
 
-**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Suivi panoramique 4K complet (`panoramic_strips`), Follow-Cam TV ancrée ballon (`followcam.py`), démo plein terrain calibrée (`175/175` images, `59` détections ballon), radar 60 FPS interpolé + traînée ballon, PWA responsive (`lg:max-w-6xl`), test rapide 5 min max (`<= 300 s`) et upload direct Cloudflare R2 5 Go (`presign-r2-upload` + `r2://` RunPod) livrés et vérifiés (**61** Vitest locaux, **164** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
+**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Console Super Admin (`Admin.tsx` onglets Matchs/IA, Rôles/Permissions & Audit), rôles personnalisés multi-portées (`0023`, `custom_roles`, `role_assignments`), création d’espaces (`create_space`), suppression douce de matchs (`delete_my_match`), Studio bureau avec pause/reprise (`/api/pause`, `/api/resume`), checkpoint incrémental (`detect_checkpoint.json`), et exécution RunPod intégrée sans redirection externe livrés et vérifiés (**61** Vitest locaux, **166** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
 
 ## 1. Qui fait quoi
 

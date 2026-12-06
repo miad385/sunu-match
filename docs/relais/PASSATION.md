@@ -1,5 +1,23 @@
 # PASSATION — le bâton du relais
 
+## 06/12/2026 (nuit · suite) — Console Admin complète, rôles multi-portées, pause/reprise Studio & RunPod intégré (Antigravity)
+
+Suite sur `codex/alpha-terrain` (`0021`, `0022`, `0023` appliquées en production sur `vxhxqqcsumbnazxourqe`).
+
+- **Base de données & synchronisation (`supabase/migrations/0023_admin_roles_r2_cleanup.sql`, `db.types.ts`).**
+  - Migrations `0021_analysis_results`, `0022_runpod_queue` et `0023_admin_roles_r2_cleanup` appliquées sur Supabase et verrouillées (`docs/relais/migrations.lock.json`).
+  - Ajout de `recordings.raw_uri`, acceptation `r2://` dans `queue_runpod_analysis`, tables `custom_roles` (19 rôles système pré-remplis) et `role_assignments`, RPCs `admin_assign_role`, `admin_revoke_role`, `delete_my_match` et `create_space`.
+  - Purge des anciens matchs de test antérieurs au `06/12/2026` et suppression des doublons `public/media/`.
+- **Web App & Console Super Admin (`Admin.tsx`, `Home.tsx`, `Spaces.tsx`, `Match.tsx`, `RolePreview.tsx`, `App.tsx`).**
+  - `Admin.tsx` modernisée à 3 onglets : **Matchs & Calcul IA** (suppression de matchs, lancement RunPod 1 clic avec activation auto du mode admin, Studio local), **Rôles & Espaces** (création de rôles personnalisés multi-portées, attribution/révocation par utilisateur et cible, catalogue complet, création rapide club/équipe/compétition), et **Sessions & Audit**.
+  - `Spaces.tsx` : noms d’équipes réels dans le classement (`teams`) et formulaire `+ Créer un espace` via `create_space`. `Home.tsx` & `Match.tsx` : cartes clubhouse modernisées + suppression 2 étapes (`delete_my_match` + `deleteDraft`) + lien `/demo` accessible connecté.
+- **Studio Windows, Pause/Reprise & RunPod direct (`detect_worker.py`, `app.py`, `server.py`, `home.html`, `setup.html`, `installer-studio.ps1`).**
+  - Checkpoint incrémental `detect_checkpoint.json` toutes les 100 images échantillonnées (`(sampled + 1) % 100 == 0`) et reprise transparente des frames déjà traitées.
+  - Endpoints `/api/pause` & `/api/resume` (`server.py`, `app.py`) et boutons **Mettre en pause / Reprendre** sans perte d’état.
+  - Suppression des liens externes « Ouvrir la console RunPod » dans `home.html` & `setup.html` : RunPod s’exécute directement dès validation via `.env` (`CF_*` / `RUNPOD_*`).
+  - Réinstallation bureau effectuée sur ce PC (suppression `SUNU MATCH Studio Alpha.lnk` / ancien raccourci `C:\dev\sunu-match`, création de `SUNU MATCH Studio.lnk` pointant vers `C:\dev\sunu-match-accueil`).
+- **Suites vertes après les modifications.** Worker : **166 passed, 1 deselected** (`pytest worker -q -m "not gpu"`). Web : `npm run lint`, `npm run typecheck`, `tsc -b` et **61/61** (`npm run test:local`) verts.
+
 ## 06/12/2026 (nuit) — Suivi 4K panoramique multi-bandes, radar 60 FPS, Follow-Cam TV et déploiement R2 (Antigravity)
 
 Suite sur `codex/alpha-terrain` (`a7735b8`, `ff0aec5`, `da46500`, `b772483`).
