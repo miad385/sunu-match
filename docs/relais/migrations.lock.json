@@ -22,7 +22,8 @@
     "0020_venue_maps.sql": "a2d006fe918ccc13deedef02aa445659fdda64de92c697a704da130741592fbd",
     "0021_analysis_results.sql": "b3813f5a926cb950e6f9617d5690d8aa08a0d08ea78b22fdb7aba2e3609d21b3",
     "0022_runpod_queue.sql": "90795eb6ade1e9b127df951cc26eeccf1252febff49df45b639ebbb4a39ca9c4",
-    "0023_admin_roles_r2_cleanup.sql": "0a818b03e13d9f549b8d44e25965cfa9b48e816c6033788c185b29c4fcc7b703"
+    "0023_admin_roles_r2_cleanup.sql": "0a818b03e13d9f549b8d44e25965cfa9b48e816c6033788c185b29c4fcc7b703",
+    "0024_notifications.sql": "78e08f866133467dfee5189e53f1b983ce492f5b05cb3c61321ae8e62eff4a2b"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 26,
@@ -39,7 +40,7 @@
     "worker/tests/test_licences.py": 4,
     "tests/rls-pitch-c7.spec.ts": 11,
     "tests/score-display.spec.ts": 8,
-    "worker/tests/test_detect_worker.py": 17,
+    "worker/tests/test_detect_worker.py": 18,
     "tests/pitch-polygon.spec.ts": 15,
     "tests/rls-capture-c8.spec.ts": 8,
     "worker/tests/test_pitch.py": 9,
@@ -61,7 +62,8 @@
     "worker/tests/test_studio_pitch_proposal.py": 4,
     "worker/tests/test_studio_publish.py": 3,
     "worker/tests/test_studio_server.py": 16,
-    "worker/tests/test_web_results.py": 9
+    "worker/tests/test_web_results.py": 9,
+    "worker/tests/test_studio_cloud.py": 1
   },
-  "updated_at": "2026-12-06T19:56:49.587Z"
+  "updated_at": "2026-12-06T23:00:07.709Z"
 }

@@ -6,7 +6,7 @@
 
 ---
 
-**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Quota 50 Mo levé par défaut au profit de Cloudflare R2 **5 Go** (`upload-limit.ts`, `local_worker.py`, `publish.py`), architecture de navigation refondue (`PageHeader` retour/fil d’Ariane sur toutes les routes, barre mobile fixe, présélections matériel en 1 clic dans `NewMatch`, écran `/filmer` adaptatif par matériel + barre R2 temps réel), console Super Admin & Studio 2 h / pause-reprise livrés et vérifiés (**63** Vitest locaux, **167** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
+**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Quota R2 **5 Go** par défaut, navigation multi-matériel (`PageHeader`), notifications temps réel (`0024_notifications.sql`, `NotificationBell.tsx` + trigger `jobs`), synchronisation du Studio PC avec le même compte Supabase (`cloud.py`, connexion PWA + publication directe), suivi persistant RunPod Serverless (continue après fermeture de l’app) et sauvegarde immédiate du checkpoint à la pause/interruption livrés et vérifiés (**63** Vitest locaux, **169** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
 
 ## 1. Qui fait quoi
 
