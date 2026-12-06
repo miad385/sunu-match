@@ -297,7 +297,59 @@ class HomographyProjection:
         return out
 
 
-Projection = PoseProjection | HomographyProjection
+class PanoramicProjection:
+    """Projection cylindrique ↔ sol pour vidéos panoramiques ou 2 téléphones assemblés.
+
+    Redresse la courbure horizontale des lignes avant d'appliquer l'homographie plane
+    entre vue redressée et mètres du terrain.
+    """
+
+    def __init__(self, image_to_ground: np.ndarray, width: int, height: int,
+                 focal_px: float, cy_px: float | None = None) -> None:
+        self.h_ig = np.asarray(image_to_ground, dtype=np.float64)
+        self.h_gi = np.linalg.inv(self.h_ig)
+        self.width = int(width)
+        self.height = int(height)
+        self.focal_px = max(100.0, float(focal_px))
+        self.cx_px = self.width / 2.0
+        self.cy_px = self.height / 2.0 if cy_px is None else float(cy_px)
+
+    def unwrap_points(self, px: np.ndarray) -> np.ndarray:
+        """Passe d'un pixel panoramique courbe à son équivalent sténopé plat."""
+        px = np.asarray(px, dtype=np.float64).reshape(-1, 2)
+        theta = np.clip((px[:, 0] - self.cx_px) / self.focal_px, -1.48, 1.48)
+        u = self.cx_px + self.focal_px * np.tan(theta)
+        v = self.cy_px + (px[:, 1] - self.cy_px) / np.cos(theta)
+        return np.column_stack([u, v])
+
+    def wrap_points(self, flat_px: np.ndarray) -> np.ndarray:
+        """Projette un pixel sténopé plat vers l'image panoramique courbe."""
+        pts = np.asarray(flat_px, dtype=np.float64).reshape(-1, 2)
+        theta = np.arctan((pts[:, 0] - self.cx_px) / self.focal_px)
+        u = self.cx_px + self.focal_px * theta
+        v = self.cy_px + (pts[:, 1] - self.cy_px) * np.cos(theta)
+        out = np.column_stack([u, v])
+        out[~np.isfinite(pts).all(axis=1)] = np.nan
+        return out
+
+    def ground_to_image(self, pts_m: np.ndarray) -> np.ndarray:
+        pts = np.asarray(pts_m, dtype=np.float64).reshape(-1, 2)
+        hom = np.column_stack([pts, np.ones(len(pts))]) @ self.h_gi.T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            flat = hom[:, :2] / hom[:, 2:3]
+        flat[np.abs(hom[:, 2]) < 1e-9] = np.nan
+        return self.wrap_points(flat)
+
+    def image_to_ground(self, px: np.ndarray) -> np.ndarray:
+        flat = self.unwrap_points(px)
+        hom = np.column_stack([flat, np.ones(len(flat))]) @ self.h_ig.T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out = hom[:, :2] / hom[:, 2:3]
+        out[np.abs(hom[:, 2]) < 1e-9] = np.nan
+        return out
+
+
+Projection = PoseProjection | HomographyProjection | PanoramicProjection
 
 
 # ── Masque blanc et distance de chanfrein ────────────────────────────────────
@@ -587,15 +639,78 @@ def landmark_reproj_error_px(proj: Projection, landmarks: Sequence[dict]) -> flo
     return float(np.median(np.hypot(*(est - image).T)))
 
 
+def panoramic_from_landmarks(
+    landmarks: Sequence[dict],
+    width: int,
+    height: int,
+) -> PanoramicProjection | None:
+    """Ajuste une projection panoramique cylindrique + homographie (4+ repères)."""
+    import cv2
+
+    if len(landmarks) < 4 or width <= 0 or height <= 0:
+        return None
+    image = np.array([[lm["image"][0], lm["image"][1]] for lm in landmarks], dtype=np.float64)
+    ground = np.array([[lm["ground"][0], lm["ground"][1]] for lm in landmarks], dtype=np.float64)
+    cx = width / 2.0
+
+    def build_candidate(focal_px: float, cy_px: float) -> tuple[PanoramicProjection, float] | None:
+        focal = max(0.35 * width, min(2.0 * width, float(focal_px)))
+        theta = np.clip((image[:, 0] - cx) / focal, -1.48, 1.48)
+        flat = np.column_stack([cx + focal * np.tan(theta), cy_px + (image[:, 1] - cy_px) / np.cos(theta)])
+        h_mat, _ = cv2.findHomography(flat.reshape(-1, 1, 2), ground.reshape(-1, 1, 2), 0)
+        if h_mat is None or not np.all(np.isfinite(h_mat)):
+            return None
+        try:
+            proj = PanoramicProjection(h_mat, width, height, focal, cy_px)
+        except np.linalg.LinAlgError:
+            return None
+        est = proj.ground_to_image(ground)
+        if not np.isfinite(est).all():
+            return None
+        err = float(np.sqrt(np.mean(np.sum((est - image) ** 2, axis=1))))
+        return proj, err
+
+    best_proj: PanoramicProjection | None = None
+    best_err = float("inf")
+    if len(landmarks) == 4:
+        return (built[0] if (built := build_candidate(0.58 * width, height / 2.0)) is not None else None)
+    for alpha in (0.42, 0.50, 0.58, 0.70, 0.85, 1.10, 1.40):
+        for cy_r in (0.35, 0.50, 0.65):
+            cand = build_candidate(alpha * width, cy_r * height)
+            if cand is not None and cand[1] < best_err:
+                best_proj, best_err = cand
+    if best_proj is None:
+        return None
+
+    def obj(params: Sequence[float]) -> float:
+        cand = build_candidate(params[0], params[1])
+        return cand[1] if cand is not None else float("inf")
+
+    opt, _ = _descend(obj, [best_proj.focal_px, best_proj.cy_px], [0.06 * width, 0.06 * height], rounds=6)
+    final = build_candidate(opt[0], opt[1])
+    return final[0] if final is not None else best_proj
+
+
 def prefer_projection_for_landmarks(
     landmarks: Sequence[dict],
     *,
     spot: tuple[float, float, float] | None,
     width: int,
     height: int,
+    capture_profile: str | None = None,
 ) -> tuple[Projection | None, bool]:
-    """Choisit la projection la plus fidèle : sténopé si le poste explique les
-    repères (< 12 px), sinon repli automatique vers l'homographie dès 4 repères."""
+    """Choisit la projection la plus fidèle : panoramique (si profil panoramic ou
+    très grand angle >= 2,2:1), sténopé si le poste explique les repères (< 12 px),
+    sinon repli homographie dès 4 repères."""
+    is_pano = capture_profile == "panoramic" or (width > 0 and height > 0 and width >= 2.2 * height)
+    if is_pano and len(landmarks) >= 4:
+        pano = panoramic_from_landmarks(landmarks, width, height)
+        if pano is not None:
+            h_proj = homography_from_landmarks(landmarks)
+            h_err = landmark_reproj_error_px(h_proj, landmarks) if h_proj is not None else float("inf")
+            p_err = landmark_reproj_error_px(pano, landmarks)
+            if capture_profile == "panoramic" or p_err <= h_err:
+                return pano, True
     pose_proj: PoseProjection | None = None
     pose_err = float("inf")
     if spot is not None and len(landmarks) >= 3:
@@ -709,10 +824,12 @@ class Calibrator:
         fps: float,
         landmarks: Sequence[dict] | None = None,
         sensors: dict | None = None,
+        capture_profile: str | None = None,
     ) -> None:
         self.vm = vm
         self.width, self.height = width, height
         self.fps = max(1e-6, fps)
+        self.capture_profile = capture_profile
         # C10 (D-32) : des repères à PLUSIEURS instants. Chaque repère peut
         # porter « frame » (index d'image du proxy) ; sans « frame », il vaut
         # pour la première image analysée (comportement de C9). Chaque groupe
@@ -728,6 +845,7 @@ class Calibrator:
         self._tmpl_pts = list(zip(_resample(self._tmpl_segs), self._tmpl_segs))
         self._pose: Pose | None = None
         self._h_ig: np.ndarray | None = None      # poste inconnu
+        self._pano: tuple[float, float] | None = None  # (focal_px, cy_px) si panoramique
         self._last_solid = -10**9                 # dernier index calibré par les lignes
         self._last_conf = 0.0
         self._frames: dict[int, FrameCalibration] = {}
@@ -747,11 +865,16 @@ class Calibrator:
         segs_px = [(projection.ground_to_image(pts), meta) for pts, meta in self._tmpl_pts]
         return _chamfer(dist, segs_px, self.width, self.height)
 
+    def _wrap_h(self, h_ig: np.ndarray) -> Projection:
+        if self._pano is not None:
+            return PanoramicProjection(h_ig, self.width, self.height, self._pano[0], self._pano[1])
+        return HomographyProjection(h_ig)
+
     def _projection(self) -> Projection | None:
         if self.vm.spot is not None and self._pose is not None:
             return PoseProjection(self._pose, self.vm.spot, self.width, self.height)
         if self._h_ig is not None:
-            return HomographyProjection(self._h_ig)
+            return self._wrap_h(self._h_ig)
         return None
 
     def _init_locked(self, frame_bgr: np.ndarray,
@@ -780,22 +903,29 @@ class Calibrator:
         return False
 
     def _apply_landmarks(self, lms: Sequence[dict]) -> bool:
-        """Cale la caméra sur un groupe de repères (D-31 : 3 avec poste
-        connu, 4 sinon ; repli homographie si le poste déclaré diverge)."""
+        """Cale la caméra sur un groupe de repères (panoramique, sténopé ou homographie)."""
         from dataclasses import replace
 
         proj, used_homography = prefer_projection_for_landmarks(
             lms, spot=self.vm.spot, width=self.width, height=self.height,
+            capture_profile=self.capture_profile,
         )
         if proj is None:
             return False
         if isinstance(proj, PoseProjection) and not used_homography:
-            self._pose, self._h_ig, self._method = proj.pose, None, "landmarks"
+            self._pose, self._h_ig, self._pano, self._method = proj.pose, None, None, "landmarks"
+            return True
+        if isinstance(proj, PanoramicProjection):
+            if self.vm.spot is not None:
+                self.vm = replace(self.vm, spot=None)
+            self._h_ig, self._pose, self._pano, self._method = (
+                proj.h_ig, None, (proj.focal_px, proj.cy_px), "landmarks"
+            )
             return True
         if isinstance(proj, HomographyProjection):
             if self.vm.spot is not None:
                 self.vm = replace(self.vm, spot=None)
-            self._h_ig, self._pose, self._method = proj.h_ig, None, "landmarks"
+            self._h_ig, self._pose, self._pano, self._method = proj.h_ig, None, None, "landmarks"
             return True
         return False
 
@@ -909,7 +1039,7 @@ class Calibrator:
                                      dist: np.ndarray) -> tuple[np.ndarray, ChamferScore]:
         """Affine une homographie par similitude locale (dx, dy, rotation, échelle)
         sur le masque blanc, sans jamais déformer le plan projectif."""
-        sc0 = self._chamfer_of(HomographyProjection(h_ig), dist)
+        sc0 = self._chamfer_of(self._wrap_h(h_ig), dist)
         if sc0.coverage >= 0.44 and sc0.error_px <= 4.0 and sc0.orientations >= 2:
             return h_ig, sc0
         cx, cy = self.width / 2.0, self.height / 2.0
@@ -936,13 +1066,13 @@ class Calibrator:
             cand = apply_sim(params)
             if cand is None or not np.all(np.isfinite(cand)):
                 return float("inf")
-            return self._chamfer_of(HomographyProjection(cand), dist).score
+            return self._chamfer_of(self._wrap_h(cand), dist).score
 
         x, after = _descend(fn, [0.0, 0.0, 0.0, 0.0], [3.0, 3.0, 0.4, 0.015], rounds=3)
         if after < sc0.score - 1e-6:
             cand = apply_sim(x)
             if cand is not None and np.all(np.isfinite(cand)) and abs(float(np.linalg.det(cand))) > 1e-12:
-                return cand, self._chamfer_of(HomographyProjection(cand), dist)
+                return cand, self._chamfer_of(self._wrap_h(cand), dist)
         return h_ig, sc0
 
     def _correct_on_lines(self, dist: np.ndarray) -> ChamferScore | None:

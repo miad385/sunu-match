@@ -70,13 +70,13 @@ export function HowItWorks() {
               </div>
               <h3 className="mt-3 text-lg font-extrabold text-foreground">
                 {lang === "fr"
-                  ? "2 à 3 téléphones synchronisés par QR Code"
-                  : "2 to 3 smartphones synced via QR Code"}
+                  ? "1 téléphone, 2 en panoramique ou 3 (panoramique + TV)"
+                  : "1 phone, 2 panoramic phones or 3 (panoramic + TV)"}
               </h3>
               <p className="mt-1.5 text-sm text-muted-foreground">
                 {lang === "fr"
-                  ? "Un téléphone maître génère le QR Code, les autres filment la seconde moitié ou un angle but. L’analyse recale les horloges et fusionne les deux vues dans le même radar 2D."
-                  : "One master phone shows a QR code while the others cover the opposite half or behind the goal. The pipeline syncs clocks and merges detections into one 2D radar."}
+                  ? "1 téléphone fixe ou 2 téléphones panoramiques côte à côte produisent une diffusion TV 100 % Follow-Cam + le radar 2D. Ajoute un 3ᵉ téléphone pour l’angle TV/but : SUNU Sync recalcule la ligne du temps et fusionne les vues."
+                  : "1 fixed phone or 2 side-by-side panoramic phones produce 100% AI Follow-Cam TV plus 2D radar. Add a 3rd phone behind the goal or close-up TV angle: SUNU Sync aligns clocks and merges views."}
               </p>
               <svg viewBox="0 0 360 110" className="mt-4 w-full rounded-2xl bg-[#0f3d21] p-2" aria-hidden>
                 <rect x="12" y="14" width="336" height="82" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />

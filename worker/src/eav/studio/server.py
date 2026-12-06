@@ -93,34 +93,47 @@ def frame_jpeg(proxy: Path, t_ms: float, max_width: int = 1280) -> bytes:
 
 
 def preview_segments(venue: dict[str, Any], landmarks: list[dict[str, Any]],
-                     width: int, height: int) -> dict[str, Any]:
-    """Projette le gabarit des lignes avec la pose (ou l'homographie) tirée
-    des repères : l'utilisateur voit tout de suite si les lignes tombent
-    juste. D-31 : 3 repères avec poste connu, 4 sinon (repli homographie si besoin)."""
+                     width: int, height: int, *,
+                     capture_profile: str | None = None) -> dict[str, Any]:
+    """Projette le gabarit des lignes avec la projection choisie (panoramique,
+    sténopé ou homographie) : l'utilisateur voit tout de suite si les lignes
+    tombent juste, y compris les bords courbes d'une vidéo panoramique."""
     from ..calibration import (
+        PanoramicProjection,
         VenueMap,
         marking_segments,
         prefer_projection_for_landmarks,
     )
 
     vm = VenueMap.from_json(venue)
-    need = 3 if vm.spot is not None else 4
+    need = 3 if vm.spot is not None and capture_profile not in {"overhead", "panoramic"} else 4
     if len(landmarks) < need:
         return {"ok": False, "message": f"Il faut au moins {need} repères."}
     proj, used_homography = prefer_projection_for_landmarks(
-        landmarks, spot=vm.spot, width=width, height=height,
+        landmarks, spot=vm.spot, width=width, height=height, capture_profile=capture_profile,
     )
     if proj is None:
         return {"ok": False, "message": "Repères incohérents : recommence."}
+    steps = 10 if isinstance(proj, PanoramicProjection) else 1
     segs = []
     for x1, y1, x2, y2 in marking_segments(vm):
-        a, b = proj.ground_to_image(np.array([[x1, y1], [x2, y2]]))
-        if np.all(np.isfinite(a)) and np.all(np.isfinite(b)):
-            segs.append([round(float(v), 1) for v in (*a, *b)])
+        pts_m = np.column_stack([np.linspace(x1, x2, steps + 1), np.linspace(y1, y2, steps + 1)])
+        pts_px = proj.ground_to_image(pts_m)
+        for i in range(steps):
+            a, b = pts_px[i], pts_px[i + 1]
+            if np.all(np.isfinite(a)) and np.all(np.isfinite(b)):
+                segs.append([round(float(v), 1) for v in (*a, *b)])
     zone = []
     if vm.pitch_polygon_m:
-        pts = proj.ground_to_image(np.array(vm.pitch_polygon_m, dtype=np.float64))
-        zone = [[round(float(x), 1), round(float(y), 1)] for x, y in pts if np.isfinite(x)]
+        poly = list(vm.pitch_polygon_m)
+        for idx in range(len(poly)):
+            p0, p1 = poly[idx], poly[(idx + 1) % len(poly)]
+            pts_px = proj.ground_to_image(
+                np.column_stack([np.linspace(p0[0], p1[0], steps + 1), np.linspace(p0[1], p1[1], steps + 1)])
+            )
+            for x, y in pts_px[:-1]:
+                if np.isfinite(x) and np.isfinite(y):
+                    zone.append([round(float(x), 1), round(float(y), 1)])
     est = proj.ground_to_image(np.array([lm["ground"] for lm in landmarks], dtype=np.float64))
     img = np.array([lm["image"] for lm in landmarks], dtype=np.float64)
     err = np.hypot(*(est - img).T)
@@ -128,7 +141,8 @@ def preview_segments(venue: dict[str, Any], landmarks: list[dict[str, Any]],
         return {"ok": False, "message": "Ces repères ne permettent pas de projeter les lignes."}
     return {"ok": True, "segments": segs, "zone": zone,
             "error_px": round(float(np.median(err)), 1),
-            "used_homography": used_homography}
+            "used_homography": used_homography,
+            "panoramic": isinstance(proj, PanoramicProjection)}
 
 
 def preview_continuity(state: StudioState, body: dict[str, Any]) -> dict[str, Any]:
@@ -153,7 +167,8 @@ def preview_continuity(state: StudioState, body: dict[str, Any]) -> dict[str, An
             end = min(start + round(6 * fps) - 1, last_frame)
             window_marks = [mark for mark in landmarks if start <= int(mark["frame"]) <= end]
             calibrator = Calibrator(venue, width=info["width"], height=info["height"],
-                                    fps=fps, landmarks=window_marks)
+                                    fps=fps, landmarks=window_marks,
+                                    capture_profile=body.get("capture_profile"))
             capture.set(cv2.CAP_PROP_POS_FRAMES, start)
             for index in range(start, end + 1):
                 if not capture.grab():
@@ -190,7 +205,8 @@ def validate_studio_config(state: StudioState, body: dict[str, Any]) -> None:
     groups = validate_configuration(body, state.info["duration_ms"])
     used_homography = False
     for series in groups if mode != "automatic" else []:
-        preview = preview_segments(body["venue"], series, state.info["width"], state.info["height"])
+        preview = preview_segments(body["venue"], series, state.info["width"], state.info["height"],
+                                   capture_profile=body.get("capture_profile"))
         if not preview["ok"] or preview["error_px"] >= 15:
             hint = (" Ajoute un quatrième repère." if len(series) == 3 else " Vérifie les repères de cet instant.")
             seconds = round(series[0]["frame"] / state.info["fps"])
@@ -378,7 +394,8 @@ setInterval(() => void fetch("/api/status").catch(() => {}), 10000);
                     return
                 if url.path == "/api/preview":
                     self._json(preview_segments(body["venue"], body["landmarks"],
-                                                state.info["width"], state.info["height"]))
+                                                state.info["width"], state.info["height"],
+                                                capture_profile=body.get("capture_profile")))
                     return
                 if url.path == "/api/preflight":
                     if state.phase != "setup" or body.get("calibration_mode") == "indicative":
@@ -435,6 +452,17 @@ setInterval(() => void fetch("/api/status").catch(() => {}), 10000);
                                  if str(v) in ("A", "B", "autres")}
                     state.on_teams(overrides)
                     self._json({"ok": True})
+                    return
+                if url.path == "/api/export-tv":
+                    from .followcam import render_follow_cam_mp4
+
+                    studio_json = state.out_dir / "studio.json"
+                    if not studio_json.is_file():
+                        self._json({"ok": False, "message": "Analyse requise avant d’exporter la diffusion TV."}, 409)
+                        return
+                    tv_out = state.out_dir / "ingest" / "follow_tv.mp4"
+                    render_follow_cam_mp4(state.proxy, studio_json, tv_out)
+                    self._json({"ok": True, "url": "ingest/follow_tv.mp4"})
                     return
                 self._json({"error": "introuvable"}, 404)
             except OSError:

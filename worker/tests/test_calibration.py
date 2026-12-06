@@ -630,3 +630,32 @@ def test_homographie_reancrage_apres_coupure(tmp_path_factory) -> None:
     after = [fc for f, fc in result.frames.items() if f >= 96]
     assert after and any(fc.calibrated for fc in after), "ré-ancrage ORB attendu après coupure"
     assert sum(fc.calibrated for fc in after) / len(after) >= 0.7
+
+
+def test_projection_panoramique_redresse_courbure_et_reprojette() -> None:
+    """PanoramicProjection retrouve une géométrie cylindrique (< 1 px d'erreur) et
+    prefer_projection_for_landmarks l'active sur profil panoramic."""
+    from eav.calibration import (
+        PanoramicProjection,
+        landmark_reproj_error_px,
+        panoramic_from_landmarks,
+        prefer_projection_for_landmarks,
+    )
+
+    w, h = 2560, 720
+    # Homographie plane factice terrain 105x68 → vue sténopé centrée
+    h_gi = np.array([
+        [20.0, 0.0, 230.0],
+        [0.0, 6.0, 160.0],
+        [0.0, 0.002, 1.0],
+    ], dtype=np.float64)
+    truth = PanoramicProjection(np.linalg.inv(h_gi), w, h, focal_px=0.55 * w, cy_px=0.45 * h)
+    ground_pts = [(5.0, 5.0), (52.5, 5.0), (100.0, 5.0), (100.0, 63.0), (52.5, 63.0), (5.0, 63.0)]
+    px = truth.ground_to_image(np.array(ground_pts))
+    lms = [{"image": [float(u), float(v)], "ground": [gx, gy]}
+           for (gx, gy), (u, v) in zip(ground_pts, px)]
+    fitted = panoramic_from_landmarks(lms, w, h)
+    assert fitted is not None
+    assert landmark_reproj_error_px(fitted, lms) < 1.0
+    chosen, used_h = prefer_projection_for_landmarks(lms, spot=None, width=w, height=h, capture_profile="panoramic")
+    assert isinstance(chosen, PanoramicProjection) and used_h is True

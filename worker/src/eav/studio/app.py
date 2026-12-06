@@ -31,7 +31,7 @@ APP_ID = "SUNU MATCH Studio"
 IDLE_SECONDS = 60
 SETUP_IDLE_SECONDS = 300
 RENDER_FILES = {"player.html", "rapport.html", "studio.css", "studio-common.js",
-                "studio-data.js", "ingest/proxy.mp4"}
+                "studio-data.js", "ingest/proxy.mp4", "ingest/follow_tv.mp4"}
 
 
 class Cancelled(RuntimeError):

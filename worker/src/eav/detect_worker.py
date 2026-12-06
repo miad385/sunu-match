@@ -474,6 +474,7 @@ def run_detect(
         calibrator = Calibrator(
             venue_map, width=width, height=height, fps=fps,
             landmarks=landmarks, sensors=sensors,
+            capture_profile=declared_profile,
         )
     vram_probe = None
     try:

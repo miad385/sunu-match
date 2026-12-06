@@ -26,7 +26,9 @@
   <label class="choice"><input type="radio" name="area" value="rental"> Une partie d’un grand terrain</label>
   <h3>Caméra</h3>
   <label class="choice reco"><input type="radio" name="cap" value="fixed_wide" checked>
-    Plan fixe, large et en hauteur — recommandé</label>
+    Plan fixe, large et en hauteur — 1 téléphone ou caméra</label>
+  <label class="choice"><input type="radio" name="cap" value="panoramic">
+    Vidéo panoramique ou 2–3 téléphones SUNU Sync (redresse la courbure · diffusion TV 100 %)</label>
   <label class="choice"><input type="radio" name="cap" value="broadcast"> Diffusion, panoramique et zoom</label>
   <label class="choice"><input type="radio" name="cap" value="overhead"> Drone ou vue du dessus</label>
   <label class="choice"><input type="radio" name="cap" value="handheld"> Caméra à la main</label>
@@ -493,7 +495,7 @@ async function preview(explicit = true) {
   $("err").textContent = "Vérification du gabarit…";
   try {
     const response = await fetch("/api/preview", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({venue, landmarks: cur})});
+      body: JSON.stringify({venue, landmarks: cur, capture_profile: profile()})});
     const result = await response.json();
     if (version !== previewVersion) return;
     projection = result;
@@ -634,6 +636,10 @@ fetch("/api/setup").then(function (r) { return r.json(); }).then(async function 
   document.querySelectorAll('input[name="engine"]').forEach(el => {
     el.onchange = () => { $("engineHelp").hidden = el.value !== "runpod" || !el.checked; };
   });
+  if (d.width && d.height && d.width >= 2.15 * d.height && !d.draft && !d.previous_config) {
+    const panoInput = document.querySelector('input[name="cap"][value="panoramic"]');
+    if (panoInput) panoInput.checked = true;
+  }
   if (d.phase !== "setup") { void poll(); return; }
   const requested = (d.format || "").replace("v", "x");
   if (requested in d.formats) $("format").value = requested;

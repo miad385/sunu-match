@@ -209,3 +209,23 @@ def test_page_setup_contient_battement_status(studio):
     html = _get(base + "/setup.html").read().decode("utf-8")
     assert "/api/status" in html
     assert "recalage par homographie" in html
+    assert 'value="panoramic"' in html
+
+
+def test_apercu_panoramique_subdivise_les_courbes_et_followcam(studio):
+    """Un aperçu panoramique renvoie des segments courbes subdivisés, et followcam lisse le cadre."""
+    from eav.calibration import VenueMap, landmark_points
+    from eav.studio.followcam import smooth_camera_centers
+
+    names = landmark_points(VenueMap.from_json(VENUE))
+    pick = ["pitch_corner_1", "pitch_corner_2", "pitch_corner_3", "pitch_corner_4"]
+    lms = [{"frame": 0, "name": k, "image": [names[k][0] * 12, names[k][1] * 3], "ground": list(names[k])}
+           for k in pick]
+    out = preview_segments(VENUE, lms, 2560, 720, capture_profile="panoramic")
+    assert out["ok"] and out["panoramic"] is True
+    assert len(out["segments"]) > 40  # segments subdivisés en courbes
+
+    tl = [{"f": i * 5, "ball": [200 + i * 20, 300, 210 + i * 20, 310]} for i in range(10)]
+    centers = smooth_camera_centers(tl, total_frames=50, src_w=2560, src_h=720, fps=25.0)
+    assert centers.shape == (50, 2)
+    assert centers[-1, 0] > centers[0, 0]
