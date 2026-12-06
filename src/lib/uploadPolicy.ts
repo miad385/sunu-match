@@ -2,11 +2,14 @@ export type UploadMode = 'wifi' | 'mobile' | 'manual'
 type Connection = EventTarget & { type?: string; saveData?: boolean }
 const key = 'sunu.upload.mode'
 
-/** Lit le choix persistant d’envoi. Les anciens choix Wi-Fi restent valables. */
+/** Lit le choix persistant d’envoi. Sans API type réseau (PC/Safari), évite de bloquer en Wi-Fi seul. */
 export function readUploadMode(): UploadMode {
   const value = localStorage.getItem(key)
   if (value === 'wifi' || value === 'mobile' || value === 'manual') return value
-  return localStorage.getItem('wifiOnly') === '0' ? 'mobile' : 'wifi'
+  if (localStorage.getItem('wifiOnly') !== null) {
+    return localStorage.getItem('wifiOnly') === '0' ? 'mobile' : 'wifi'
+  }
+  return connection()?.type ? 'wifi' : 'mobile'
 }
 
 /** Enregistre la politique qui s’applique immédiatement à la file de cet appareil. */

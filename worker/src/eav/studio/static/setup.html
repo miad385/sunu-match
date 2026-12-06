@@ -182,7 +182,14 @@ async function go(n) {
     if (n === 3 && venue.spot && !$("height").checkValidity()) {
       $("height").reportValidity(); return;
     }
-    try { await updateGeometry(); } catch (error) { alert(error.message); return; }
+    try { await updateGeometry(); } catch (error) {
+      const msg = String(error?.message || "");
+      const expired = error instanceof TypeError || msg.includes("Failed to fetch");
+      alert(expired
+        ? "La session du Studio a été fermée (port local arrêté). Rouvre l’accueil Studio (http://127.0.0.1:48763/) et clique sur « Reprendre l’analyse »."
+        : msg);
+      return;
+    }
   }
   step = n;
   document.querySelectorAll(".step").forEach(function (s) { s.classList.remove("on"); });
@@ -648,6 +655,8 @@ async function poll() {
   setTimeout(poll, 1500);
 }
 
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void fetch("/api/status", {cache: "no-store"}).catch(() => {}); });
+window.addEventListener("focus", () => { void fetch("/api/status", {cache: "no-store"}).catch(() => {}); });
 fetch("/api/setup").then(function (r) { return r.json(); }).then(async function (d) {
   info = d; $("vname").textContent = d.video_name || "";
   if (d.engine === "runpod") {

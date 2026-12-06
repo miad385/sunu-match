@@ -24,6 +24,12 @@ export default function NewMatch() {
   const online = navigator.onLine
 
   useEffect(() => {
+    if (owner && !draft.ownerId) {
+      setDraft((d) => (d.ownerId ? d : { ...d, ownerId: owner }))
+    }
+  }, [owner, draft.ownerId])
+
+  useEffect(() => {
     if (!draft.ownerId || draft.saved) return
     try { saveDraft(draft) } catch { setMessage('Brouillon non enregistré. Vérifie le stockage du navigateur.') }
   }, [draft])
@@ -47,7 +53,7 @@ export default function NewMatch() {
     const error = draftError(draft)
     if (error) { setMessage(error); return }
     setBusy(true)
-    const ready = { ...draft, saved: true }
+    const ready = { ...draft, ownerId: draft.ownerId || owner || '', saved: true }
     try {
       saveDraft(ready)
     } catch {
@@ -55,7 +61,15 @@ export default function NewMatch() {
       setBusy(false)
       return
     }
-    if (online) void syncDraft(ready).catch(() => undefined)
+    if (online) {
+      try {
+        await syncDraft(ready)
+      } catch (err) {
+        setMessage((err as { message?: string }).message || 'Synchronisation du match impossible. Vérifie ta connexion et réessaie.')
+        setBusy(false)
+        return
+      }
+    }
     const demoParam = params.get('demo')
     const suffix = demoParam === '5m' || demoParam === '60s' ? '?demo=5m' : ''
     nav(`/match/${ready.id}/filmer${suffix}`)

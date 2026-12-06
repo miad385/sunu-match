@@ -49,7 +49,8 @@ export function newDraft(ownerId: string): FieldDraft {
 export function readDraft(id: string, ownerId: string): FieldDraft | null {
   try {
     const draft = JSON.parse(localStorage.getItem(prefix + id) ?? 'null') as FieldDraft | null
-    return draft?.ownerId === ownerId && draft.id === id ? draft : null
+    if (!draft || draft.id !== id) return null
+    return !draft.ownerId || draft.ownerId === ownerId ? { ...draft, ownerId: ownerId || draft.ownerId } : null
   } catch { return null }
 }
 
@@ -95,16 +96,19 @@ export function draftError(draft: FieldDraft) {
 export async function syncDraft(draft: FieldDraft) {
   const error = draftError(draft)
   if (error) throw new Error(error)
+  const { data: { session } } = await supabase.auth.getSession()
+  const ownerId = session?.user.id ?? draft.ownerId
+  if (!ownerId) throw new Error('Connexion requise pour enregistrer ce match en ligne.')
   const { error: pitchError } = await supabase.from('pitch_profiles').upsert({
     id: draft.pitchId, label: `${draft.format} ${draft.length}×${draft.width} m`,
     length_m: draft.length, width_m: draft.width, marking: draft.marking, surface: draft.surface,
-    is_estimated: draft.estimated || draft.marking === 'none', created_by: draft.ownerId,
+    is_estimated: draft.estimated || draft.marking === 'none', created_by: ownerId,
   }, { onConflict: 'id', ignoreDuplicates: true })
   if (pitchError) throw pitchError
   const { error: matchError } = await supabase.from('matches').upsert({
     id: draft.id, format: draft.format, pitch_profile_id: draft.pitchId, ...draft.map,
     kickoff_at: new Date(draft.kickoff).toISOString(), halves: draft.halves, half_minutes: draft.minutes,
-    owner_id: draft.ownerId, visibility: draft.visibility, status: 'draft',
+    owner_id: ownerId, visibility: draft.visibility, status: 'draft',
   }, { onConflict: 'id', ignoreDuplicates: true })
   if (matchError) throw matchError
   const { error: teamsError } = await supabase.from('match_teams').upsert(

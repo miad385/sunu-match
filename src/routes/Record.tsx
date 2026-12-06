@@ -54,6 +54,10 @@ export default function Record() {
   }, [matchId, owner])
 
   useEffect(() => {
+    if (online && owner) void syncQueuedMatch(matchId, owner).catch(() => undefined)
+  }, [matchId, owner, online])
+
+  useEffect(() => {
     void refresh()
     const timer = window.setInterval(() => {
       void refresh()
@@ -228,6 +232,7 @@ export default function Record() {
   }
 
   async function goal(side: 'A' | 'B') {
+    await syncQueuedMatch(matchId, owner).catch(() => undefined)
     const { error: problem } = await supabase.rpc('add_manual_event', {
       p_match: matchId, p_t_ms: elapsed * 1000, p_type: 'goal', p_side: side, p_half: half,
     })
@@ -330,9 +335,17 @@ export default function Record() {
         {mode === 'wifi' && online && !canUpload() && <p className="text-white/65">
           Wi-Fi non confirmé par le navigateur. Les vidéos restent ici. Si tu as vérifié le réseau, tu peux choisir l’envoi manuel.
         </p>}
-        {hasWork && <button className="btn-ghost w-full" disabled={!online || activeUpload || (mode === 'wifi' && !canUpload())}
+        {hasWork && <button className="btn-ghost w-full" disabled={!online || activeUpload}
           onClick={async () => {
-            try { await processQueue({ manual: true, matchId, onProgress: ({ percent }) => setProgress(percent) }) }
+            setError('')
+            try {
+              if (mode === 'wifi' && !canUpload()) {
+                setMode('mobile')
+                setUploadMode('mobile')
+              }
+              await syncQueuedMatch(matchId, owner)
+              await processQueue({ manual: true, matchId, onProgress: ({ percent }) => setProgress(percent) })
+            }
             catch (err) { setError((err as Error).message) }
             finally { setProgress(null); await refresh() }
           }}>Envoyer ou reprendre maintenant</button>}

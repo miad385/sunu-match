@@ -29,7 +29,7 @@ REPO = Path(__file__).resolve().parents[4]
 LOG = logging.getLogger(__name__)
 APP_ID = "SUNU MATCH Studio"
 IDLE_SECONDS = 60
-SETUP_IDLE_SECONDS = 300
+SETUP_IDLE_SECONDS = 7200
 RENDER_FILES = {"player.html", "rapport.html", "studio.css", "studio-common.js",
                 "studio-data.js", "ingest/proxy.mp4", "ingest/follow_tv.mp4"}
 

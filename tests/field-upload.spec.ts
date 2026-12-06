@@ -18,3 +18,22 @@ describe('Politique réseau de l’Alpha terrain', () => {
     expect(uploadAllowed('mobile', false, 'wifi', false, true)).toBe(false)
   })
 })
+
+import { readUploadMode } from '../src/lib/uploadPolicy'
+
+describe('Choix par défaut selon navigateur', () => {
+  it('choisit mobile par défaut si NetworkInformation.type est absent', () => {
+    const store = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => { store.set(k, v) },
+      },
+    })
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} })
+    expect(readUploadMode()).toBe('mobile')
+    store.set('sunu.upload.mode', 'wifi')
+    expect(readUploadMode()).toBe('wifi')
+  })
+})
