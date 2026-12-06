@@ -5,6 +5,7 @@ import { useApp } from './store'
 import { startQueueWatcher } from './lib/upload'
 import AdminBanner from './components/AdminBanner'
 import InstallPwa from './components/InstallPwa'
+import { NotificationBell } from './components/NotificationBell'
 import Home from './routes/Home'
 import Login from './routes/Login'
 // Chargement à la demande : un visiteur qui arrive sur l'accueil en 3G ne doit
@@ -66,6 +67,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <Link to="/demo" className={`hidden sm:inline-flex ${navClass('/demo')}`}>Démo IA</Link>
             <Link to="/inviter" className={`hidden md:inline-flex ${navClass('/inviter')}`}>Inviter</Link>
             {isSuper && <Link to="/admin" className={`hidden sm:inline-flex ${navClass('/admin')}`}>Admin</Link>}
+            <NotificationBell userId={session.user.id} />
             <button onClick={() => void signOut()} className="ml-1 rounded-full border border-white/10 px-3 py-1.5 text-xs sm:text-sm text-white/65 hover:bg-white/5 hover:text-white">
               Déconnexion
             </button>
