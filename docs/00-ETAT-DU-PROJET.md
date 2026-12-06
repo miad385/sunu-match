@@ -1,5 +1,7 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**06/12/2026 — Correctifs Studio (homographie/timeout/repères) et convertisseur SoccerTrack v2.** Sur `codex/alpha-terrain` (`57d0048`, `0d210a9`), la cause racine du « Failed to fetch » (`server.py` sans battement `/api/status` sur `/setup.html` + `IDLE_SECONDS = 60` dans `app.py`) et du blocage à `145,3 px` avec un `spot` mal placé (`prefer_projection_for_landmarks` + repli homographie à `2,7 px` dans `calibration.py` / `server.py`, schéma avec marge tribune 20 m + nettoyage instants incomplets dans `setup.html`) a été corrigée et vérifiée sur le brouillon réel `videoplayback_20261205-2254` (**30/30** en préflight, **100 %** sur `00:26`–`01:26`). `worker/runpod/soccertrack.py` convertit désormais les annotations GSR JSON / MOT CSV de SoccerTrack v2 en manifeste `benchmark.py`. Suites vertes : **56** Vitest locaux, **155** pytest hors GPU, `ruff` et `build` PWA verts.
+
 **05/12/2026 (soir) — Fiabilisation recalage/ballon/hors-terrain, parité PWA et rattachement privé.** Sur `codex/alpha-terrain` (`905761d`, `3c9a930`, `ea4af9f`), le lot Codex interrompu a été finalisé et testé, puis le recalage sans `spot` (masque blanc adaptatif top-hat, similitude sur lignes, ré-ancrage ORB), l'exclusion IoU sous ByteTrack, le tuilage ballon ciblé et la continuité ballon ont été livrés. Vérifié sur extrait réel de 45 s (`videoplayback.mp4` 1080p sur RTX 4070) : **564/564** images recalées (médiane **1,37 px**), **7,72 %** hors terrain exclus (**21** joueurs/image), ballon au sol **53,4 %** (**144,94 s** GPU). Parité PWA (`AnalysisSection`, `MatchReport`) et `eav.studio.publish` ajoutés. Suites vertes : **56** Vitest locaux, **150** pytest hors GPU. Reste à relancer les 99 min complètes, exécuter la recette mobile/admin et pousser/déployer l'aperçu Netlify.
 
 **05/12/2026 — Première analyse intégrale à cadence de suivi.** Le Studio a terminé le match de 99 min 27 s en environ 2 h 30 sur le PC. Il a produit un lecteur et un rapport. 26 images sur 74 591 sont recalées, toutes sur les deux premières secondes. Le ballon apparaît dans 31,29 % des images analysées et aucune position au sol n’est disponible. Le rapport est indicatif. Voir les mesures et les correctifs proposés dans la [passation](relais/PASSATION.md#05122026--recette-intégrale-du-studio).
@@ -21,7 +23,7 @@
 **Piste en ligne, cycle C12 (branche `c12-web`).** Résultats d'analyse sur la fiche du match (lecteur, stats en direct, radar 2D, rapport, corrections d'équipe, repères en ligne). Migration 0021 écrite et vérifiée hors base, à appliquer par Miad (`scripts/c12-appliquer-0021.ps1`). Voir la [passation C12](relais/PASSATION.md#plan-c12--état-prouvé-et-suite-piste-en-ligne).
 
 **Studio local, cycle C11.** Le mode CI local D-36, le lanceur Windows et l’écran « Le match » sont sur `c10-studio`. L’accueil Edge est vérifié. Les essais GPU sur les vidéos réelles reprennent à J3. Voir la [passation C11](relais/PASSATION.md#plan-c11).
-**Dernière mise à jour** 05/12/2026 (Dakar) · **Dépôt** `miad385/sunu-match` · **Branche** `codex/alpha-terrain`
+**Dernière mise à jour** 06/12/2026 (Dakar) · **Dépôt** `miad385/sunu-match` · **Branche** `codex/alpha-terrain`
 
 > Ce fichier détaille l’avancement. Pour reprendre un cycle, lire d’abord
 > `RELAIS.md` puis `docs/relais/PASSATION.md`. Mettre cette page à jour en fin
