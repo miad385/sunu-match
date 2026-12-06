@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { CaptureProfileQuestion } from '../components/CaptureProfileQuestion'
 import { SegmentedRecorder, detectPlatform, type RecorderState } from '../lib/capture'
 import { captureSensors } from '../lib/captureSensors'
@@ -20,6 +20,8 @@ const modeLabels: Record<UploadMode, string> = {
 /** Filme ou importe sur l'appareil et reprend les segments après une fermeture. */
 export default function Record() {
   const { id: matchId = '' } = useParams<{ id: string }>()
+  const [params] = useSearchParams()
+  const isDemoLimit = params.get('demo') === '5m' || params.get('demo') === '60s'
   const { session, offlineOwnerId } = useApp()
   const owner = session?.user.id ?? offlineOwnerId ?? ''
   const [platform] = useState(detectPlatform)
@@ -187,10 +189,38 @@ export default function Record() {
     setWorking(true)
     setError('')
     try {
+      // Détection automatique de la durée et du ratio (panoramique vs plan large) avant envoi.
+      const meta = await new Promise<{ durationMs: number; width: number; height: number }>((resolve) => {
+        const probe = document.createElement('video')
+        const url = URL.createObjectURL(file)
+        probe.preload = 'metadata'
+        probe.onloadedmetadata = () => {
+          URL.revokeObjectURL(url)
+          resolve({
+            durationMs: Number.isFinite(probe.duration) ? Math.round(probe.duration * 1000) : 0,
+            width: probe.videoWidth || 0,
+            height: probe.videoHeight || 0,
+          })
+        }
+        probe.onerror = () => {
+          URL.revokeObjectURL(url)
+          resolve({ durationMs: 0, width: 0, height: 0 })
+        }
+        probe.src = url
+      })
+      if (isDemoLimit && meta.durationMs > 300_000) {
+        setError('En mode démo, l’extrait est limité à 5 minutes maximum.')
+        return
+      }
       const details = blank(draft?.source ?? 'phone_upload')
+      if (meta.width > 0 && meta.height > 0 && meta.width >= 2.15 * meta.height) {
+        details.camera = 'multi_cam'
+      } else if (details.camera === 'unknown') {
+        details.camera = 'fixed_wide'
+      }
       remember(details)
       const ext = file.name.split('.').pop()?.toLowerCase().match(/^(mp4|webm|mov|m4v|mkv)$/)?.[0] ?? 'mp4'
-      await saveVideoPart(details, file, Date.now(), 0, ext)
+      await saveVideoPart(details, file, Date.now(), meta.durationMs, ext)
       if (current.current) await finish(current.current)
     } catch (err) {
       setError(`Impossible d’enregistrer la copie sur cet appareil. ${(err as Error).message}`)

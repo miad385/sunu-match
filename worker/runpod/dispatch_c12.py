@@ -70,13 +70,17 @@ def process_recording(jobs, s3, media, job):
         payload = None
         if remote_id is None:
             rec = jobs.select("recordings", {"id": recording_id, "match_id": match_id},
-                              "status,proxy_uri,capture_profile")[0]
-            if rec["status"] != "ready" or rec["proxy_uri"] != f"proxies/{prefix}/proxy.mp4":
-                raise ValueError("Aperçu privé indisponible")
-            proxy = directory / "proxy.mp4"
-            media.download_object("proxies", prefix + "/proxy.mp4", proxy)
-            source = attempt + "proxy.mp4"
-            s3.upload_file(str(proxy), os.environ["SUNU_R2_INPUT_BUCKET"], source)
+                              "status,proxy_uri,raw_uri,capture_profile")[0]
+            raw_uri = rec.get("raw_uri") or ""
+            if raw_uri.startswith("r2://"):
+                source = raw_uri[5:]
+            else:
+                if rec["status"] != "ready" or rec["proxy_uri"] != f"proxies/{prefix}/proxy.mp4":
+                    raise ValueError("Aperçu privé indisponible")
+                proxy = directory / "proxy.mp4"
+                media.download_object("proxies", prefix + "/proxy.mp4", proxy)
+                source = attempt + "proxy.mp4"
+                s3.upload_file(str(proxy), os.environ["SUNU_R2_INPUT_BUCKET"], source)
             payload = payload_for(s3, source, attempt,
                                   analysis_options(jobs, match_id, recording_id, rec["capture_profile"]))
 

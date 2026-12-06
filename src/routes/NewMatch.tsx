@@ -56,8 +56,11 @@ export default function NewMatch() {
       return
     }
     if (online) void syncDraft(ready).catch(() => undefined)
-    nav(`/match/${ready.id}/filmer`)
+    const demoParam = params.get('demo')
+    const suffix = demoParam === '5m' || demoParam === '60s' ? '?demo=5m' : ''
+    nav(`/match/${ready.id}/filmer${suffix}`)
   }
+  const demoMode = params.get('demo') === '5m' || params.get('demo') === '60s'
 
   return (
     <div className="space-y-5">
@@ -65,6 +68,14 @@ export default function NewMatch() {
         <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-white/55">Étape {step + 1} sur {stages.length}</p>
         <h1 className="text-3xl font-bold">Nouveau match</h1>
         <p className="mt-1 text-sm text-white/70">{online ? 'Brouillon sauvegardé sur cet appareil.' : 'Hors ligne · le match est enregistré sur cet appareil.'}</p>
+        {demoMode && (
+          <p className="mt-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+            Mode démo rapide actif (extrait jusqu’à 5 min · sauvegarde Cloudflare R2 et traitement GPU RunPod).
+          </p>
+        )}
+        <p className="mt-2 text-xs text-white/55">
+          Automatisation par défaut : le cadrage (dont panoramique 180°), les lignes du terrain et les couleurs d’équipes sont détectés automatiquement après l’import.
+        </p>
       </header>
       <nav aria-label="Étapes de création" className="grid grid-cols-3 gap-2">
         {stages.map((name, i) => <button type="button" key={name} aria-current={i === step ? 'step' : undefined}

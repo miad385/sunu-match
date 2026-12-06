@@ -10,7 +10,7 @@
  */
 import * as tus from 'tus-js-client'
 import { supabase, resumableUploadUrl } from './supabase'
-import { fileSizeError } from './upload-limit'
+import { r2UploadEnabled, uploadSizeError } from './upload-limit'
 import { canUpload, connection } from './uploadPolicy'
 import { syncQueuedMatch } from './fieldDraft'
 import { readCapture } from './localCapture'
@@ -69,7 +69,7 @@ async function tx<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => ID
 }
 
 export async function enqueueSegment(item: Omit<QueueItem, 'status' | 'attempts'>): Promise<void> {
-  const error = fileSizeError(item.blob?.size ?? item.bytes)
+  const error = uploadSizeError(item.blob?.size ?? item.bytes)
   await tx('readwrite', (s) => s.put({ ...item, status: error ? 'error' : 'pending', attempts: 0, error } satisfies QueueItem))
 }
 
@@ -131,7 +131,7 @@ export async function processQueue(opts?: {
     for (const item of pending) {
       if (!canUpload(opts?.manual)) break
       if (item.ownerId && item.ownerId !== owner) continue
-      const sizeError = item.blob ? fileSizeError(item.blob.size) : null
+      const sizeError = item.blob ? uploadSizeError(item.blob.size) : null
       if (sizeError) {
         if (item.status !== 'error' || item.error !== sizeError) {
           await patchItem(item.id, { status: 'error', error: sizeError })
@@ -145,10 +145,18 @@ export async function processQueue(opts?: {
           prepared.add(item.recordingId)
         }
         if (item.kind !== 'complete' && !item.stored) {
-          const storage = supabase.storage.from(item.bucket)
-          const existing = item.status === 'pending' && item.attempts === 0 ? null : await storage.info(item.path)
-          if (existing?.data?.size !== item.bytes) await uploadOne(item, token, opts?.onProgress, opts?.manual)
-          await patchItem(item.id, { stored: true })
+          const useR2 = r2UploadEnabled() && item.kind !== 'sensors'
+          if (useR2) {
+            const key = await uploadToR2(item, opts?.onProgress, opts?.manual)
+            await patchItem(item.id, { stored: true, bucket: 'r2', path: key })
+            item.bucket = 'r2'
+            item.path = key
+          } else {
+            const storage = supabase.storage.from(item.bucket)
+            const existing = item.status === 'pending' && item.attempts === 0 ? null : await storage.info(item.path)
+            if (existing?.data?.size !== item.bytes) await uploadOne(item, token, opts?.onProgress, opts?.manual)
+            await patchItem(item.id, { stored: true })
+          }
         }
         if (!item.kind) await markSegmentUploaded(item)
         if (item.final || item.kind === 'complete') {
@@ -187,6 +195,54 @@ export async function processQueue(opts?: {
   } finally {
     running = false
   }
+}
+
+async function uploadToR2(
+  item: QueueItem,
+  onProgress?: (p: UploadProgress) => void,
+  manual = false,
+): Promise<string> {
+  if (!item.blob) throw new Error('segment absent du stockage local')
+  const { data, error } = await supabase.functions.invoke('presign-r2-upload', {
+    body: { matchId: item.matchId, recordingId: item.recordingId, path: item.path },
+  })
+  if (error || !data?.url || !data?.key) {
+    throw new Error(error?.message || 'URL Cloudflare R2 indisponible.')
+  }
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const stopIfNeeded = () => { if (!canUpload(manual)) xhr.abort() }
+    window.addEventListener('offline', stopIfNeeded)
+    window.addEventListener('sunu-upload-policy', stopIfNeeded)
+    xhr.open('PUT', String(data.url), true)
+    xhr.setRequestHeader('Content-Type', item.mimeType || 'video/mp4')
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) {
+        onProgress?.({ id: item.id, sent: ev.loaded, total: ev.total, percent: Math.round((ev.loaded / ev.total) * 100) })
+      }
+    }
+    xhr.onload = () => {
+      window.removeEventListener('offline', stopIfNeeded)
+      window.removeEventListener('sunu-upload-policy', stopIfNeeded)
+      if (xhr.status >= 200 && xhr.status < 300) resolve()
+      else reject(new Error(`Envoi R2 refusé (${xhr.status}).`))
+    }
+    xhr.onerror = () => {
+      window.removeEventListener('offline', stopIfNeeded)
+      window.removeEventListener('sunu-upload-policy', stopIfNeeded)
+      reject(new Error('Connexion perdue pendant l’envoi R2.'))
+    }
+    xhr.onabort = () => {
+      window.removeEventListener('offline', stopIfNeeded)
+      window.removeEventListener('sunu-upload-policy', stopIfNeeded)
+      reject(new Error('Envoi mis en pause.'))
+    }
+    xhr.send(item.blob)
+  })
+  if (item.final || item.idx === 0) {
+    await supabase.from('recordings').update({ raw_uri: `r2://${data.key}` }).eq('id', item.recordingId)
+  }
+  return String(data.key)
 }
 
 function uploadOne(
