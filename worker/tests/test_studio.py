@@ -178,3 +178,42 @@ def test_studio_privilegie_ballon_dans_le_terrain_et_continu() -> None:
                         width=1280, height=720, team_features=feats)
     chosen = data["timeline"][1]["ball"]
     assert chosen is not None and chosen[0] > 30.0
+
+
+def test_cluster_teams_separe_deux_equipes_et_arbitre() -> None:
+    """Deux équipes dominantes + un arbitre isolé : l'arbitre reçoit « autres »."""
+    feats = {
+        **{i: np.array([60.0, 100.0, 145.0]) for i in range(1, 6)},   # équipe 1 (vert foncé)
+        **{i: np.array([78.0, 118.0, 105.0]) for i in range(6, 11)},  # équipe 2 (bleu clair)
+        99: np.array([86.0, 145.0, 195.0]),                           # arbitre jaune/noir
+    }
+    weights = {i: 40.0 for i in range(1, 11)} | {99: 25.0}
+    grouped = cluster_teams(feats, weights=weights)
+    assert grouped[99][0] == "autres"
+    assert len({grouped[i][0] for i in range(1, 6)}) == 1
+    assert len({grouped[i][0] for i in range(6, 11)}) == 1
+    assert grouped[1][0] != grouped[6][0]
+
+
+def test_build_studio_filtre_faux_positif_statique_et_interpole_trou_ballon() -> None:
+    """Un faux positif immobile est ignoré ; un trou de 2 images du ballon est comblé."""
+    result = _faux_resultat()
+    frames = result.tracks[0].frames
+    # Déplace le vrai ballon régulièrement dans la zone (proj identité) sauf trou sur 10 et 11.
+    result.ball_detections = [
+        SimpleNamespace(frame=f, conf=0.9, x1=36.0 + 0.5 * k - 0.1, y1=60.0,
+                        x2=36.0 + 0.5 * k + 0.1, y2=60.2)
+        for k, f in enumerate(frames) if k not in (10, 11)
+    ]
+    # Ajoute un faux positif immobile (conf 0.99, loin du ballon en mouvement) sur 20 images.
+    for f in frames[:20]:
+        result.ball_detections.append(SimpleNamespace(frame=f, conf=0.99, x1=52.0, y1=95.0, x2=52.4, y2=95.4))
+    vm = SimpleNamespace(pitch_polygon_m=LOUE_SNBOYS, length_m=105.5, width_m=67.5,
+                         marking_template="full_11", custom_lines=[], pitch_lines=[])
+    feats = {t: np.array([60.0, 200.0, 180.0]) for t in (1, 2, 3)} | \
+            {t: np.array([60.0, 90.0, 160.0]) for t in (4, 5, 6)}
+    data = build_studio(result, proxy=None, venue_map=vm, fps=25.0, step_fps=5.0,
+                        width=1280, height=720, team_features=feats)
+    assert data["timeline"][10]["ball"] is not None
+    assert data["timeline"][11]["ball"] is not None
+    assert data["timeline"][10]["ball"][0] < 48.0

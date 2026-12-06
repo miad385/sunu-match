@@ -190,6 +190,8 @@ class SourceDetector(Detector):
         self.next_index = 0
         self.source = None
         self._last_ball_center: tuple[float, float] | None = None
+        self._last_ball_vel: tuple[float, float] = (0.0, 0.0)
+        self._last_ball_frame: int | None = None
         self._missed_ball_streak = 0
         if not self.capture.isOpened():
             self.close()
@@ -240,27 +242,50 @@ class SourceDetector(Detector):
             elif self.tiled and not any(d.cls == "ball" for d in full) and float(np.median(player_heights)) < 85:
                 tiles: list[tuple[int, int, int, int]] = []
                 if self._last_ball_center is not None and self._missed_ball_streak < 8:
-                    # Fenêtre ciblée autour du dernier ballon vu : 1 passe au lieu de 4.
-                    cx, cy = self._last_ball_center
+                    # Fenêtre ciblée prédite par la vitesse autour du dernier ballon vu.
+                    df = max(1, index - self._last_ball_frame) if self._last_ball_frame is not None else 1
+                    vx, vy = self._last_ball_vel
+                    cx = self._last_ball_center[0] + max(-120.0, min(120.0, vx * df))
+                    cy = self._last_ball_center[1] + max(-90.0, min(90.0, vy * df))
                     tw, th = round(width / 1.85), round(height / 1.85)
                     left = max(0, min(width - tw, round(cx - tw / 2)))
                     top = max(0, min(height - th, round(cy - th / 2)))
                     tiles = [(left, top, left + tw, top + th)]
                 elif self._missed_ball_streak % 3 == 0:
                     tiles = overlapping_quadrants(width, height)
-                for left, top, right, bottom in tiles:
-                    tile = frame[top:bottom, left:right]
-                    full.extend(
-                        scale_detection(d, 1, 1, left, top)
-                        for d in self.detector.infer_batch([tile], [index])
-                        if d.cls == "ball"
-                    )
+                base_conf = getattr(self.detector, "conf", None)
+                if tiles and isinstance(base_conf, (int, float)):
+                    self.detector.conf = min(float(base_conf), 0.22)
+                try:
+                    for left, top, right, bottom in tiles:
+                        tile = frame[top:bottom, left:right]
+                        for d in self.detector.infer_batch([tile], [index]):
+                            if d.cls != "ball":
+                                continue
+                            bw, bh = d.x2 - d.x1, d.y2 - d.y1
+                            if bw <= 0 or bh <= 0 or max(bw, bh) > 56 or max(bw / bh, bh / bw) > 2.2:
+                                continue
+                            full.append(scale_detection(d, 1, 1, left, top))
+                finally:
+                    if tiles and isinstance(base_conf, (int, float)):
+                        self.detector.conf = base_conf
                 if tiles:
                     full = suppress_overlaps(full)
             balls = [d for d in full if d.cls == "ball"]
             if balls:
                 best = max(balls, key=lambda d: d.conf)
-                self._last_ball_center = ((best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0)
+                center = ((best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0)
+                if self._last_ball_center is not None and self._last_ball_frame is not None and index > self._last_ball_frame:
+                    df = index - self._last_ball_frame
+                    if df <= 12:
+                        self._last_ball_vel = (
+                            (center[0] - self._last_ball_center[0]) / df,
+                            (center[1] - self._last_ball_center[1]) / df,
+                        )
+                else:
+                    self._last_ball_vel = (0.0, 0.0)
+                self._last_ball_center = center
+                self._last_ball_frame = index
                 self._missed_ball_streak = 0
             else:
                 self._missed_ball_streak += 1

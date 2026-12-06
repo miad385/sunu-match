@@ -430,3 +430,39 @@ def test_split_by_membership_apparie_boites_lissees_par_iou() -> None:
     mem = MembershipResult(in_match={1: [True], 2: [False]})
     kept, excluded = detect_worker._split_by_membership([d_in, d_out], tracks, mem)
     assert kept == [d_in] and excluded == [d_out]
+
+
+def test_source_detector_reprend_le_ballon_sur_tuile_ciblee(video: Path) -> None:
+    """Lorsque le ballon disparaît 1 image, SourceDetector le cherche sur une tuile
+    prédite avec seuil 0,22 et restaure le seuil initial ensuite."""
+    import numpy as np
+
+    from eav.detect import SourceDetector
+
+    class _StubDet:
+        def __init__(self) -> None:
+            self.conf = 0.35
+            self.confs_seen: list[float] = []
+
+        def infer_batch(self, frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            self.confs_seen.append(float(self.conf))
+            _h, w = frames[0].shape[:2]
+            idx = indices[0]
+            # Image 0 pleine taille : joueurs + ballon ; image 1 : détecte ballon uniquement sur tuile (< pleine largeur)
+            out = [Detection(idx, "player", 0.9, 10, 10, 30, 50)]
+            if idx == 0 or w < 160:
+                out.append(Detection(idx, "ball", 0.28, 30, 30, 38, 38))
+            return out
+
+    inner = _StubDet()
+    sd = SourceDetector(inner, video, proxy_fps=25.0, tiled=True)
+    try:
+        frame = np.zeros((90, 160, 3), dtype=np.uint8)
+        d0 = sd.infer_batch([frame], [0])
+        assert any(d.cls == "ball" for d in d0)
+        d1 = sd.infer_batch([frame], [1])
+        assert any(d.cls == "ball" for d in d1)
+        assert 0.22 in inner.confs_seen
+        assert inner.conf == pytest.approx(0.35)
+    finally:
+        sd.close()

@@ -1059,15 +1059,17 @@ class Calibrator:
             if not np.all(np.isfinite(base_h)):
                 continue
             cand_h, sc = self._correct_homography_on_lines(base_h, dist)
-            if sc.visible < 40 or not math.isfinite(sc.error_px):
+            if sc.visible < 30 or not math.isfinite(sc.error_px):
                 continue
             conf = max(0.0, min(0.95, sc.coverage * (1.0 - sc.error_px / 12.0)))
             if sc.orientations < 2:
                 conf = min(conf, SINGLE_LINE_CONF_CAP)
-            if sc.coverage >= COVERAGE_MIN and sc.error_px <= ERROR_MAX_PX and conf >= CALIBRATED_CONF_MIN:
-                self._h_ig = cand_h
-                self._last_solid, self._last_conf = self._current_index, conf
-                return True, conf, sc.error_px
+            relaxed_ok = _is_manual and int(inl.sum()) >= 20 and sc.coverage >= 0.22 and sc.error_px <= 2 * ERROR_MAX_PX
+            if (sc.coverage >= COVERAGE_MIN and sc.error_px <= ERROR_MAX_PX and conf >= CALIBRATED_CONF_MIN) or relaxed_ok:
+                self._h_ig = base_h if relaxed_ok and sc.coverage < COVERAGE_MIN else cand_h
+                best_conf = max(conf, 0.55 if relaxed_ok else 0.0)
+                self._last_solid, self._last_conf = self._current_index, best_conf
+                return True, best_conf, sc.error_px
         return False, 0.0, float("nan")
 
     def _reinit_around(self, frame_bgr: np.ndarray, index: int,
