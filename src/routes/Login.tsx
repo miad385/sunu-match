@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { sanitizeNextPath } from '../lib/features'
 import { supabase } from '../lib/supabase'
 
 type Method = 'google' | 'email'
@@ -14,7 +15,7 @@ export default function Login() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [params] = useSearchParams()
-  const next = params.get('next') ?? '/'
+  const next = sanitizeNextPath(params.get('next'))
 
   async function signInGoogle() {
     setBusy(true)

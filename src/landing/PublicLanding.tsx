@@ -19,8 +19,9 @@ function PublicPage() {
   const [billing, setBilling] = useState<Billing>("monthly");
 
   useEffect(() => {
-    const anchor = hash ? document.getElementById(hash.slice(1)) : null;
-    if (anchor) anchor.scrollIntoView();
+    const targetId = hash ? hash.slice(1) : pathname === "/demo" ? "demo-interactive" : "";
+    const anchor = targetId ? document.getElementById(targetId) : null;
+    if (anchor) anchor.scrollIntoView({ behavior: "smooth" });
     else window.scrollTo(0, 0);
   }, [hash, pathname]);
 

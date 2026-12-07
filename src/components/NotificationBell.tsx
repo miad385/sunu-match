@@ -137,7 +137,7 @@ export function NotificationBell({ userId }: { userId: string }) {
               onClick={() => void askPermission()}
               className="mt-2 w-full rounded-xl border border-pitch/40 bg-pitch/10 px-2.5 py-1.5 text-left text-[11px] text-emerald-200 hover:bg-pitch/20"
             >
-              Activer les alertes système quand une analyse RunPod se termine →
+              Activer les alertes système quand l’analyse d’un match se termine →
             </button>
           )}
 

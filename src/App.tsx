@@ -1,9 +1,8 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { supabase } from './lib/supabase'
+import { ENABLE_LOCAL_ADMIN } from './lib/features'
+import { useSuperAdmin } from './hooks/useSuperAdmin'
 import { useApp } from './store'
-import { startQueueWatcher } from './lib/upload'
-import AdminBanner from './components/AdminBanner'
 import InstallPwa from './components/InstallPwa'
 import { NotificationBell } from './components/NotificationBell'
 import Home from './routes/Home'
@@ -20,22 +19,13 @@ const Join = lazy(() => import('./routes/Join'))
 const Spaces = lazy(() => import('./routes/Spaces'))
 const Invite = lazy(() => import('./routes/Invite'))
 const AcceptInvite = lazy(() => import('./routes/AcceptInvite'))
-const Admin = lazy(() => import('./routes/Admin'))
+const AdminBanner = ENABLE_LOCAL_ADMIN ? lazy(() => import('./components/AdminBanner')) : null
+const Admin = ENABLE_LOCAL_ADMIN ? lazy(() => import('./routes/Admin')) : null
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
   const loc = useLocation()
-  const [isSuper, setIsSuper] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    if (!session) { setIsSuper(false); return }
-    void (async () => {
-      const { data } = await supabase.from('platform_roles').select('role').eq('profile_id', session.user.id)
-      if (active) setIsSuper((data ?? []).some((r) => (r as { role?: string }).role === 'super_admin'))
-    })()
-    return () => { active = false }
-  }, [session])
+  const { isSuperAdmin: isSuper } = useSuperAdmin()
 
   const isNavActive = (to: string) =>
     to === '/' ? loc.pathname === '/' : loc.pathname === to || loc.pathname.startsWith(to + '/')
@@ -80,7 +70,11 @@ function Shell({ children }: { children: React.ReactNode }) {
           )
         )}
       </header>
-      <AdminBanner />
+      {AdminBanner && (
+        <Suspense fallback={null}>
+          <AdminBanner />
+        </Suspense>
+      )}
       {loc.pathname === '/' && <InstallPwa />}
       <main className="flex-1 px-4 py-5 pb-24 sm:pb-6">{children}</main>
       <footer className="px-4 pb-24 pt-2 text-center text-[11px] text-white/35 sm:pb-6">
@@ -135,7 +129,18 @@ export default function App() {
   useEffect(() => {
     void init()
   }, [init])
-  useEffect(() => startQueueWatcher(), [])
+  useEffect(() => {
+    if (!session && !offlineOwnerId) return
+    let cancelled = false
+    let stop: (() => void) | undefined
+    void import('./lib/upload').then((m) => {
+      if (!cancelled) stop = m.startQueueWatcher()
+    })
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [session, offlineOwnerId])
   useEffect(() => {
     const refresh = () => setOnline(navigator.onLine)
     window.addEventListener('online', refresh)
@@ -171,7 +176,10 @@ export default function App() {
         <Route path="/espaces" element={<Protected><Spaces /></Protected>} />
         <Route path="/inviter" element={<Protected><Invite /></Protected>} />
         <Route path="/inviter/:token" element={<AcceptInvite />} />
-        <Route path="/admin" element={<Protected><Admin /></Protected>} />
+        <Route
+          path="/admin"
+          element={Admin ? <Protected><Admin /></Protected> : <Navigate to="/" replace />}
+        />
         <Route path="*" element={<p className="text-white/60">Page introuvable.</p>} />
       </Routes>
       </Suspense>

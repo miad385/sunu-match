@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ENABLE_LOCAL_ADMIN } from '../lib/features'
+import { useSuperAdmin } from '../hooks/useSuperAdmin'
 import { PageHeader } from '../components/PageHeader'
 import { hasRecordingVideo } from '../lib/recordingMedia'
-import { launchAndTrackRunpod, openLocalStudio, pollRunpodJob } from '../lib/studioLauncher'
 import { supabase } from '../lib/supabase'
 import { deleteDraft } from '../lib/fieldDraft'
 import { useApp } from '../store'
@@ -62,10 +63,9 @@ export default function MatchPage() {
   const [controlImages, setControlImages] = useState<string[]>([])
   const [controlDismissed, setControlDismissed] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [isSuperAdmin, setIsSuperAdmin] = useState(false)
-  const [adminActive, setAdminActive] = useState(false)
+  const { isSuperAdmin, adminActive, enableMode } = useSuperAdmin()
   const [superExecMode, setSuperExecMode] = useState<'local' | 'runpod'>('local')
-  const [runpodFps, setRunpodFps] = useState<5 | 10>(10)
+  const [runpodFps, setRunpodFps] = useState<5 | 10>(5)
   const [runpodStatus, setRunpodStatus] = useState<{ ok: boolean; text: string; jobId?: number } | null>(null)
   const [localStudioMsg, setLocalStudioMsg] = useState<string | null>(null)
   const [runpodBusy, setRunpodBusy] = useState(false)
@@ -73,24 +73,6 @@ export default function MatchPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!profileId) { setIsSuperAdmin(false); setAdminActive(false); return }
-    let active = true
-    void (async () => {
-      const { data: roles } = await supabase.from('platform_roles').select('role').eq('profile_id', profileId)
-      const found = (roles ?? []).some((r) => (r as { role?: string }).role === 'super_admin')
-      if (!active) return
-      setIsSuperAdmin(found)
-      if (!found) { setAdminActive(false); return }
-      const { data: sess } = await supabase.from('admin_sessions')
-        .select('kind, revoked_at, expires_at').eq('profile_id', profileId).limit(10)
-      if (!active) return
-      setAdminActive((sess ?? []).some((s) =>
-        s.kind === 'admin' && !s.revoked_at && Date.parse(String(s.expires_at)) > Date.now()))
-    })()
-    return () => { active = false }
-  }, [profileId])
 
   useEffect(() => {
     if (!id) return
@@ -271,14 +253,17 @@ export default function MatchPage() {
   // Synchronisation automatique du statut RunPod lorsque le calcul distant est actif.
   useEffect(() => {
     const jobId = detectJob?.id
-    if (!jobId || detectJob.provider !== 'runpod' || detectJob.status !== 'running' || !isSuperAdmin || !adminActive) return
+    if (!ENABLE_LOCAL_ADMIN || !jobId || detectJob.provider !== 'runpod' || detectJob.status !== 'running' || !isSuperAdmin || !adminActive) return
     let active = true
     const timer = window.setInterval(() => {
       if (!active) return
-      void pollRunpodJob(jobId).then((res) => {
-        if (!active) return
-        setRunpodStatus({ ok: res.ok, text: res.message, jobId })
-      }).catch(() => undefined)
+      void import('../lib/studioLauncher')
+        .then(({ pollRunpodJob }) => pollRunpodJob(jobId))
+        .then((res) => {
+          if (!active) return
+          setRunpodStatus({ ok: res.ok, text: res.message, jobId })
+        })
+        .catch(() => undefined)
     }, 15_000)
     return () => { active = false; window.clearInterval(timer) }
   }, [detectJob?.id, detectJob?.provider, detectJob?.status, isSuperAdmin, adminActive])
@@ -504,7 +489,7 @@ export default function MatchPage() {
         {retryError && (
           <p className="mt-2 text-center text-xs text-red-300">{retryError}</p>
         )}
-        {isSuperAdmin && recording && (
+        {ENABLE_LOCAL_ADMIN && isSuperAdmin && recording && (
           <div className="mt-3 space-y-2 rounded-xl border border-line bg-night p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-white/85">Super Admin · où exécuter le calcul ?</span>
@@ -527,7 +512,9 @@ export default function MatchPage() {
                     type="button"
                     className="btn-primary py-1 text-xs"
                     onClick={() => {
-                      void openLocalStudio(match.id).then((res) => setLocalStudioMsg(res.message))
+                      void import('../lib/studioLauncher')
+                        .then(({ openLocalStudio }) => openLocalStudio(match.id))
+                        .then((res) => setLocalStudioMsg(res.message))
                     }}
                   >
                     Ouvrir le Studio local
@@ -545,10 +532,10 @@ export default function MatchPage() {
                       className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-white"
                       value={runpodFps}
                       disabled={runpodBusy}
-                      onChange={(e) => setRunpodFps(e.target.value === '5' ? 5 : 10)}
+                      onChange={(e) => setRunpodFps(e.target.value === '10' ? 10 : 5)}
                     >
+                      <option value={5}>Éco rapide (5 fps · défaut)</option>
                       <option value={10}>Précision RTX (10 fps)</option>
-                      <option value={5}>Éco rapide (5 fps)</option>
                     </select>
                     {(runpodStatus?.jobId || (detectJob?.id && detectJob.provider?.startsWith('runpod'))) && (
                       <button
@@ -559,9 +546,12 @@ export default function MatchPage() {
                           const targetJob = runpodStatus?.jobId ?? detectJob?.id
                           if (!targetJob) return
                           setRunpodBusy(true)
-                          void pollRunpodJob(targetJob).then((res) => {
-                            setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
-                          }).finally(() => setRunpodBusy(false))
+                          void import('../lib/studioLauncher')
+                            .then(({ pollRunpodJob }) => pollRunpodJob(targetJob))
+                            .then((res) => {
+                              setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
+                            })
+                            .finally(() => setRunpodBusy(false))
                         }}
                       >
                         Actualiser RunPod
@@ -571,26 +561,26 @@ export default function MatchPage() {
                       onClick={() => {
                         setRunpodBusy(true)
                         setRunpodStatus(null)
-                        void launchAndTrackRunpod({
-                          recordingId: recording.id,
-                          sampleFps: runpodFps,
-                          ensureAdmin: async () => {
-                            if (adminActive) return true
-                            const { error: adminErr } = await supabase.rpc('enable_admin_mode', { p_kind: 'admin' })
-                            if (adminErr) return false
-                            setAdminActive(true)
-                            return true
-                          },
-                        }).then((res) => {
-                          setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
-                        }).catch((err) => {
-                          setRunpodStatus({
-                            ok: false,
-                            text: (err as { message?: string }).message ?? 'Impossible de joindre la file RunPod.',
+                        void import('../lib/studioLauncher')
+                          .then(({ launchAndTrackRunpod }) =>
+                            launchAndTrackRunpod({
+                              recordingId: recording.id,
+                              sampleFps: runpodFps,
+                              ensureAdmin: async () => (adminActive ? true : enableMode('admin')),
+                            }),
+                          )
+                          .then((res) => {
+                            setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
                           })
-                        }).finally(() => {
-                          setRunpodBusy(false)
-                        })
+                          .catch((err) => {
+                            setRunpodStatus({
+                              ok: false,
+                              text: (err as { message?: string }).message ?? 'Impossible de joindre la file RunPod.',
+                            })
+                          })
+                          .finally(() => {
+                            setRunpodBusy(false)
+                          })
                       }}>
                       {runpodBusy ? 'Envoi…' : 'Lancer sur RunPod'}
                     </button>

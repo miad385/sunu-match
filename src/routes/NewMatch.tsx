@@ -107,7 +107,7 @@ export default function NewMatch() {
       />
       {demoMode && (
         <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-          Mode démo rapide actif (extrait jusqu’à 5 min · Cloudflare R2 5 Go + GPU RunPod).
+          Mode démo rapide actif (extrait jusqu’à 5 min · Cloudflare R2 5 Go + analyse IA automatique).
         </p>
       )}
       <nav aria-label="Étapes de création" className="grid grid-cols-3 gap-2">
