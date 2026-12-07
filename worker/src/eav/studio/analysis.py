@@ -440,7 +440,7 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     events: list[dict[str, Any]] = []
     segments: list[Any] = []
     if mf is not None and players_m:
-        carrier = carrier_series(ball_m, players_m, max_dist_m=3.2)
+        carrier = carrier_series(ball_m, players_m, max_dist_m=3.2, dt=dt)
         # Comble les micro-coupures de porteur de 1-2 images (dribble ou occultation brève).
         for idx in range(1, len(carrier) - 1):
             if carrier[idx] == NO_CARRIER and carrier[idx - 1] != NO_CARRIER:

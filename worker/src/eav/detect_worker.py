@@ -1352,13 +1352,31 @@ def work_once_gpu(
         landmarks = None
         match_format = None
         match_rows = jobs.select("matches", {"id": job.match_id},
-                                 "venue_pitch_id,camera_spot_id,format")
+                                 "venue_pitch_id,camera_spot_id,format,pitch_profiles(length_m,width_m,marking)")
         if match_rows:
             match_format = match_rows[0].get("format") or None
             pitch_id = match_rows[0].get("venue_pitch_id")
             if pitch_id:
                 venue_map = _venue_map_for_job(
                     jobs, str(pitch_id), match_rows[0].get("camera_spot_id"))
+            if venue_map is None and isinstance(match_rows[0].get("pitch_profiles"), dict):
+                pp = match_rows[0]["pitch_profiles"]
+                lm = float(pp.get("length_m") or 0)
+                wm = float(pp.get("width_m") or 0)
+                if lm > 0 and wm > 0:
+                    mk = str(pp.get("marking") or "full")
+                    tmpl = "half_pitch" if mk == "half" else "none" if mk == "none" else "full_11"
+                    try:
+                        venue_map = VenueMap.from_json({
+                            "length_m": lm,
+                            "width_m": wm,
+                            "marking_template": tmpl,
+                            "custom_lines": [],
+                            "pitch_polygon_m": [[0.0, 0.0], [wm, 0.0], [wm, lm], [0.0, lm]],
+                            "pitch_lines": [],
+                        })
+                    except (KeyError, TypeError, ValueError):
+                        venue_map = None
         rec_cal = jobs.select("recording_calibrations",
                               {"recording_id": job.recording_id},
                               "method,landmarks,reference_ms")

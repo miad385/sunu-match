@@ -45,12 +45,18 @@ def carrier_series(
     ball_m: np.ndarray,
     players_m: dict[int, np.ndarray],
     max_dist_m: float = 2.0,
+    *,
+    dt: float | None = None,
+    max_ball_speed_ms: float = 15.0,
 ) -> np.ndarray:
     """Qui porte le ballon à chaque image.
 
     Le porteur est le joueur le plus proche du ballon sous `max_dist_m`. Au-delà,
     personne ne le porte : c'est une passe en cours, un dégagement, ou le ballon
-    est perdu de vue. On ne devine pas.
+    est perdu de vue. Lorsque `dt` est connu, un ballon filant au-delà de
+    `max_ball_speed_ms` sur une image isolée n'attribue pas de faux contrôle
+    pendant qu'il passe devant un adversaire, et les micro-coupures d'1 image
+    d'un même porteur sont lissées.
     """
     n = len(ball_m)
     out = np.full(n, NO_CARRIER, dtype=np.int64)
@@ -58,6 +64,14 @@ def carrier_series(
         return out
     ids = list(players_m.keys())
     stack = np.stack([players_m[i] for i in ids])  # (P, N, 2)
+    ball_speed = np.zeros(n, dtype=np.float64)
+    if dt is not None and dt > 0 and n >= 2:
+        for t in range(1, n):
+            p0, p1 = ball_m[t - 1], ball_m[t]
+            if np.all(np.isfinite(p0)) and np.all(np.isfinite(p1)):
+                ball_speed[t] = float(np.hypot(p1[0] - p0[0], p1[1] - p0[1])) / dt
+
+    raw = np.full(n, NO_CARRIER, dtype=np.int64)
     for t in range(n):
         b = ball_m[t]
         if not np.all(np.isfinite(b)):
@@ -66,7 +80,22 @@ def carrier_series(
         d = np.where(np.isfinite(d), d, np.inf)
         k = int(np.argmin(d))
         if d[k] <= max_dist_m:
-            out[t] = ids[k]
+            raw[t] = ids[k]
+
+    for t in range(n):
+        if raw[t] == NO_CARRIER:
+            continue
+        if dt is not None and ball_speed[t] > max_ball_speed_ms:
+            same_prev = t > 0 and raw[t - 1] == raw[t]
+            same_next = t + 1 < n and raw[t + 1] == raw[t]
+            if not (same_prev or same_next):
+                continue
+        out[t] = raw[t]
+
+    # Comble une micro-perte d'1 image chez le même porteur pendant un dribble.
+    for t in range(1, n - 1):
+        if out[t] == NO_CARRIER and out[t - 1] != NO_CARRIER and out[t - 1] == out[t + 1]:
+            out[t] = out[t - 1]
     return out
 
 
@@ -206,6 +235,12 @@ def detect_shots(
     """
     events: list[Event] = []
     goals = {"A": np.array([length_m, width_m / 2.0]), "B": np.array([0.0, width_m / 2.0])}
+    # Adapte le seuil de vitesse et la portée aux terrains réduits (5c5/7c7/8v8).
+    scale = max(0.62, min(1.0, length_m / 105.0))
+    eff_min_speed = min_speed_ms * scale
+    eff_max_dist = min(max_distance_m, max(24.0, length_m * 0.45))
+    goal_w = min(7.32, width_m * 0.14)
+    corridor_pad = 4.0
     lookback = max(1, round(0.6 / dt))
     cooldown = 0
     for t in range(1, len(ball_m)):
@@ -217,7 +252,7 @@ def detect_shots(
             continue
         v = (p1 - p0) / dt
         speed = float(np.hypot(v[0], v[1]))
-        if speed < min_speed_ms:
+        if speed < eff_min_speed:
             continue
 
         # Signe de frappe n°1 : un joueur portait le ballon juste avant.
@@ -243,11 +278,17 @@ def detect_shots(
         target = goals[side]
         to_goal = target - p0
         dist = float(np.hypot(to_goal[0], to_goal[1]))
-        if dist > max_distance_m or dist < 0.5:
+        if dist > eff_max_dist or dist < 0.5:
             continue
-        # Alignement entre la vitesse du ballon et la direction du but.
+        # Alignement entre la vitesse du ballon et la direction du but, ou trajectoire visant le couloir de cage.
         cos = float(np.dot(v, to_goal) / (speed * dist))
-        if cos < 0.8:
+        aims_goal_line = False
+        if abs(v[0]) > 1e-6 and ((side == "A" and v[0] > 0) or (side == "B" and v[0] < 0)):
+            time_to_line = (target[0] - p0[0]) / v[0]
+            if time_to_line > 0:
+                y_at_line = p0[1] + v[1] * time_to_line
+                aims_goal_line = (target[1] - goal_w / 2.0 - corridor_pad) <= y_at_line <= (target[1] + goal_w / 2.0 + corridor_pad)
+        if cos < 0.78 and not (cos >= 0.65 and aims_goal_line):
             continue
 
         events.append(

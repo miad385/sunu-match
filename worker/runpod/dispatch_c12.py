@@ -19,21 +19,86 @@ from eav.local_worker import IngestStorage
 from eav.web_results import MAX_WEB_BYTES, publish
 
 
+def _venue_map_from_pitch_profile(profile: dict | None) -> dict | None:
+    """Construit une carte métrique standard depuis pitch_profiles lorsqu'aucun complexe n'est rattaché."""
+    if not isinstance(profile, dict):
+        return None
+    length_m = float(profile.get("length_m") or 0)
+    width_m = float(profile.get("width_m") or 0)
+    if length_m <= 0 or width_m <= 0:
+        return None
+    marking = str(profile.get("marking") or "full")
+    template = "half_pitch" if marking == "half" else "none" if marking == "none" else "full_11"
+    return {
+        "length_m": length_m,
+        "width_m": width_m,
+        "marking_template": template,
+        "custom_lines": [],
+        "pitch_polygon_m": [[0.0, 0.0], [width_m, 0.0], [width_m, length_m], [0.0, length_m]],
+        "pitch_lines": [],
+    }
+
+
+def _venue_map_options(jobs, match: dict) -> dict | None:
+    """Reconstruit la carte JSON du complexe (C9) ou se replie sur pitch_profiles."""
+    pitch_id = match.get("venue_pitch_id")
+    if pitch_id:
+        pitches = jobs.select("venue_pitches", {"id": str(pitch_id)}, "field_id,polygon_m,custom_lines")
+        if pitches:
+            pr = pitches[0]
+            fields = jobs.select("venue_fields", {"id": pr["field_id"]}, "length_m,width_m,marking_template,custom_lines")
+            if fields:
+                fr = fields[0]
+                raw = {
+                    "length_m": fr["length_m"],
+                    "width_m": fr["width_m"],
+                    "marking_template": fr.get("marking_template") or "full_11",
+                    "custom_lines": fr.get("custom_lines") or [],
+                    "pitch_polygon_m": pr.get("polygon_m") or [],
+                    "pitch_lines": pr.get("custom_lines") or [],
+                }
+                spot_id = match.get("camera_spot_id")
+                if spot_id:
+                    spots = jobs.select("venue_camera_spots", {"id": str(spot_id)}, "x_m,y_m,height_m")
+                    if spots:
+                        raw["spot"] = {
+                            "x_m": spots[0]["x_m"],
+                            "y_m": spots[0]["y_m"],
+                            "height_m": spots[0].get("height_m") or 1.6,
+                        }
+                return raw
+    return _venue_map_from_pitch_profile(match.get("pitch_profiles"))
+
+
 def analysis_options(jobs, match_id, recording_id, profile):
-    """Construit la configuration à partir des repères et dimensions saisis."""
-    matches = jobs.select("matches", {"id": match_id}, "format,pitch_profiles(length_m,width_m)")
+    """Construit la configuration à partir des repères, cartes et dimensions saisis."""
+    matches = jobs.select(
+        "matches",
+        {"id": match_id},
+        "format,venue_pitch_id,camera_spot_id,pitch_profiles(length_m,width_m,marking)",
+    )
     match = matches[0] if matches else {}
     corners = jobs.select("pitch_calibrations", {"recording_id": recording_id},
                           "strategy,polygon,reference_ms")
     calibration = corners[0] if corners else {}
+    rec_cal = jobs.select("recording_calibrations", {"recording_id": recording_id},
+                          "landmarks,reference_ms")
+    landmarks = rec_cal[0].get("landmarks") if rec_cal else None
+    reference_ms = (rec_cal[0].get("reference_ms") if rec_cal else None) or calibration.get("reference_ms") or 0
+    venue_map = _venue_map_options(jobs, match)
     fixed = profile == "fixed_wide"
     polygon = calibration.get("polygon") if calibration.get("strategy") == "polygon" else None
-    return {"precision": "fp16", "sample_fps": 5, "web_results": True,
+    opts = {"precision": "fp16", "sample_fps": 5, "web_results": True,
             "camera": "fixed" if fixed else "moving", "polygon": polygon,
             "roi": True, "tiles": True, "tiles_require_roi": fixed and bool(polygon),
             "tile_every": 3, "batch_size": 4,
-            "reference_ms": calibration.get("reference_ms") or 0,
+            "reference_ms": reference_ms,
             "pitch": match.get("pitch_profiles") or {}, "match_format": match.get("format")}
+    if venue_map:
+        opts["venue_map"] = venue_map
+    if landmarks:
+        opts["landmarks"] = landmarks
+    return opts
 
 
 def publish_results(s3, media, prefix, attempt, directory):
