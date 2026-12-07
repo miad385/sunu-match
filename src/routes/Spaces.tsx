@@ -3,6 +3,13 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
 import { loadMySpaces, spaceLabel, type SpaceOption } from '../lib/roles'
+import {
+  fetchMyProfile,
+  loadMyRefereeMatches,
+  refereeLevelLabel,
+  type MyProfile,
+  type RefereeMatchSummary,
+} from '../services/profileService'
 
 /* Libellés français des rôles (docs/09). */
 const ROLE_LABEL: Record<string, string> = {
@@ -27,7 +34,7 @@ export default function Spaces() {
   const [spaces, setSpaces] = useState<SpaceOption[]>([])
   const [loading, setLoading] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
-  const [newKind, setNewKind] = useState<'org' | 'team' | 'competition'>('org')
+  const [newKind, setNewKind] = useState<'org' | 'team' | 'competition' | 'profile'>('org')
   const [newName, setNewName] = useState('')
   const [newSubkind, setNewSubkind] = useState('club')
   const [newCity, setNewCity] = useState('')
@@ -113,7 +120,10 @@ export default function Spaces() {
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/profil" className="btn-ghost min-h-[42px] px-4 text-sm">
+            Mon profil
+          </Link>
           <button
             type="button"
             onClick={() => { setCreateOpen((v) => !v); setCreateMsg(null) }}
@@ -137,8 +147,9 @@ export default function Spaces() {
         <form onSubmit={(event) => void onCreateSpace(event)} className="card space-y-4 border-pitch/40">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">Nouveau club, équipe ou compétition</h2>
-            <div className="inline-flex rounded-xl border border-line bg-night p-1 text-xs">
+            <div className="flex flex-wrap gap-1 rounded-xl border border-line bg-night p-1 text-xs">
               {([
+                ['profile', 'Profil Joueur / Arbitre', 'player'],
                 ['org', 'Club / Organisation', 'club'],
                 ['team', 'Équipe', 'club'],
                 ['competition', 'Compétition', 'tournament'],
@@ -155,6 +166,17 @@ export default function Spaces() {
             </div>
           </div>
 
+          {newKind === 'profile' ? (
+            <div className="space-y-3 rounded-xl border border-pitch/30 bg-night/70 p-4 text-sm">
+              <p className="text-white/80">
+                Crée ta <b>fiche Joueur</b> (poste, pied fort, n° favori, visibilité recruteur opt-in) ou active ton <b>rôle d’Arbitre officiel</b> pour recevoir des désignations de match.
+              </p>
+              <Link to="/profil" className="btn-primary inline-flex px-5 text-sm">
+                Configurer mon profil Joueur / Arbitre →
+              </Link>
+            </div>
+          ) : (
+            <>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="label">Nom
               <input
@@ -223,6 +245,8 @@ export default function Spaces() {
               {creating ? 'Création…' : 'Créer cet espace'}
             </button>
           </div>
+            </>
+          )}
         </form>
       )}
 
@@ -257,13 +281,17 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <p className="text-sm text-white/50">{children}</p>
 }
 
-/* ---------- Espace joueur ---------- */
+/* ---------- Espace joueur & arbitre ---------- */
 function PlayerDashboard() {
   const { session } = useApp()
   const [stats, setStats] = useState<Dict[]>([])
+  const [myProfile, setMyProfile] = useState<MyProfile | null>(null)
+  const [refMatches, setRefMatches] = useState<RefereeMatchSummary[]>([])
 
   useEffect(() => {
     if (!session) return
+    void fetchMyProfile(session.user.id).then(setMyProfile)
+    void loadMyRefereeMatches(session.user.id).then(setRefMatches)
     void (async () => {
       // Règle produit n°3 : un joueur lit toujours SES statistiques.
       const { data: lineups } = await supabase
@@ -282,30 +310,84 @@ function PlayerDashboard() {
   }, [session])
 
   return (
-    <Section
-      title="Mes performances récentes"
-      action={<Link to="/" className="text-sm text-pitch">Mes matchs →</Link>}
-    >
-      {stats.length === 0 ? (
-        <Empty>Aucune statistique pour l'instant. Elles apparaîtront après ton premier match analysé.</Empty>
-      ) : (
-        <ul className="space-y-2 text-sm">
-          {stats.map((s) => (
-            <li key={`${s.match_id}-${s.lineup_id}`}>
-              <Link to={`/match/${s.match_id}`} className="flex items-center justify-between rounded border border-line px-3 py-2">
-                <span>
-                  {(s.minutes as number) ?? '—'} min · {(s.goals as number) ?? 0} but(s) ·{' '}
-                  {(s.passes as number) ?? 0} passes
-                </span>
-                <span className="text-xs text-white/50">
-                  confiance {Math.round(((s.confidence as number) ?? 0) * 100)} %
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+    <div className="space-y-4">
+      <Section
+        title="Ma carte Joueur & Arbitre"
+        action={<Link to="/profil" className="btn-primary px-3 py-1 text-xs">Modifier mon profil</Link>}
+      >
+        {myProfile ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <div>
+              <div className="font-semibold text-white">
+                {myProfile.display_name}
+                {myProfile.preferred_shirt_number ? ` · #${myProfile.preferred_shirt_number}` : ''}
+              </div>
+              <div className="text-xs text-white/60">
+                {myProfile.position || 'Poste non renseigné'}
+                {myProfile.city ? ` · ${myProfile.city}` : ''}
+                {myProfile.is_referee ? ` · ${refereeLevelLabel(myProfile.referee_level)}` : ''}
+              </div>
+            </div>
+            <span className="rounded-full border border-line bg-night px-2.5 py-0.5 text-[11px] text-white/65">
+              {myProfile.recruiter_opt_in ? 'Recruteurs : ouvert' : 'Recruteurs : fermé'}
+            </span>
+          </div>
+        ) : (
+          <Empty>Configure ton profil joueur (poste, numéro, pied fort) ou active le rôle arbitre.</Empty>
+        )}
+      </Section>
+
+      {(myProfile?.is_referee || refMatches.length > 0) && (
+        <Section
+          title="Mes matchs à arbitrer"
+          action={<span className="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-xs text-amber-200">{refMatches.length}</span>}
+        >
+          {refMatches.length === 0 ? (
+            <Empty>Aucun match assigné pour le moment. Accepte un lien d’invitation arbitre ou demande à l’organisateur.</Empty>
+          ) : (
+            <ul className="space-y-1.5 text-sm">
+              {refMatches.map((m) => (
+                <li key={m.id}>
+                  <Link to={`/match/${m.id}`} className="flex items-center justify-between rounded border border-amber-400/30 bg-night/50 px-3 py-2">
+                    <span>
+                      {m.kickoff_at ? new Date(m.kickoff_at).toLocaleDateString('fr-FR') : 'Date à venir'} · {m.format} · {m.score_a} – {m.score_b}
+                    </span>
+                    <span className="text-xs text-amber-200">
+                      {m.score_source === 'validated' ? 'Validé ✓' : m.roleLabel}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
       )}
-    </Section>
+
+      <Section
+        title="Mes performances récentes"
+        action={<Link to="/" className="text-sm text-pitch">Mes matchs →</Link>}
+      >
+        {stats.length === 0 ? (
+          <Empty>Aucune statistique pour l'instant. Elles apparaîtront après ton premier match analysé.</Empty>
+        ) : (
+          <ul className="space-y-2 text-sm">
+            {stats.map((s) => (
+              <li key={`${s.match_id}-${s.lineup_id}`}>
+                <Link to={`/match/${s.match_id}`} className="flex items-center justify-between rounded border border-line px-3 py-2">
+                  <span>
+                    {(s.minutes as number) ?? '—'} min · {(s.goals as number) ?? 0} but(s) ·{' '}
+                    {(s.passes as number) ?? 0} passes
+                  </span>
+                  <span className="text-xs text-white/50">
+                    confiance {Math.round(((s.confidence as number) ?? 0) * 100)} %
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </div>
   )
 }
 

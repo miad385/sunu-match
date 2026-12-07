@@ -17,6 +17,7 @@ const MatchPage = lazy(() => import('./routes/Match'))
 const MatchReport = lazy(() => import('./routes/MatchReport'))
 const Join = lazy(() => import('./routes/Join'))
 const Spaces = lazy(() => import('./routes/Spaces'))
+const Profile = lazy(() => import('./routes/Profile'))
 const Invite = lazy(() => import('./routes/Invite'))
 const AcceptInvite = lazy(() => import('./routes/AcceptInvite'))
 const AdminBanner = ENABLE_LOCAL_ADMIN ? lazy(() => import('./components/AdminBanner')) : null
@@ -54,6 +55,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               <span>+ Nouveau</span>
             </Link>
             <Link to="/espaces" className={`hidden sm:inline-flex ${navClass('/espaces')}`}>Espaces</Link>
+            <Link to="/profil" className={`hidden sm:inline-flex ${navClass('/profil')}`}>Profil</Link>
             <Link to="/demo" className={`hidden md:inline-flex ${navClass('/demo')}`}>Démo IA</Link>
             <Link to="/inviter" className={`hidden lg:inline-flex ${navClass('/inviter')}`}>Inviter</Link>
             {isSuper && <Link to="/admin" className={`hidden sm:inline-flex ${navClass('/admin')}`}>Admin</Link>}
@@ -99,13 +101,12 @@ function Shell({ children }: { children: React.ReactNode }) {
           <Link to="/demo" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/demo') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
             <span>Démo IA</span>
           </Link>
-          {isSuper ? (
+          <Link to="/profil" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/profil') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+            <span>Profil</span>
+          </Link>
+          {isSuper && (
             <Link to="/admin" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/admin') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
               <span>Admin</span>
-            </Link>
-          ) : (
-            <Link to="/inviter" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/inviter') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
-              <span>Inviter</span>
             </Link>
           )}
         </nav>
@@ -174,6 +175,7 @@ export default function App() {
         <Route path="/match/:id/filmer" element={<Protected offline><Record /></Protected>} />
         <Route path="/rejoindre" element={<Join />} />
         <Route path="/espaces" element={<Protected><Spaces /></Protected>} />
+        <Route path="/profil" element={<Protected><Profile /></Protected>} />
         <Route path="/inviter" element={<Protected><Invite /></Protected>} />
         <Route path="/inviter/:token" element={<AcceptInvite />} />
         <Route

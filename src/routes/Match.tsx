@@ -11,7 +11,9 @@ import {
 } from '../services/matchService'
 import { PageHeader } from '../components/PageHeader'
 import { MatchStepper } from '../components/MatchStepper'
+import { RefereePanel } from '../components/RefereePanel'
 import { ShareMatchCard } from '../components/ShareMatchCard'
+import { checkRefereeAccess } from '../services/profileService'
 import { StatValue } from '../components/StatValue'
 import { RawMatchVideo } from '../components/RawMatchVideo'
 import { ProxyMatchVideo } from '../components/ProxyMatchVideo'
@@ -105,6 +107,16 @@ export default function MatchPage() {
   const [scoreDraftB, setScoreDraftB] = useState('0')
   const [savingScore, setSavingScore] = useState(false)
   const [scoreMsg, setScoreMsg] = useState<string | null>(null)
+  const [isReferee, setIsReferee] = useState(false)
+
+  useEffect(() => {
+    if (!id || !profileId) { setIsReferee(false); return }
+    let active = true
+    void checkRefereeAccess(id, profileId).then((ok) => {
+      if (active) setIsReferee(ok)
+    })
+    return () => { active = false }
+  }, [id, profileId])
 
   useEffect(() => {
     if (match) {
@@ -610,6 +622,20 @@ export default function MatchPage() {
           </button>
           {scoreMsg && <p role="status" className="text-xs text-emerald-300">{scoreMsg}</p>}
         </form>
+      )}
+
+      {(canWrite || isReferee) && (
+        <RefereePanel
+          matchId={match.id}
+          teamALabel={teamA?.label ?? 'Équipe A'}
+          teamBLabel={teamB?.label ?? 'Équipe B'}
+          scoreA={match.score_a ?? 0}
+          scoreB={match.score_b ?? 0}
+          scoreSource={match.score_source}
+          canWrite={canWrite}
+          isReferee={isReferee}
+          onUpdated={() => { void reload() }}
+        />
       )}
 
       {pitch && radarPoints.length > 0 && (

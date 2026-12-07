@@ -1,0 +1,301 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { PageHeader } from '../components/PageHeader'
+import { useApp } from '../store'
+import {
+  fetchMyProfile,
+  isMinorBirthYear,
+  PLAYER_POSITIONS,
+  REFEREE_LEVEL_OPTIONS,
+  refereeLevelLabel,
+  saveMyProfile,
+  type MyProfile,
+  type PreferredFoot,
+  type RefereeLevel,
+} from '../services/profileService'
+
+const FOOT_LABELS: Record<PreferredFoot, string> = {
+  right: 'Droitier',
+  left: 'Gaucher',
+  both: 'Ambidextre',
+}
+
+/**
+ * Page Mon Profil (`/profil`) : permet de créer et modifier son profil sportif
+ * Joueur (poste, pied fort, n° favori, visibilité recruteur opt-in protégée
+ * pour les mineurs) et d'activer son profil Arbitre officiel.
+ */
+export default function Profile() {
+  const { session } = useApp()
+  const [profile, setProfile] = useState<MyProfile | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    setLoading(true)
+    void fetchMyProfile(session.user.id).then((loaded) => {
+      if (!active) return
+      setProfile(
+        loaded ?? {
+          id: session.user.id,
+          display_name: session.user.email?.split('@')[0] ?? 'Joueur',
+          handle: null,
+          city: null,
+          country: 'SN',
+          birth_year: null,
+          position: null,
+          preferred_foot: null,
+          preferred_shirt_number: null,
+          bio: null,
+          recruiter_opt_in: false,
+          is_referee: false,
+          referee_level: null,
+        },
+      )
+      setLoading(false)
+    })
+    return () => { active = false }
+  }, [session])
+
+  if (!session) return <p className="text-white/50">Connecte-toi pour gérer ton profil.</p>
+  if (loading || !profile) return <p className="text-white/50">Chargement du profil…</p>
+
+  const isMinor = isMinorBirthYear(profile.birth_year)
+  const patch = (next: Partial<MyProfile>) => setProfile((curr) => (curr ? { ...curr, ...next } : curr))
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    setStatusMsg(null)
+    const { error } = await saveMyProfile(profile)
+    setSaving(false)
+    if (error) {
+      setStatusMsg({ ok: false, text: error })
+      return
+    }
+    setStatusMsg({ ok: true, text: 'Profil sportif mis à jour.' })
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        backTo="/espaces"
+        backLabel="Espaces"
+        title="Profil Joueur & Arbitre"
+        subtitle="Complète ta fiche sportive pour réclamer tes stats de match ou arbitrer des rencontres."
+        crumbs={[{ label: 'Espaces', to: '/espaces' }, { label: 'Mon profil' }]}
+        actions={
+          <Link to="/espaces" className="btn-ghost px-3 py-1.5 text-xs">
+            Mes matchs & stats
+          </Link>
+        }
+      />
+
+      {/* Aperçu de la carte sportive */}
+      <section className="card border-pitch/40 bg-gradient-to-br from-emerald-950/70 to-night space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs uppercase tracking-wide text-pitch">Carte SUNU MATCH</div>
+            <h2 className="text-xl font-extrabold text-white">
+              {profile.display_name || 'Joueur'}{' '}
+              {profile.preferred_shirt_number ? (
+                <span className="text-pitch">#{profile.preferred_shirt_number}</span>
+              ) : null}
+            </h2>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <span className="rounded-full border border-pitch/40 bg-pitch/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
+              {profile.position || 'Joueur polyvalent'}
+            </span>
+            {profile.is_referee && (
+              <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
+                {refereeLevelLabel(profile.referee_level)}
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-3 text-xs text-white/65">
+          {profile.city && <span>📍 {profile.city}</span>}
+          {profile.preferred_foot && <span>⚽ Pied : {FOOT_LABELS[profile.preferred_foot]}</span>}
+          <span>
+            {isMinor
+              ? '🔒 Mineur protégé (invisible aux recruteurs)'
+              : profile.recruiter_opt_in
+                ? '👁️ Visible sur demande des recruteurs'
+                : '🔒 Profil fermé aux recruteurs (par défaut)'}
+          </span>
+        </div>
+      </section>
+
+      <form onSubmit={(e) => { void onSubmit(e) }} className="space-y-4">
+        {/* Identité & Profil Joueur */}
+        <section className="card space-y-3">
+          <h2 className="font-semibold">Identité & Profil Joueur</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="label">Nom ou surnom affiché
+              <input
+                className="input mt-1"
+                required
+                minLength={2}
+                maxLength={60}
+                value={profile.display_name}
+                onChange={(e) => patch({ display_name: e.target.value })}
+              />
+            </label>
+            <label className="label">Pseudo (@handle)
+              <input
+                className="input mt-1"
+                maxLength={32}
+                placeholder="ex. moussa10"
+                value={profile.handle ?? ''}
+                onChange={(e) => patch({ handle: e.target.value })}
+              />
+            </label>
+            <label className="label">Ville / Terrain habituel
+              <input
+                className="input mt-1"
+                maxLength={60}
+                placeholder="Ex. Dakar, Pikine, Thiès"
+                value={profile.city ?? ''}
+                onChange={(e) => patch({ city: e.target.value })}
+              />
+            </label>
+            <label className="label">Année de naissance (optionnel)
+              <input
+                type="number"
+                min={1930}
+                max={new Date().getFullYear()}
+                className="input mt-1"
+                placeholder="Ex. 2002"
+                value={profile.birth_year ?? ''}
+                onChange={(e) => {
+                  const val = e.target.value ? Number.parseInt(e.target.value, 10) : null
+                  patch({ birth_year: Number.isFinite(val) ? val : null })
+                }}
+              />
+            </label>
+            <label className="label">Poste principal
+              <select
+                className="input mt-1"
+                value={profile.position ?? ''}
+                onChange={(e) => patch({ position: e.target.value || null })}
+              >
+                <option value="">Choisir un poste…</option>
+                {PLAYER_POSITIONS.map((pos) => (
+                  <option key={pos} value={pos}>{pos}</option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="label">Pied fort
+                <select
+                  className="input mt-1"
+                  value={profile.preferred_foot ?? ''}
+                  onChange={(e) => patch({ preferred_foot: (e.target.value as PreferredFoot) || null })}
+                >
+                  <option value="">—</option>
+                  <option value="right">Droitier</option>
+                  <option value="left">Gaucher</option>
+                  <option value="both">Les deux</option>
+                </select>
+              </label>
+              <label className="label">N° favori
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  inputMode="numeric"
+                  className="input mt-1 text-center"
+                  placeholder="10"
+                  value={profile.preferred_shirt_number ?? ''}
+                  onChange={(e) => {
+                    const num = e.target.value ? Number.parseInt(e.target.value, 10) : null
+                    patch({ preferred_shirt_number: num && num >= 1 && num <= 99 ? num : null })
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          <label className="label">Présentation / Parcours sportif
+            <textarea
+              className="input mt-1"
+              rows={2}
+              maxLength={280}
+              placeholder="Ex. Milieu relayeur Navétanes Dakar, rapide en transition…"
+              value={profile.bio ?? ''}
+              onChange={(e) => patch({ bio: e.target.value })}
+            />
+          </label>
+
+          <div className="rounded-xl border border-line bg-night/60 p-3">
+            <label className="flex items-start gap-2.5 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                disabled={isMinor}
+                checked={isMinor ? false : profile.recruiter_opt_in}
+                onChange={(e) => patch({ recruiter_opt_in: e.target.checked })}
+              />
+              <span>
+                <span className="font-semibold text-white">Ouvrir mes statistiques vérifiées aux recruteurs (Opt-in)</span>
+                <span className="mt-0.5 block text-xs text-white/60">
+                  {isMinor
+                    ? 'Désactivé automatiquement pour les joueurs mineurs (protection CDP Sénégal / RGPD).'
+                    : 'Par défaut, ton profil est strictement fermé. Active cette option si tu acceptes de recevoir des demandes traçables de clubs ou recruteurs.'}
+                </span>
+              </span>
+            </label>
+          </div>
+        </section>
+
+        {/* Profil Arbitre */}
+        <section className="card space-y-3 border-amber-400/30">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">Rôle Arbitre officiel</h2>
+              <p className="text-xs text-white/60">
+                Active ce rôle pour être invité sur des matchs, consigner les cartons/fautes et valider le score officiel.
+              </p>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line bg-night px-3 py-1.5 text-xs font-semibold">
+              <input
+                type="checkbox"
+                checked={profile.is_referee}
+                onChange={(e) => patch({ is_referee: e.target.checked })}
+              />
+              <span>Je suis arbitre</span>
+            </label>
+          </div>
+
+          {profile.is_referee && (
+            <label className="label">Niveau d’arbitrage
+              <select
+                className="input mt-1"
+                value={profile.referee_level ?? 'amateur'}
+                onChange={(e) => patch({ referee_level: e.target.value as RefereeLevel })}
+              >
+                {REFEREE_LEVEL_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </section>
+
+        <button type="submit" disabled={saving} className="btn-primary w-full">
+          {saving ? 'Enregistrement…' : 'Enregistrer mon profil'}
+        </button>
+
+        {statusMsg && (
+          <p role="status" className={`text-sm ${statusMsg.ok ? 'text-emerald-300' : 'text-alert'}`}>
+            {statusMsg.text}
+          </p>
+        )}
+      </form>
+    </div>
+  )
+}

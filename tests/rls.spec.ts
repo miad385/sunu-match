@@ -732,3 +732,66 @@ describe('0026 · Tagging pistes & réclamation joueur (2B)', () => {
     expect(hijack.error).not.toBeNull()
   }, T)
 })
+
+describe('0027 · Profils & Arbitre (3A)', () => {
+  test('seul le responsable ou arbitre assigné enregistre un carton et valide le score', async () => {
+    const anonEvent = await anonC.rpc('record_referee_event', {
+      p_match_id: ids.matchLink,
+      p_t_ms: 120000,
+      p_type: 'card_yellow',
+      p_side: 'A',
+      p_note: 'Test anon',
+    })
+    expect(anonEvent.error).not.toBeNull()
+
+    const outsiderEvent = await outsiderC.rpc('record_referee_event', {
+      p_match_id: ids.matchLink,
+      p_t_ms: 120000,
+      p_type: 'card_yellow',
+      p_side: 'A',
+      p_note: 'Test tiers',
+    })
+    expect(outsiderEvent.error).not.toBeNull()
+
+    const outsiderValidate = await outsiderC.rpc('referee_validate_match', {
+      p_match_id: ids.matchLink,
+      p_score_a: 9,
+      p_score_b: 9,
+    })
+    expect(outsiderValidate.error).not.toBeNull()
+
+    // Le propriétaire peut créer une invitation d'arbitre (my_role_level('match', ...))
+    const inv = await ownerC.rpc('create_invitation', {
+      p_scope_type: 'match',
+      p_scope_id: ids.matchLink,
+      p_role: 'referee',
+      p_max_uses: 1,
+      p_ttl_hours: 24,
+    })
+    expect(inv.error).toBeNull()
+    const invRow = Array.isArray(inv.data) ? inv.data[0] : inv.data
+    const token = (invRow as { token?: string } | null)?.token
+    expect(typeof token).toBe('string')
+
+    const accepted = await playerC.rpc('accept_invitation', { p_token: token! })
+    expect(accepted.error).toBeNull()
+
+    const refCard = await playerC.rpc('record_referee_event', {
+      p_match_id: ids.matchLink,
+      p_t_ms: 600000,
+      p_type: 'card_yellow',
+      p_side: 'B',
+      p_note: 'Antijeu',
+    })
+    expect(refCard.error).toBeNull()
+    expect(typeof refCard.data).toBe('number')
+
+    const refValidate = await playerC.rpc('referee_validate_match', {
+      p_match_id: ids.matchLink,
+      p_score_a: 2,
+      p_score_b: 1,
+    })
+    expect(refValidate.error).toBeNull()
+    expect(refValidate.data).toBe(true)
+  }, T)
+})
