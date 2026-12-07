@@ -11,6 +11,27 @@ import {
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const isPt = (v: unknown): v is Pt => Array.isArray(v) && v.length === 2 && num(v[0]) && num(v[1])
 
+/** Libellés orientés caméra horizontale (But Gauche ↔ But Droit) pour un placement intuitif. */
+const HORIZONTAL_LABELS: Record<string, string> = {
+  corner_nw: 'Coin Haut-Gauche',
+  corner_sw: 'Coin Haut-Droit',
+  corner_se: 'Coin Bas-Droit',
+  corner_ne: 'Coin Bas-Gauche',
+  mid_west: 'Médiane Haut (ligne lointaine)',
+  mid_east: 'Médiane Bas (ligne proche)',
+  center: 'Point Central',
+  circle_north: 'Rond central · Gauche',
+  circle_south: 'Rond central · Droit',
+  circle_west: 'Rond central · Haut',
+  circle_east: 'Rond central · Bas',
+  penalty_north: 'Point penalty Gauche',
+  penalty_south: 'Point penalty Droit',
+}
+
+function horizontalName(key: string): string {
+  return HORIZONTAL_LABELS[key] ?? landmarkLabel(key)
+}
+
 /** Lit la carte du complexe rattachée au match, ou repli sur le profil du terrain (pitch_profiles). */
 async function loadVenue(matchId: string): Promise<VenueGeometry | null> {
   const { data: m } = await supabase.from('matches').select('venue_pitch_id, pitch_profile_id').eq('id', matchId).maybeSingle()
@@ -50,11 +71,27 @@ async function loadVenue(matchId: string): Promise<VenueGeometry | null> {
   return null
 }
 
+/** Ordre recommandé de 4 points facilement visibles sur caméra latérale horizontale. */
+const DEFAULT_HORIZONTAL_ORDER = [
+  'mid_west',
+  'mid_east',
+  'circle_west',
+  'circle_east',
+  'corner_nw',
+  'corner_sw',
+  'corner_se',
+  'corner_ne',
+  'center',
+  'circle_north',
+  'circle_south',
+  'penalty_north',
+  'penalty_south',
+]
+
 /**
- * Repères guidés en ligne (C12 J4) : on choisit un instant de l'aperçu, on
- * touche les repères nommés sur l'image (4 par instant, jamais 3 alignés),
- * on vérifie les lignes projetées, puis on enregistre et la détection repart.
- * Avec une caméra qui bouge, on pose des repères à plusieurs instants (E-050).
+ * Repères guidés en ligne (C12 J4) : terrain horizontal interactif par défaut,
+ * glisser-déplacer fluide lorsque zoomé, mode Agrandir/Plein écran et aperçu
+ * immédiat des lignes dès 4 points.
  */
 export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawUri, onSaved, onClose }: {
   matchId: string
@@ -75,6 +112,8 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
   const [name, setName] = useState('')
   const [quickFilter, setQuickFilter] = useState<'all' | 'corners'>('all')
   const [tool, setTool] = useState<'place' | 'pan'>('place')
+  const [flipVertical, setFlipVertical] = useState(false)
+  const [isExpanded, setIsExpanded] = useState(false)
   const [view, setView] = useState<ViewState>({ zoom: 1, panX: 0, panY: 0 })
   const [hoverIdx, setHoverIdx] = useState(-1)
   const [dragIdx, setDragIdx] = useState(-1)
@@ -107,16 +146,52 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     return () => { active = false }
   }, [matchId, recordingId, proxyUri, rawUri])
 
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isExpanded) setIsExpanded(false)
+    }
+    window.addEventListener('keydown', onEsc)
+    return () => window.removeEventListener('keydown', onEsc)
+  }, [isExpanded])
+
   const names = useMemo(() => (venue ? landmarkPoints(venue) : {}), [venue])
   const visibleNameKeys = useMemo(() => {
-    const keys = Object.keys(names)
-    return quickFilter === 'corners' ? keys.filter((k) => k.startsWith('corner_') || k.startsWith('pitch_corner_')) : keys
+    const ordered = DEFAULT_HORIZONTAL_ORDER.filter((k) => k in names)
+    for (const k of Object.keys(names)) {
+      if (!ordered.includes(k)) ordered.push(k)
+    }
+    return quickFilter === 'corners'
+      ? ordered.filter((k) => k.startsWith('corner_') || k.startsWith('pitch_corner_'))
+      : ordered
   }, [names, quickFilter])
+
   useEffect(() => {
     if (visibleNameKeys.length && (!name || !visibleNameKeys.includes(name))) setName(visibleNameKeys[0])
   }, [visibleNameKeys, name])
-  const current = landmarks.filter((l) => l.t_ms === instant)
+
+  const current = useMemo(
+    () => landmarks.filter((l) => l.t_ms === instant),
+    [landmarks, instant],
+  )
   const instants = [...new Set(landmarks.map((l) => l.t_ms))].sort((a, b) => a - b)
+
+  // Vérification automatique dès que 4 repères sont placés sur l'image courante.
+  useEffect(() => {
+    if (current.length < 4) {
+      setPreview(null)
+      return
+    }
+    const H = fitHomography(current.map((l) => l.ground), current.map((l) => l.image))
+    setPreview(H)
+    if (H) {
+      const err = medianError(H, current.map((l) => l.ground), current.map((l) => l.image))
+      setMessage(
+        err > 15
+          ? `Écart de ${err.toFixed(1)} px : ajuste un repère sur la ligne.`
+          : `Recalage prêt (écart ${err.toFixed(1)} px). Vérifie les lignes blanches puis enregistre.`,
+      )
+    }
+  }, [current])
 
   useEffect(() => {
     const cv = overlay.current
@@ -162,7 +237,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     const focusIdx = dragIdx >= 0 ? dragIdx : hoverIdx
     const focused = focusIdx >= 0 ? current[focusIdx] : null
     if (focused) {
-      const txt = `#${focusIdx + 1} · ${landmarkLabel(focused.name)}`
+      const txt = `#${focusIdx + 1} · ${horizontalName(focused.name)}`
       ctx.font = `bold ${Math.round(12 * z)}px system-ui`
       const tw = ctx.measureText(txt).width + 12 * z
       const bh = 20 * z
@@ -183,8 +258,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     return (
       <div className="card space-y-2 text-sm text-white/70">
         <p>
-          Ce match n’est rattaché à aucun terrain cartographié : les repères en ligne ne sont pas possibles.
-          Rattache le match à un complexe, ou utilise le Studio SUNU MATCH sur le PC.
+          Ce match n’est rattaché à aucun terrain : vérifie les dimensions du terrain dans la fiche du match.
         </p>
         <button type="button" className="btn-ghost" onClick={onClose}>Fermer</button>
       </div>
@@ -225,6 +299,13 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     setView((prev) => zoomAroundAnchor(prev, prev.zoom * factor, r.width / 2, r.height / 2, { width: r.width, height: r.height }))
   }
 
+  const panBy = (dx: number, dy: number) => {
+    const vp = viewportRef.current
+    if (!vp || view.zoom <= 1) return
+    const r = vp.getBoundingClientRect()
+    setView((prev) => ({ ...prev, ...clampPan(prev.panX + dx, prev.panY + dy, r.width, r.height, prev.zoom) }))
+  }
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (instant === null) {
       setMessage('Choisis d’abord une image avec « Poser des repères à cet instant ».')
@@ -248,6 +329,10 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (instant === null) return
     const pan = panRef.current
+    // En mode Placer, glisser avec le doigt ou la souris quand zoomé déplace automatiquement la vue.
+    if (pan && pan.mode === 'click' && view.zoom > 1 && Math.hypot(e.clientX - pan.startX, e.clientY - pan.startY) > 6) {
+      pan.mode = 'pan'
+    }
     if (pan?.mode === 'pan') {
       const vp = viewportRef.current
       const r = vp?.getBoundingClientRect()
@@ -262,7 +347,6 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       const target = current[dragIdx]
       if (target) {
         setLandmarks((prev) => prev.map((l) => (l === target ? { ...l, image: imgPt } : l)))
-        setPreview(null)
       }
       return
     }
@@ -275,16 +359,25 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     panRef.current = null
     if (dragIdx >= 0) { setDragIdx(-1); return }
     if (pan?.mode === 'pan') return
-    if (pan && Math.hypot(e.clientX - pan.startX, e.clientY - pan.startY) > 5) return
+    if (pan && Math.hypot(e.clientX - pan.startX, e.clientY - pan.startY) > 6) return
     if (instant === null || !name || !names[name]) return
     const image = pointerToImage(e)
-    setLandmarks([
+    const updated = [
       ...landmarks.filter((l) => !(l.t_ms === instant && l.name === name)),
       { name, image, ground: names[name], t_ms: instant },
-    ])
+    ]
+    setLandmarks(updated)
+    const placedNames = new Set(updated.filter((l) => l.t_ms === instant).map((l) => l.name))
+    const nextUnplaced = visibleNameKeys.find((k) => k !== name && !placedNames.has(k))
+    if (nextUnplaced) setName(nextUnplaced)
+  }
+
+  const undoLastAtInstant = () => {
+    if (instant === null || current.length === 0) return
+    const lastLm = current[current.length - 1]
+    setLandmarks((prev) => prev.filter((l) => l !== lastLm))
+    setName(lastLm.name)
     setPreview(null)
-    const next = visibleNameKeys[visibleNameKeys.indexOf(name) + 1]
-    if (next) setName(next)
   }
 
   const check = () => {
@@ -317,41 +410,79 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       await supabase.rpc('enqueue_job', { p_match_id: matchId, p_type: 'detect', p_recording_id: recordingId })
     }
     setSaving(false)
+    setIsExpanded(false)
     setMessage(problems.length ? `Enregistré. Ignorés : ${problems.join(' ')}` : 'Enregistré : l’analyse repart avec ces repères.')
     onSaved()
   }
 
+  // Coordonnées horizontales SVG (But Gauche y=0 à gauche ↔ But Droit y=L à droite)
+  const placedMap = new Map(current.map((lm, idx) => [lm.name, idx + 1]))
+  const svgPt = (pt: Pt): [number, number] => {
+    const sx = 10 + (pt[1] / Math.max(1, venue.length_m)) * 190
+    const rawY = pt[0] / Math.max(1, venue.width_m)
+    const sy = 10 + (flipVertical ? 1 - rawY : rawY) * 116
+    return [sx, sy]
+  }
+  const pitchNodes = visibleNameKeys
+    .filter((k) => Boolean(names[k]) && !k.startsWith('pitch_corner_'))
+    .map((k) => ({ key: k, label: horizontalName(k), pt: svgPt(names[k]) }))
+
   return (
-    <section className="card space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">Repères sur l’image</h2>
-        <button type="button" className="text-sm text-white/60 underline" onClick={onClose}>Fermer</button>
+    <section
+      className={
+        isExpanded
+          ? 'fixed inset-0 z-50 flex flex-col gap-3 overflow-y-auto bg-black/95 p-3 sm:p-5'
+          : 'card space-y-3'
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Repères sur l’image ({current.length}/4 min)</h2>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="btn-ghost min-h-[34px] px-2.5 py-1 text-xs"
+            onClick={() => setIsExpanded((v) => !v)}
+          >
+            {isExpanded ? '✕ Réduire' : 'Agrandir / Plein écran'}
+          </button>
+          <button type="button" className="text-sm text-white/60 underline" onClick={onClose}>Fermer</button>
+        </div>
       </div>
+
       <p className="text-xs text-white/60">
-        1. Avance sur une image lisible puis « Poser des repères ». 2. Zoome à la molette ou glisse les pastilles #1..N pour un placement précis.
-        3. « Vérifier les lignes ». Si la caméra bouge, pose des repères à 2 instants.
+        1. Choisis une image claire puis « Poser des repères ». 2. Sélectionne le point sur le <b>terrain horizontal</b> ci-dessous et clique sur la vidéo. 3. Zoome et glisse sur l’image pour ajuster avec précision.
       </p>
+
       {instant !== null && (
         <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-night/80 p-2 text-xs">
           <button type="button" onClick={() => setTool('place')}
-            className={`rounded-lg px-2.5 py-1 font-medium ${tool === 'place' ? 'bg-pitch text-white' : 'text-white/70'}`}>
-            Placer / Ajuster
+            className={`min-h-[34px] rounded-lg px-2.5 font-medium ${tool === 'place' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+            Placer
           </button>
           <button type="button" onClick={() => setTool('pan')}
-            className={`rounded-lg px-2.5 py-1 font-medium ${tool === 'pan' ? 'bg-pitch text-white' : 'text-white/70'}`}>
-            Naviguer
+            className={`min-h-[34px] rounded-lg px-2.5 font-medium ${tool === 'pan' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+            Déplacer
           </button>
-          <button type="button" onClick={() => zoomStep(1.25)} className="rounded-lg border border-line px-2 py-1">+</button>
-          <button type="button" onClick={() => zoomStep(0.8)} className="rounded-lg border border-line px-2 py-1">−</button>
-          <button type="button" onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })} className="rounded-lg border border-line px-2 py-1">
+          <button type="button" onClick={() => zoomStep(1.3)} className="min-h-[34px] rounded-lg border border-line px-2.5 font-bold">+</button>
+          <button type="button" onClick={() => zoomStep(0.75)} className="min-h-[34px] rounded-lg border border-line px-2.5 font-bold">−</button>
+          <button type="button" onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })} className="min-h-[34px] rounded-lg border border-line px-2">
             {Math.round(view.zoom * 100)} %
           </button>
+          {view.zoom > 1 && (
+            <div className="inline-flex items-center gap-1" aria-label="Déplacer la vue zoomée">
+              <button type="button" onClick={() => panBy(80, 0)} className="min-h-[34px] rounded border border-line px-2" title="Gauche">◀</button>
+              <button type="button" onClick={() => panBy(0, 60)} className="min-h-[34px] rounded border border-line px-2" title="Haut">▲</button>
+              <button type="button" onClick={() => panBy(0, -60)} className="min-h-[34px] rounded border border-line px-2" title="Bas">▼</button>
+              <button type="button" onClick={() => panBy(-80, 0)} className="min-h-[34px] rounded border border-line px-2" title="Droite">▶</button>
+            </div>
+          )}
           <button type="button" onClick={() => setQuickFilter((f) => (f === 'all' ? 'corners' : 'all'))}
-            className="ml-auto rounded-lg border border-line px-2.5 py-1 text-white/80">
-            {quickFilter === 'corners' ? '4 Coins uniquement ✓' : 'Filtrer : 4 Coins'}
+            className="ml-auto min-h-[34px] rounded-lg border border-line px-2.5 text-white/80">
+            {quickFilter === 'corners' ? '4 Coins ✓' : '4 Coins'}
           </button>
         </div>
       )}
+
       <div ref={viewportRef} onWheel={handleWheel} className="relative overflow-hidden rounded-2xl border border-line bg-black touch-none select-none">
         <div style={{ transform: `translate(${view.panX}px, ${view.panY}px) scale(${view.zoom})`, transformOrigin: '0 0' }} className="relative">
           {src ? <video ref={video} src={src} controls={instant === null} playsInline preload="metadata" className="block w-full" />
@@ -366,11 +497,78 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
               : `absolute inset-0 h-full w-full ${hoverIdx >= 0 || tool === 'pan' ? 'cursor-grab' : 'cursor-crosshair'}`} />
         </div>
       </div>
+
+      {instant !== null && (
+        <div className="grid gap-3 rounded-xl border border-line bg-night/70 p-3 sm:grid-cols-[220px_1fr] sm:items-center">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] text-white/65">
+              <span>Schéma horizontal (But G ↔ But D)</span>
+              <button
+                type="button"
+                onClick={() => setFlipVertical((f) => !f)}
+                className="rounded border border-line px-1.5 py-0.5 text-[10px] hover:border-white/40"
+              >
+                ↺ Haut/Bas
+              </button>
+            </div>
+            <svg viewBox="0 0 210 136" className="w-full rounded-lg border border-pitch/40 bg-emerald-950/90">
+              <rect x="10" y="10" width="190" height="116" fill="none" stroke="rgba(255,255,255,0.65)" strokeWidth="1.5" />
+              <line x1="105" y1="10" x2="105" y2="126" stroke="rgba(255,255,255,0.55)" strokeWidth="1.2" />
+              <circle cx="105" cy="68" r="16.5" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="1.2" />
+              <rect x="10" y="34" width="28" height="68" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1" />
+              <rect x="172" y="34" width="28" height="68" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1" />
+              {pitchNodes.map((n) => {
+                const selected = n.key === name
+                const numPlaced = placedMap.get(n.key)
+                return (
+                  <g key={n.key} onClick={() => setName(n.key)} className="cursor-pointer">
+                    <circle
+                      cx={n.pt[0]}
+                      cy={n.pt[1]}
+                      r={selected ? 7 : numPlaced ? 6 : 4.5}
+                      fill={selected ? '#22c55e' : numPlaced ? '#facc15' : 'rgba(255,255,255,0.35)'}
+                      stroke={selected ? '#ffffff' : '#052e16'}
+                      strokeWidth={selected ? 1.8 : 1}
+                    />
+                    {numPlaced && (
+                      <text x={n.pt[0]} y={n.pt[1] + 0.5} textAnchor="middle" dominantBaseline="middle" fontSize="6.5" fontWeight="bold" fill="#000">
+                        {numPlaced}
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+            </svg>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs text-white/70">
+              Prochain repère à cliquer sur la vidéo :
+              <span className="ml-1.5 font-bold text-pitch">{horizontalName(name)}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select className="min-h-[40px] flex-1 rounded-lg bg-surface px-2.5 text-sm" value={name} onChange={(e) => setName(e.target.value)}>
+                {visibleNameKeys.map((k) => <option key={k} value={k}>{horizontalName(k)}</option>)}
+              </select>
+              {current.length > 0 && (
+                <button type="button" className="btn-ghost min-h-[40px] px-3 text-xs" onClick={undoLastAtInstant}>
+                  ↶ Annuler dernier
+                </button>
+              )}
+              <button type="button" className="btn-ghost min-h-[40px] px-3 text-xs" onClick={check}>
+                Vérifier les lignes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap gap-3 text-[11px] text-white/70">
-        <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-yellow-400" />Repères numérotés (#1..N)</span>
+        <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-yellow-400" />Repères placés (#1..N)</span>
         <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-white" />Lignes projetées</span>
         <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-sky-400" />Aire du jeu</span>
       </div>
+
       <div className="flex flex-wrap gap-2">
         {instant === null
           ? <button type="button" className="btn-primary flex-1" onClick={useThisFrame}>Poser des repères à cet instant</button>
@@ -378,28 +576,21 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
               Changer d’instant ({fmtTime(instant)})
             </button>}
       </div>
-      {instant !== null && (
-        <div className="flex flex-wrap items-center gap-2">
-          <select className="flex-1 rounded-lg bg-night px-2 py-2 text-sm" value={name} onChange={(e) => setName(e.target.value)}>
-            {visibleNameKeys.map((k) => <option key={k} value={k}>{landmarkLabel(k)}</option>)}
-          </select>
-          <button type="button" className="btn-ghost" onClick={check}>Vérifier les lignes</button>
-        </div>
-      )}
+
       {current.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {current.map((lm, idx) => (
             <span key={`${lm.t_ms}-${lm.name}`} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-night px-2 py-1 text-xs">
               <span className="inline-flex size-4 items-center justify-center rounded-full bg-yellow-400 text-[10px] font-bold text-black">{idx + 1}</span>
-              <span>{landmarkLabel(lm.name)}</span>
-              <button type="button" aria-label={`Retirer ${landmarkLabel(lm.name)}`}
+              <span>{horizontalName(lm.name)}</span>
+              <button type="button" aria-label={`Retirer ${horizontalName(lm.name)}`}
                 onClick={() => { setLandmarks((p) => p.filter((x) => x !== lm)); setPreview(null) }}
                 className="text-white/50 hover:text-white">×</button>
             </span>
           ))}
         </div>
       )}
-      {message && <p className="text-sm text-white/75">{message}</p>}
+      {message && <p className="text-sm text-emerald-200">{message}</p>}
       {instants.length > 0 && (
         <ul className="space-y-1 text-sm">
           {instants.map((t) => {

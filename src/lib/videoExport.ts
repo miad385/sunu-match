@@ -46,8 +46,72 @@ export function saveMatchSyncOffset(matchId: string, ms: number): void {
 }
 
 /**
- * Calcule la fenêtre de recadrage TV 16:9 (Follow-Cam IA) centrée sur le ballon
- * avec repli lissé sur la médiane des joueurs actifs en l'absence de ballon.
+ * Sélectionne une cible moyenne pondérée autour de l'instant courant sur la frise
+ * pour absorber les faux positifs ponctuels et anticiper les transitions de jeu.
+ */
+export function selectLookaheadTarget(opts: {
+  rows: TimelineRow[]
+  tMs: number
+  srcW: number
+  srcH: number
+  prevCenter?: BroadcastPoint | null
+}): BroadcastPoint {
+  const ballPts: Array<{ x: number; y: number; w: number }> = []
+  const playerPts: Array<{ x: number; y: number; w: number }> = []
+
+  for (const r of opts.rows) {
+    const dt = r.t - opts.tMs
+    if (dt < -700 || dt > 1200) continue
+    // Fenêtre gaussienne centrée légèrement en avance (+250 ms) pour un cadrage TV naturel.
+    const w = Math.exp(-Math.pow((dt - 250) / 700, 2))
+    if (r.o && r.o.length >= 4) {
+      ballPts.push({ x: (r.o[0] + r.o[2]) / 2, y: (r.o[1] + r.o[3]) / 2, w })
+    }
+    if (r.b && r.b.length > 0) {
+      const active = r.b.filter((box) => box[5] !== 'hors')
+      const pool = active.length > 0 ? active : r.b
+      const xs = pool.map((b) => (b[1] + b[3]) / 2).sort((a, b) => a - b)
+      const ys = pool.map((b) => (b[2] + b[4]) / 2).sort((a, b) => a - b)
+      playerPts.push({ x: xs[Math.floor(xs.length / 2)], y: ys[Math.floor(ys.length / 2)], w })
+    }
+  }
+
+  if (ballPts.length >= 2) {
+    const xs = ballPts.map((p) => p.x).sort((a, b) => a - b)
+    const ys = ballPts.map((p) => p.y).sort((a, b) => a - b)
+    const medX = xs[Math.floor(xs.length / 2)]
+    const medY = ys[Math.floor(ys.length / 2)]
+    const maxJump = opts.srcW * 0.22
+    const clean = ballPts.filter((p) => Math.hypot(p.x - medX, p.y - medY) <= maxJump)
+    const used = clean.length > 0 ? clean : ballPts
+    const sumW = used.reduce((acc, p) => acc + p.w, 0) || 1
+    return {
+      x: used.reduce((acc, p) => acc + p.x * p.w, 0) / sumW,
+      y: used.reduce((acc, p) => acc + p.y * p.w, 0) / sumW,
+    }
+  }
+
+  if (ballPts.length === 1) {
+    const only = ballPts[0]
+    if (!opts.prevCenter || Math.hypot(only.x - opts.prevCenter.x, only.y - opts.prevCenter.y) <= opts.srcW * 0.25) {
+      return { x: only.x, y: only.y }
+    }
+  }
+
+  if (playerPts.length > 0) {
+    const sumW = playerPts.reduce((acc, p) => acc + p.w, 0) || 1
+    return {
+      x: playerPts.reduce((acc, p) => acc + p.x * p.w, 0) / sumW,
+      y: playerPts.reduce((acc, p) => acc + p.y * p.w, 0) / sumW,
+    }
+  }
+
+  return opts.prevCenter ?? { x: opts.srcW / 2, y: opts.srcH / 2 }
+}
+
+/**
+ * Calcule la fenêtre de recadrage TV 16:9 (Follow-Cam IA) avec zone morte centrale,
+ * lissage temporel indépendant des FPS et limitation de vitesse panoramique.
  */
 export function computeBroadcastCrop(opts: {
   srcW: number
@@ -55,7 +119,9 @@ export function computeBroadcastCrop(opts: {
   outW?: number
   outH?: number
   row: TimelineRow | null
+  targetOverride?: BroadcastPoint | null
   prevCenter?: BroadcastPoint | null
+  dtSec?: number
   smoothing?: number
 }): BroadcastCrop {
   const srcW = Math.max(1, opts.srcW)
@@ -64,14 +130,18 @@ export function computeBroadcastCrop(opts: {
   const outH = opts.outH ?? 720
   const targetRatio = outW / Math.max(1, outH)
 
-  let cropH = Math.min(srcH, Math.max(180, srcH * (srcW >= 2 * srcH ? 0.92 : 0.72)))
+  // Cadrage plus large et stable : englobe le porteur, ses partenaires proches et les défenseurs.
+  let cropH = Math.min(srcH, Math.max(180, srcH * (srcW >= 2 * srcH ? 0.96 : 0.84)))
   const cropW = Math.min(srcW, cropH * targetRatio)
   cropH = Math.min(srcH, cropW / targetRatio)
 
   let targetX = opts.prevCenter?.x ?? srcW / 2
   let targetY = opts.prevCenter?.y ?? srcH / 2
 
-  if (opts.row?.o && opts.row.o.length >= 4) {
+  if (opts.targetOverride) {
+    targetX = opts.targetOverride.x
+    targetY = opts.targetOverride.y
+  } else if (opts.row?.o && opts.row.o.length >= 4) {
     targetX = (opts.row.o[0] + opts.row.o[2]) / 2
     targetY = (opts.row.o[1] + opts.row.o[3]) / 2
   } else if (opts.row?.b && opts.row.b.length > 0) {
@@ -83,9 +153,36 @@ export function computeBroadcastCrop(opts: {
     targetY = ys[Math.floor(ys.length / 2)]
   }
 
-  const alpha = Math.max(0.02, Math.min(1, opts.smoothing ?? 0.14))
-  const cx = opts.prevCenter ? opts.prevCenter.x + alpha * (targetX - opts.prevCenter.x) : targetX
-  const cy = opts.prevCenter ? opts.prevCenter.y + alpha * (targetY - opts.prevCenter.y) : targetY
+  let desiredX = targetX
+  let desiredY = targetY
+  if (opts.prevCenter) {
+    // Zone morte : tant que l'action reste au cœur du cadre TV, la caméra reste fixe et nette.
+    const dzX = cropW * 0.14
+    const dzY = cropH * 0.16
+    const dx = targetX - opts.prevCenter.x
+    const dy = targetY - opts.prevCenter.y
+    desiredX = Math.abs(dx) <= dzX ? opts.prevCenter.x : targetX - Math.sign(dx) * dzX
+    desiredY = Math.abs(dy) <= dzY ? opts.prevCenter.y : targetY - Math.sign(dy) * dzY
+  }
+
+  const dtSec = Math.max(0.008, Math.min(0.25, opts.dtSec ?? 1 / 30))
+  const alpha =
+    opts.smoothing !== undefined
+      ? Math.max(0.02, Math.min(1, opts.smoothing))
+      : 1 - Math.exp(-dtSec / 1.15)
+
+  let cx = opts.prevCenter ? opts.prevCenter.x + alpha * (desiredX - opts.prevCenter.x) : desiredX
+  let cy = opts.prevCenter ? opts.prevCenter.y + alpha * (desiredY - opts.prevCenter.y) : desiredY
+
+  // Plafond de vitesse de déplacement horizontal pour éviter le flou et les coups d'accélération.
+  if (opts.prevCenter && opts.smoothing === undefined) {
+    const maxStepX = srcW * 0.24 * dtSec
+    const maxStepY = srcH * 0.18 * dtSec
+    const stepX = cx - opts.prevCenter.x
+    const stepY = cy - opts.prevCenter.y
+    if (Math.abs(stepX) > maxStepX) cx = opts.prevCenter.x + Math.sign(stepX) * maxStepX
+    if (Math.abs(stepY) > maxStepY) cy = opts.prevCenter.y + Math.sign(stepY) * maxStepY
+  }
 
   const sx = Math.max(0, Math.min(srcW - cropW, cx - cropW / 2))
   const sy = Math.max(0, Math.min(srcH - cropH, cy - cropH / 2))

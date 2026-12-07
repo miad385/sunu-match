@@ -16,6 +16,7 @@ import {
   loadMatchSyncOffset,
   pickSupportedRecorderMime,
   saveMatchSyncOffset,
+  selectLookaheadTarget,
   triggerBlobDownload,
   triggerJsonDownload,
   type BroadcastPoint,
@@ -231,10 +232,14 @@ export function AnalysisSection({
     let raf = 0
     let vfcId = 0
     let lastS = -1
+    let lastRenderAt = performance.now()
     let active = true
 
     const renderAt = (mediaMs: number) => {
       if (!active) return
+      const nowPerf = performance.now()
+      const dtSec = Math.max(0.008, Math.min(0.25, (nowPerf - lastRenderAt) / 1000))
+      lastRenderAt = nowPerf
       const lookupMs = Math.max(0, mediaMs + syncOffsetMs)
       const rows = rowsAt(lookupMs)
       const k = frameAt(rows, lookupMs)
@@ -269,13 +274,24 @@ export function AnalysisSection({
         if (ctx) {
           const vw = video.current.videoWidth || meta.meta.width
           const vh = video.current.videoHeight || meta.meta.height
+          const nextRows = rowsAt(lookupMs + 1200)
+          const windowRows = nextRows === rows ? rows : [...rows, ...nextRows]
+          const targetOverride = selectLookaheadTarget({
+            rows: windowRows,
+            tMs: lookupMs,
+            srcW: meta.meta.width,
+            srcH: meta.meta.height,
+            prevCenter: followCenterRef.current,
+          })
           const crop = computeBroadcastCrop({
             srcW: meta.meta.width,
             srcH: meta.meta.height,
             outW: bc.width,
             outH: bc.height,
             row: smoothRow,
+            targetOverride,
             prevCenter: followCenterRef.current,
+            dtSec,
           })
           followCenterRef.current = crop.center
           const rx = vw / Math.max(1, meta.meta.width)

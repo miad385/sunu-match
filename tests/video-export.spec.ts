@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TimelineRow } from '../src/lib/analysis'
-import { clampSyncOffsetMs, computeBroadcastCrop } from '../src/lib/videoExport'
+import { clampSyncOffsetMs, computeBroadcastCrop, selectLookaheadTarget } from '../src/lib/videoExport'
 
 describe('videoExport helpers', () => {
   it('borne le décalage de synchro entre -800 et +800 ms', () => {
@@ -31,29 +31,31 @@ describe('videoExport helpers', () => {
     expect(crop.sw).toBeLessThan(3840)
     expect(crop.sx).toBeGreaterThanOrEqual(0)
     expect(crop.sx + crop.sw).toBeLessThanOrEqual(3840)
-    // Le ballon (x=2810) doit être dans la fenêtre recadrée.
     expect(2810).toBeGreaterThanOrEqual(crop.sx)
     expect(2810).toBeLessThanOrEqual(crop.sx + crop.sw)
   })
 
-  it('se replie sur la médiane des joueurs quand le ballon est absent et lisse le mouvement', () => {
-    const row: TimelineRow = {
-      t: 10000,
-      c: 1,
-      b: [
-        [1, 300, 300, 340, 380, 'A'],
-        [2, 900, 300, 940, 380, 'B'],
-        [3, 980, 320, 1020, 400, 'B'],
-      ],
-    }
-    const crop = computeBroadcastCrop({
-      srcW: 1920,
-      srcH: 1080,
-      row,
-      prevCenter: { x: 500, y: 400 },
-      smoothing: 0.5,
+  it('maintient la caméra fixe dans la zone morte centrale et filtre les faux positifs ballon isolés', () => {
+    const center = { x: 1920, y: 480 }
+    const smallMove = computeBroadcastCrop({
+      srcW: 3840,
+      srcH: 960,
+      row: { t: 5000, c: 1, o: [1970, 480, 1990, 500] },
+      prevCenter: center,
+      dtSec: 0.04,
     })
-    // Médiane des joueurs : x = 920 -> avec lissage 0.5 depuis 500 => 710
-    expect(crop.center.x).toBeCloseTo(710, 1)
+    expect(smallMove.center.x).toBe(center.x)
+
+    const target = selectLookaheadTarget({
+      tMs: 5000,
+      srcW: 3840,
+      srcH: 960,
+      rows: [
+        { t: 4800, c: 1, o: [1500, 400, 1520, 420] },
+        { t: 5000, c: 1, o: [3600, 400, 3620, 420] }, // faux positif loin du jeu
+        { t: 5200, c: 1, o: [1540, 400, 1560, 420] },
+      ],
+    })
+    expect(target.x).toBeLessThan(1700)
   })
 })
