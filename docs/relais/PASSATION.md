@@ -1,5 +1,16 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (nuit++) — Correctif repères alignés (0029) & Lot 4A (Rôles GB/ARB/ADT, Tracking persistant, Ballon & Synchro ±2,5 s) (Antigravity)
+
+- **Correctif automatique « trois repères alignés » (`0029_landmarks_general_quad.sql`)** :
+  - `supabase/migrations/0029_landmarks_general_quad.sql` + `src/lib/landmarks.ts` (`hasValidNonCollinearQuad`) : autorise 5+ repères dès qu'il existe au moins un quadruplet de 4 repères non alignés sur le terrain et l'image (débloque les calibrations panoramiques incluant médiane/rond central tout en conservant le refus D-31 pour 4 points dégénérés).
+- **Lot 4A — Exactitude Tracking, Rôles acteurs, Ballon & Synchro PTS** :
+  - `worker/src/eav/track.py` & `worker/src/eav/detect_worker.py` : mémoire ByteTrack portée à `4.0 s` + raccordement post-suivi (`stitch_tracks`) par continuité cinématique et similarité couleur Lab + renumérotation `1..N`, et `track_ball` élargi (`240 px`, `36` frames).
+  - `worker/src/eav/studio/analysis.py` : `classify_actor_roles` sépare `goalkeeper` (`GB`, rattaché à l'équipe défendue), `assistant_referee` (`ADT` le long de la touche, sorti des équipes A/B) et `referee` (`ARB` central), améliore le filtrage vitesse métrique ballon (`<= 42 m/s`) + lissage 8 frames, et normalise `pts_ms` sur `t = 0 ms`.
+  - `worker/src/eav/detect.py` : `SourceDetector` s'aligne sur `pts_ms` (`CAP_PROP_POS_MSEC`) pour éviter la dérive VFR/frame-index, et renforce la détection ballon multi-bandes panoramiques (`conf >= 0.16`).
+  - `src/lib/analysis.ts`, `src/lib/videoExport.ts`, `src/components/AnalysisSection.tsx`, `src/components/PlayerReviewPanel.tsx` : étiquettes `#ID GB` / `#ID ARB` / `#ID ADT`, barre de synchronisation interactive glissable `[-2500 ms, +2500 ms]` (pas `50 ms` + boutons `±100 / ±500 ms` + `Reset`).
+- **Vérification** : `python -m py_compile`, `eslint`, `tsc --noEmit`, `vite build` (`VITE_ENABLE_LOCAL_ADMIN=false`, zéro fuite), `vitest` local (`19` fichiers / `91` tests dont `landmarks.spec.ts` et `video-export.spec.ts`), `tests/rls.spec.ts` (`52/52` dont `0029` quad non aligné).
+
 ## 07/12/2026 (nuit+) — Calibration panoramique en 1 étape & Sous-lot 3B (Clubs, Stades Domicile & Recruteurs B2B) (Antigravity)
 
 - **Calibration panoramique 180° / fixe en 1 étape** (`c8629b3`) :

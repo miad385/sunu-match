@@ -1,5 +1,11 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**07/12/2026 (nuit++) — Correctif quad repères (0029) & Lot 4A (Rôles GB/ARB/ADT, Tracking persistant, Ballon & Synchro ±2,5 s).**
+- **Validation repères (`0029_landmarks_general_quad.sql`)** : migration appliquée en base + `hasValidNonCollinearQuad` dans `src/lib/landmarks.ts` ; 5–64 repères incluant médiane/rond central passent dès qu'un quadruplet non aligné existe (D-31 intact sur 4 points dégénérés).
+- **Lot 4A (Worker & Lecteur)** : `stitch_tracks` (ré-association couleur Lab + cinématique, IDs compacts `1..N`), `classify_actor_roles` (`goalkeeper` -> `#ID GB` couleur équipe, `assistant_referee` -> `#ID ADT`, `referee` -> `#ID ARB`), détection ballon panoramique multi-tuiles + filtre vitesse `<= 42 m/s`, alignement `CAP_PROP_POS_MSEC` + normalisation PTS, et curseur synchro interactif `±2500 ms` (`AnalysisSection.tsx`).
+- **Tests vérifiés** : `py_compile`, `eslint`, `tsc --noEmit`, `vite build` (`VITE_ENABLE_LOCAL_ADMIN=false`, zéro fuite), `vitest` local (`19` fichiers / `91` tests) + RLS live (`52/52` verts).
+- **Prochaine étape** : Recette sur nouvelle analyse RunPod + déploiement Worker RunPod si souhaité, ou suite Phase 3 (Live Streaming Cloudflare Stream & Crédits).
+
 **07/12/2026 (nuit+) — Calibration panoramique en 1 étape & Sous-lot 3B (Clubs, Stades Domicile & Recruteurs B2B).**
 - **Calibration panoramique / fixe en 1 étape** (`c8629b3`) : `PitchCalibration.tsx` masque `Début / Milieu / Fin` sur caméra fixe / 180°, `LandmarkEditor.tsx` calcule et sauvegarde automatiquement `pitch_calibrations` + `recording_calibrations` en 1 clic (`deriveNormalizedPitchPolygon`), et `worker/src/eav/calibration.py` verrouille les repères uniques dès la frame `0` (`_static_locked`) sans dérive optique.
 - **Sous-lot 3B (Clubs, Stades & Recruteurs)** : migration `0028_clubs_venues_scout.sql` appliquée en base (`update_org_club_settings`, `scout_players` opt-in adultes stricts, `my_club_match_presets`), gestion stade domicile/couleurs dans `Spaces.tsx`, pré-remplissage Club/Domicile/Extérieur dans `NewMatch.tsx` + `fieldDraft.ts`, et annuaire `/recruteurs` (`Recruiters.tsx`).
