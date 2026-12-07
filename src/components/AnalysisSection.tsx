@@ -8,8 +8,26 @@ import {
 import { useAnalysis } from '../lib/useAnalysis'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
+import {
+  clampSyncOffsetMs,
+  computeBroadcastCrop,
+  drawBroadcastHud,
+  drawVideoOverlayBoxes,
+  loadMatchSyncOffset,
+  pickSupportedRecorderMime,
+  saveMatchSyncOffset,
+  triggerBlobDownload,
+  triggerJsonDownload,
+  type BroadcastPoint,
+} from '../lib/videoExport'
 import { PlayerReviewPanel } from './PlayerReviewPanel'
 import { findPlayerFirstTimestampMs } from '../services/playerTagService'
+
+type VideoFrameCallbackVideo = HTMLVideoElement & {
+  requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number
+  cancelVideoFrameCallback?: (id: number) => void
+  captureStream?: (fps?: number) => MediaStream
+}
 
 /** Bandeau QUALITÉ, toujours en tête (principe n° 1 : dire ce qu'on sait). */
 export function QualityBanner({
@@ -46,49 +64,19 @@ export function QualityBanner({
   )
 }
 
-function drawOverlay(
+type HeatSelection = '' | 'AB' | Side
+type TeamFilter = 'all' | Side
+type PlayerMode = 'wide' | 'broadcast'
+
+function drawRadar(
   canvas: HTMLCanvasElement,
   meta: AnalysisMeta,
   row: TimelineRow | null,
-  showOut: boolean,
-  highlightTrackId?: number | null,
+  heat: HeatSelection,
+  team2d: TeamFilter,
+  groundMetrics: boolean,
+  ballTrail: [number, number][] = [],
 ) {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-  if (canvas.width !== meta.meta.width) canvas.width = meta.meta.width
-  if (canvas.height !== meta.meta.height) canvas.height = meta.meta.height
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-  if (!row) return
-  const z = canvas.width / Math.max(1, canvas.getBoundingClientRect().width)
-  for (const [tid, x1, y1, x2, y2, label] of row.b ?? []) {
-    const isHighlight = highlightTrackId === tid
-    if (label === 'hors' && !showOut && !isHighlight) continue
-    const color = isHighlight ? '#facc15' : teamColor(label)
-    ctx.save()
-    if (!row.c && !isHighlight) ctx.setLineDash([6, 4])
-    ctx.strokeStyle = color
-    ctx.lineWidth = (isHighlight ? 4 : (label === 'hors' ? 1 : (row.c ? 2.5 : 1.75))) * z
-    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1)
-    ctx.restore()
-    if (label !== 'hors' || isHighlight) {
-      ctx.fillStyle = color
-      ctx.font = `bold ${Math.round((isHighlight ? 15 : 13) * z)}px system-ui`
-      ctx.fillText(`#${tid}`, x1, y1 - 4 * z)
-    }
-  }
-  if (row.o) {
-    const [a, b, c, d] = row.o
-    ctx.strokeStyle = '#f97316'
-    ctx.lineWidth = 3 * z
-    ctx.beginPath(); ctx.arc((a + c) / 2, (b + d) / 2, 8 * z, 0, 7); ctx.stroke()
-  }
-}
-
-type HeatSelection = '' | 'AB' | Side
-type TeamFilter = 'all' | Side
-
-function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null,
-  heat: HeatSelection, team2d: TeamFilter, groundMetrics: boolean, ballTrail: [number, number][] = []) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const xf = drawPitch2D(ctx, meta, canvas.width, canvas.height)
@@ -126,9 +114,9 @@ function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineR
 }
 
 /**
- * Section « Analyse » de la fiche du match (C12, D-38) : lecteur avec
- * surimpressions, statistiques en direct, radar 2D, frise et correction des
- * équipes. Sans résultats publiés, la fiche garde l'aperçu simple (`fallback`).
+ * Section « Analyse » de la fiche du match (C12, D-38) : lecteur synchronisé
+ * (RVFC + réglage fin ±800 ms), Mode Diffusion TV 16:9 Follow-Cam IA,
+ * plein écran / Cinéma mobile, radar 2D, revue des joueurs/arbitres et exports.
  */
 export function AnalysisSection({
   matchId,
@@ -160,21 +148,40 @@ export function AnalysisSection({
   const [reload, setReload] = useState(0)
   const { state, meta, rowsAt } = useAnalysis(matchId, recordingId, `${String(version)}:${reload}`)
   const stageRef = useRef<HTMLDivElement>(null)
-  const video = useRef<HTMLVideoElement>(null)
+  const video = useRef<VideoFrameCallbackVideo>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
+  const broadcastCanvas = useRef<HTMLCanvasElement>(null)
   const radar = useRef<HTMLCanvasElement>(null)
+  const followCenterRef = useRef<BroadcastPoint | null>(null)
+  const exportAbortRef = useRef<AbortController | null>(null)
+
   const [src, setSrc] = useState<string | null>(null)
+  const [allowCors, setAllowCors] = useState(true)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isCinema, setIsCinema] = useState(false)
+  const [playerMode, setPlayerMode] = useState<PlayerMode>('wide')
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [isMuted, setIsMuted] = useState(false)
+  const [durationS, setDurationS] = useState(0)
   const [nowS, setNowS] = useState(0)
   const [showTracking, setShowTracking] = useState(true)
   const [showOut, setShowOut] = useState(false)
+  const [showSyncPanel, setShowSyncPanel] = useState(false)
+  const [showDownloadMenu, setShowDownloadMenu] = useState(false)
+  const [syncOffsetMs, setSyncOffsetMs] = useState(() => loadMatchSyncOffset(matchId))
   const [activeTrackId, setActiveTrackId] = useState<number | null>(null)
   const [videoError, setVideoError] = useState(false)
+  const [exportState, setExportState] = useState<{ label: string; pct: number } | null>(null)
+  const [exportNotice, setExportNotice] = useState<string | null>(null)
   const [heat, setHeat] = useState<HeatSelection>('AB')
   const [team2d, setTeam2d] = useState<TeamFilter>('all')
   const [changes, setChanges] = useState<Record<string, string>>({})
   const [teamMsg, setTeamMsg] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    setSyncOffsetMs(loadMatchSyncOffset(matchId))
+  }, [matchId])
 
   useEffect(() => {
     if (meta && onMeta) onMeta(meta)
@@ -183,6 +190,7 @@ export function AnalysisSection({
   useEffect(() => {
     if (state !== 'ready') return
     setSrc(null)
+    setAllowCors(true)
     setVideoError(false)
     let active = true
     void resolveRecordingVideoUrl({ matchId, recordingId, proxyUri, rawUri })
@@ -196,33 +204,15 @@ export function AnalysisSection({
   }, [state, matchId, recordingId, proxyUri, rawUri])
 
   useEffect(() => {
-    if (!meta) return
-    const cov = metaCoverage(meta)
-    let raf = 0
-    let lastS = -1
-    const tick = () => {
-      const t = (video.current?.currentTime ?? 0) * 1000
-      const rows = rowsAt(t)
-      const k = frameAt(rows, t)
-      const smoothRow = interpolateTimelineRow(rows, t)
-      const trail: [number, number][] = []
-      for (let i = Math.max(0, k - 5); i <= k; i++) {
-        if (rows[i]?.om) trail.push(rows[i].om as [number, number])
-      }
-      if (smoothRow?.om) trail.push(smoothRow.om)
-      if (overlay.current) drawOverlay(overlay.current, meta, smoothRow, showOut, activeTrackId)
-      if (radar.current) drawRadar(radar.current, meta, smoothRow, heat, team2d, cov.groundMetrics, trail)
-      const s = Math.floor(t / 1000)
-      if (s !== lastS) { lastS = s; setNowS(s) }
-      raf = requestAnimationFrame(tick)
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isCinema) setIsCinema(false)
     }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [meta, rowsAt, showOut, activeTrackId, heat, team2d])
+    window.addEventListener('keydown', onEsc)
+    return () => window.removeEventListener('keydown', onEsc)
+  }, [isCinema])
 
   useEffect(() => {
     const onFsChange = () => {
-      // Si l'utilisateur déclenche le plein écran natif du <video>, on bascule sur le conteneur avec overlay.
       if (document.fullscreenElement && document.fullscreenElement === video.current && stageRef.current) {
         void document.exitFullscreen().then(() => stageRef.current?.requestFullscreen()).catch(() => undefined)
         return
@@ -233,15 +223,322 @@ export function AnalysisSection({
     return () => document.removeEventListener('fullscreenchange', onFsChange)
   }, [])
 
-  const toggleFullscreen = async () => {
-    try {
-      if (document.fullscreenElement === stageRef.current) {
-        await document.exitFullscreen()
-      } else if (stageRef.current?.requestFullscreen) {
-        await stageRef.current.requestFullscreen()
+  // Rendu synchronisé : privilégie requestVideoFrameCallback (mediaTime exact de l'image peinte)
+  // avec repli rAF et événements lecture/seek pour éliminer l'avance des boîtes.
+  useEffect(() => {
+    if (!meta) return
+    const cov = metaCoverage(meta)
+    let raf = 0
+    let vfcId = 0
+    let lastS = -1
+    let active = true
+
+    const renderAt = (mediaMs: number) => {
+      if (!active) return
+      const lookupMs = Math.max(0, mediaMs + syncOffsetMs)
+      const rows = rowsAt(lookupMs)
+      const k = frameAt(rows, lookupMs)
+      const smoothRow = interpolateTimelineRow(rows, lookupMs)
+      const trail: [number, number][] = []
+      for (let i = Math.max(0, k - 5); i <= k; i++) {
+        if (rows[i]?.om) trail.push(rows[i].om as [number, number])
       }
-    } catch {
-      // Ignorer si l'API plein écran est bloquée par le navigateur.
+      if (smoothRow?.om) trail.push(smoothRow.om)
+
+      if (overlay.current && playerMode === 'wide') {
+        const cv = overlay.current
+        if (cv.width !== meta.meta.width) cv.width = meta.meta.width
+        if (cv.height !== meta.meta.height) cv.height = meta.meta.height
+        const ctx = cv.getContext('2d')
+        if (ctx) {
+          ctx.clearRect(0, 0, cv.width, cv.height)
+          if (showTracking) {
+            drawVideoOverlayBoxes(ctx, meta, smoothRow, {
+              showOut,
+              highlightTrackId: activeTrackId,
+              canvasWidth: cv.width,
+              canvasHeight: cv.height,
+            })
+          }
+        }
+      }
+
+      if (broadcastCanvas.current && playerMode === 'broadcast' && video.current && video.current.readyState >= 2) {
+        const bc = broadcastCanvas.current
+        const ctx = bc.getContext('2d')
+        if (ctx) {
+          const vw = video.current.videoWidth || meta.meta.width
+          const vh = video.current.videoHeight || meta.meta.height
+          const crop = computeBroadcastCrop({
+            srcW: meta.meta.width,
+            srcH: meta.meta.height,
+            outW: bc.width,
+            outH: bc.height,
+            row: smoothRow,
+            prevCenter: followCenterRef.current,
+          })
+          followCenterRef.current = crop.center
+          const rx = vw / Math.max(1, meta.meta.width)
+          const ry = vh / Math.max(1, meta.meta.height)
+          ctx.drawImage(video.current, crop.sx * rx, crop.sy * ry, crop.sw * rx, crop.sh * ry, 0, 0, bc.width, bc.height)
+          if (showTracking) {
+            drawVideoOverlayBoxes(ctx, meta, smoothRow, {
+              showOut,
+              highlightTrackId: activeTrackId,
+              crop,
+              canvasWidth: bc.width,
+              canvasHeight: bc.height,
+            })
+          }
+          const liveNow = statsAt(meta.events, meta.possession, meta.timeline.first_ms, lookupMs)
+          const hasScore = cov.ballMetrics || meta.events.some((e) => e.side === 'A' || e.side === 'B')
+          drawBroadcastHud(ctx, bc.width, {
+            teamLabelA,
+            teamLabelB,
+            scoreA: hasScore ? liveNow.A.goals : null,
+            scoreB: hasScore ? liveNow.B.goals : null,
+            timeLabel: fmtTime(mediaMs),
+          })
+        }
+      }
+
+      if (radar.current) {
+        drawRadar(radar.current, meta, smoothRow, heat, team2d, cov.groundMetrics, trail)
+      }
+
+      const s = Math.floor(mediaMs / 1000)
+      if (s !== lastS) {
+        lastS = s
+        setNowS(s)
+      }
+    }
+
+    const tickFallback = () => {
+      if (!active) return
+      renderAt((video.current?.currentTime ?? 0) * 1000)
+      raf = requestAnimationFrame(tickFallback)
+    }
+
+    const v = video.current
+    if (v && typeof v.requestVideoFrameCallback === 'function') {
+      const onVideoFrame = (_now: number, vMeta: { mediaTime: number }) => {
+        if (!active) return
+        renderAt(vMeta.mediaTime * 1000)
+        vfcId = v.requestVideoFrameCallback!(onVideoFrame)
+      }
+      vfcId = v.requestVideoFrameCallback(onVideoFrame)
+      const onSyncEvent = () => renderAt((v.currentTime ?? 0) * 1000)
+      v.addEventListener('seeked', onSyncEvent)
+      v.addEventListener('loadeddata', onSyncEvent)
+      v.addEventListener('pause', onSyncEvent)
+      onSyncEvent()
+      return () => {
+        active = false
+        v.cancelVideoFrameCallback?.(vfcId)
+        v.removeEventListener('seeked', onSyncEvent)
+        v.removeEventListener('loadeddata', onSyncEvent)
+        v.removeEventListener('pause', onSyncEvent)
+      }
+    }
+
+    raf = requestAnimationFrame(tickFallback)
+    return () => {
+      active = false
+      cancelAnimationFrame(raf)
+    }
+  }, [meta, rowsAt, showOut, showTracking, activeTrackId, heat, team2d, playerMode, syncOffsetMs, teamLabelA, teamLabelB])
+
+  const updateSyncOffset = (next: number) => {
+    const clamped = clampSyncOffsetMs(next)
+    setSyncOffsetMs(clamped)
+    saveMatchSyncOffset(matchId, clamped)
+  }
+
+  const toggleExpand = async () => {
+    if (isCinema) {
+      setIsCinema(false)
+      return
+    }
+    if (document.fullscreenElement === stageRef.current) {
+      await document.exitFullscreen().catch(() => undefined)
+      return
+    }
+    if (stageRef.current?.requestFullscreen) {
+      try {
+        await stageRef.current.requestFullscreen()
+        return
+      } catch {
+        // Repli automatique sur le mode Cinéma (indispensable sur iOS Safari et mobile).
+      }
+    }
+    setIsCinema(true)
+  }
+
+  const togglePlay = () => {
+    const v = video.current
+    if (!v) return
+    if (v.paused) void v.play().catch(() => undefined)
+    else v.pause()
+  }
+
+  const startClientExport = async (kind: 'broadcast' | 'tracked') => {
+    const v = video.current
+    if (!v || !meta) return
+    const mimePick = pickSupportedRecorderMime()
+    if (!mimePick) {
+      setExportNotice("Export vidéo local non pris en charge par ce navigateur. Utilise le téléchargement MP4 source.")
+      return
+    }
+
+    const abort = new AbortController()
+    exportAbortRef.current = abort
+    setShowDownloadMenu(false)
+    setExportNotice(null)
+    setExportState({ label: kind === 'broadcast' ? 'Préparation Diffusion TV…' : 'Préparation Suivi IA…', pct: 0 })
+
+    const outCanvas = document.createElement('canvas')
+    if (kind === 'broadcast') {
+      outCanvas.width = 1280
+      outCanvas.height = 720
+    } else {
+      const scale = Math.min(1, 1280 / Math.max(1, meta.meta.width))
+      outCanvas.width = Math.max(320, Math.round(meta.meta.width * scale))
+      outCanvas.height = Math.max(180, Math.round(meta.meta.height * scale))
+    }
+    const ctx = outCanvas.getContext('2d')
+    if (!ctx) {
+      setExportState(null)
+      setExportNotice('Contexte graphique indisponible.')
+      return
+    }
+
+    const prevTime = v.currentTime
+    const wasPaused = v.paused
+    const wasMuted = v.muted
+    const prevCenter = followCenterRef.current
+    let exportCenter: BroadcastPoint | null = null
+
+    try {
+      v.pause()
+      v.muted = true
+      v.currentTime = 0
+      await new Promise<void>((resolve) => {
+        const done = () => { v.removeEventListener('seeked', done); resolve() }
+        v.addEventListener('seeked', done)
+        window.setTimeout(done, 800)
+      })
+
+      const stream = outCanvas.captureStream(25)
+      if (typeof v.captureStream === 'function') {
+        try {
+          for (const track of v.captureStream().getAudioTracks()) stream.addTrack(track)
+        } catch {
+          // Flux audio ignoré si restriction cross-origin.
+        }
+      }
+      const chunks: BlobPart[] = []
+      const recorder = new MediaRecorder(stream, { mimeType: mimePick.mime, videoBitsPerSecond: 3_500_000 })
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data)
+      }
+
+      const cov = metaCoverage(meta)
+      await new Promise<void>((resolve, reject) => {
+        let rafId = 0
+        const finish = () => {
+          cancelAnimationFrame(rafId)
+          v.removeEventListener('ended', finish)
+          abort.signal.removeEventListener('abort', onAbort)
+          if (recorder.state !== 'inactive') recorder.stop()
+        }
+        const onAbort = () => {
+          finish()
+          reject(new Error('ABORTED'))
+        }
+        recorder.onstop = () => resolve()
+        recorder.onerror = () => reject(new Error('RECORDER_ERROR'))
+        abort.signal.addEventListener('abort', onAbort)
+        v.addEventListener('ended', finish)
+
+        const drawFrame = () => {
+          if (abort.signal.aborted || v.paused || v.ended) return
+          const tMs = (v.currentTime ?? 0) * 1000
+          const lookupMs = Math.max(0, tMs + syncOffsetMs)
+          const rows = rowsAt(lookupMs)
+          const row = interpolateTimelineRow(rows, lookupMs)
+          const vw = v.videoWidth || meta.meta.width
+          const vh = v.videoHeight || meta.meta.height
+
+          if (kind === 'broadcast') {
+            const crop = computeBroadcastCrop({
+              srcW: meta.meta.width,
+              srcH: meta.meta.height,
+              outW: outCanvas.width,
+              outH: outCanvas.height,
+              row,
+              prevCenter: exportCenter,
+            })
+            exportCenter = crop.center
+            const rx = vw / Math.max(1, meta.meta.width)
+            const ry = vh / Math.max(1, meta.meta.height)
+            ctx.drawImage(v, crop.sx * rx, crop.sy * ry, crop.sw * rx, crop.sh * ry, 0, 0, outCanvas.width, outCanvas.height)
+            if (showTracking) {
+              drawVideoOverlayBoxes(ctx, meta, row, {
+                showOut,
+                crop,
+                canvasWidth: outCanvas.width,
+                canvasHeight: outCanvas.height,
+              })
+            }
+            const liveNow = statsAt(meta.events, meta.possession, meta.timeline.first_ms, lookupMs)
+            const hasScore = cov.ballMetrics || meta.events.some((e) => e.side === 'A' || e.side === 'B')
+            drawBroadcastHud(ctx, outCanvas.width, {
+              teamLabelA,
+              teamLabelB,
+              scoreA: hasScore ? liveNow.A.goals : null,
+              scoreB: hasScore ? liveNow.B.goals : null,
+              timeLabel: fmtTime(tMs),
+            })
+          } else {
+            ctx.drawImage(v, 0, 0, outCanvas.width, outCanvas.height)
+            drawVideoOverlayBoxes(ctx, meta, row, {
+              showOut,
+              canvasWidth: outCanvas.width,
+              canvasHeight: outCanvas.height,
+            })
+          }
+
+          const pct = v.duration > 0 ? Math.min(99, Math.round((v.currentTime / v.duration) * 100)) : 0
+          setExportState({
+            label: kind === 'broadcast' ? 'Export Diffusion TV' : 'Export Suivi IA',
+            pct,
+          })
+          rafId = requestAnimationFrame(drawFrame)
+        }
+
+        recorder.start(500)
+        void v.play().then(() => {
+          rafId = requestAnimationFrame(drawFrame)
+        }).catch(reject)
+      })
+
+      const blob = new Blob(chunks, { type: mimePick.mime })
+      triggerBlobDownload(blob, `sunu-match-${kind}-${matchId.slice(0, 8)}.${mimePick.ext}`)
+      setExportNotice(`Export ${kind === 'broadcast' ? 'Diffusion TV' : 'Suivi IA'} téléchargé.`)
+    } catch (err) {
+      if ((err as Error).message === 'ABORTED') {
+        setExportNotice('Export annulé.')
+      } else {
+        setExportNotice('Export bloqué (restriction CORS vidéo ou navigateur). Utilise le téléchargement source.')
+      }
+    } finally {
+      v.pause()
+      v.muted = wasMuted
+      v.currentTime = prevTime
+      followCenterRef.current = prevCenter
+      if (!wasPaused) void v.play().catch(() => undefined)
+      setExportState(null)
+      exportAbortRef.current = null
     }
   }
 
@@ -249,7 +546,7 @@ export function AnalysisSection({
   if (state === 'absent' || !meta) return <>{fallback}</>
 
   const cov = metaCoverage(meta)
-  const live = statsAt(meta.events, meta.possession, meta.timeline.first_ms, nowS * 1000)
+  const live = statsAt(meta.events, meta.possession, meta.timeline.first_ms, Math.max(0, nowS * 1000 + syncOffsetMs))
   const hasTeamEvents = meta.events.some((e) => e.side === 'A' || e.side === 'B')
   const showBall = cov.ballMetrics || hasTeamEvents || (cov.ball !== null && cov.ball > 0)
   const ballTag = !cov.ballMetrics && showBall ? ' (indicatif)' : ''
@@ -287,7 +584,7 @@ export function AnalysisSection({
       }
     }
     if (video.current && targetMs !== null) {
-      video.current.currentTime = Math.max(0, targetMs / 1000)
+      video.current.currentTime = Math.max(0, (targetMs - syncOffsetMs) / 1000)
       video.current.pause()
     }
   }
@@ -328,6 +625,8 @@ export function AnalysisSection({
     </tr>
   )
 
+  const expanded = isFullscreen || isCinema
+
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -339,45 +638,294 @@ export function AnalysisSection({
       <QualityBanner meta={meta} canWrite={canWrite} onRequestLandmarks={onRequestLandmarks} />
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start lg:gap-5">
-        <div className="space-y-3">
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl border border-line bg-night p-1 text-xs" role="tablist" aria-label="Mode d’affichage vidéo">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={playerMode === 'wide'}
+                onClick={() => setPlayerMode('wide')}
+                className={`min-h-[34px] rounded-lg px-3 font-semibold transition ${
+                  playerMode === 'wide' ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'
+                }`}
+              >
+                Vue terrain
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={playerMode === 'broadcast'}
+                onClick={() => setPlayerMode('broadcast')}
+                className={`min-h-[34px] rounded-lg px-3 font-semibold transition ${
+                  playerMode === 'broadcast' ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'
+                }`}
+              >
+                Diffusion TV 16:9
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => { void toggleExpand() }}
+              className="btn-ghost min-h-[36px] px-3 py-1 text-xs"
+            >
+              {expanded ? 'Réduire' : 'Agrandir / Plein écran'}
+            </button>
+          </div>
+
           <div
             ref={stageRef}
-            className="relative flex items-center justify-center overflow-hidden rounded-2xl border border-line bg-black"
+            className={
+              isCinema
+                ? 'fixed inset-0 z-50 flex flex-col items-center justify-center bg-black p-2 sm:p-5'
+                : 'relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-line bg-black'
+            }
           >
-            {src
-              ? <div
-                  className="relative w-full max-h-full"
-                  style={isFullscreen ? { aspectRatio: `${meta.meta.width} / ${meta.meta.height}`, maxWidth: '100%', maxHeight: '100vh', width: 'auto' } : undefined}
-                >
-                  <video
-                    ref={video}
-                    src={src}
-                    controls
-                    controlsList="nofullscreen"
-                    disablePictureInPicture
-                    playsInline
-                    preload="metadata"
-                    className="block h-full w-full"
-                    onError={() => setVideoError(true)}
-                  />
-                  {showTracking && <canvas ref={overlay} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />}
+            {expanded && (
+              <div className="mb-2 flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPlayerMode((m) => (m === 'wide' ? 'broadcast' : 'wide'))}
+                    className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white"
+                  >
+                    {playerMode === 'broadcast' ? 'Passer en Vue terrain' : 'Passer en Diffusion TV 16:9'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowTracking((v) => !v)}
+                    className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-xs text-white"
+                  >
+                    {showTracking ? 'Suivi IA : ON' : 'Suivi IA : OFF'}
+                  </button>
                 </div>
-              : <p className="grid aspect-video w-full place-items-center px-3 text-center text-sm text-white/70">
-                  {videoError ? 'Aperçu vidéo indisponible.' : 'Chargement de l’aperçu vidéo…'}
-                </p>}
+                <button
+                  type="button"
+                  onClick={() => { void toggleExpand() }}
+                  className="rounded-lg bg-white/20 px-3 py-1 text-xs font-bold text-white hover:bg-white/30"
+                >
+                  ✕ Réduire
+                </button>
+              </div>
+            )}
+
+            {src ? (
+              <div
+                className="relative w-full"
+                style={
+                  playerMode === 'broadcast'
+                    ? { aspectRatio: '16 / 9', maxHeight: expanded ? '82vh' : undefined }
+                    : { aspectRatio: `${meta.meta.width} / ${meta.meta.height}`, maxHeight: expanded ? '82vh' : undefined }
+                }
+              >
+                <video
+                  ref={video}
+                  src={src}
+                  crossOrigin={allowCors ? 'anonymous' : undefined}
+                  controls={playerMode === 'wide'}
+                  disablePictureInPicture
+                  playsInline
+                  preload="metadata"
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onLoadedMetadata={() => {
+                    if (video.current && Number.isFinite(video.current.duration)) {
+                      setDurationS(video.current.duration)
+                    }
+                  }}
+                  className={
+                    playerMode === 'wide'
+                      ? 'block h-full w-full object-fill'
+                      : 'pointer-events-none absolute h-px w-px opacity-0'
+                  }
+                  onError={() => {
+                    if (allowCors) {
+                      setAllowCors(false)
+                    } else {
+                      setVideoError(true)
+                    }
+                  }}
+                />
+                {playerMode === 'wide' && showTracking && (
+                  <canvas ref={overlay} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
+                )}
+                {playerMode === 'broadcast' && (
+                  <canvas
+                    ref={broadcastCanvas}
+                    width={1280}
+                    height={720}
+                    onClick={togglePlay}
+                    className="block h-full w-full cursor-pointer rounded-xl bg-black"
+                  />
+                )}
+              </div>
+            ) : (
+              <p className="grid aspect-video w-full place-items-center px-3 text-center text-sm text-white/70">
+                {videoError ? 'Aperçu vidéo indisponible.' : 'Chargement de l’aperçu vidéo…'}
+              </p>
+            )}
+
+            {src && playerMode === 'broadcast' && (
+              <div className="mt-2 flex w-full max-w-6xl items-center gap-2 rounded-xl border border-white/15 bg-night/90 px-3 py-1.5 text-xs text-white">
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  className="min-h-[32px] rounded-lg bg-pitch px-2.5 font-semibold text-white"
+                >
+                  {isPlaying ? 'Pause' : 'Lire'}
+                </button>
+                <input
+                  type="range"
+                  aria-label="Position de lecture Diffusion TV"
+                  min={0}
+                  max={Math.max(1, durationS)}
+                  step={0.1}
+                  value={Math.min(durationS || 1, nowS)}
+                  onChange={(e) => {
+                    const nextS = Number(e.target.value)
+                    if (video.current) video.current.currentTime = nextS
+                    setNowS(Math.floor(nextS))
+                  }}
+                  className="h-2 flex-1 accent-pitch"
+                />
+                <span className="tabular-nums text-white/75">{fmtTime(nowS * 1000)} / {fmtTime(durationS * 1000)}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!video.current) return
+                    video.current.muted = !video.current.muted
+                    setIsMuted(video.current.muted)
+                  }}
+                  className="rounded-lg border border-white/15 px-2 py-1 text-[11px] text-white/80"
+                >
+                  {isMuted ? 'Son OFF' : 'Son ON'}
+                </button>
+              </div>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="btn-ghost" aria-pressed={showTracking}
-              onClick={() => setShowTracking((visible) => !visible)}>Suivi des joueurs</button>
-            <button type="button" className="btn-ghost" onClick={() => { void toggleFullscreen() }}>
-              {isFullscreen ? 'Quitter plein écran' : 'Plein écran'}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={`btn-ghost min-h-[38px] px-3 text-xs ${showTracking ? 'border-pitch/50 text-pitch' : ''}`}
+              aria-pressed={showTracking}
+              onClick={() => setShowTracking((visible) => !visible)}
+            >
+              Suivi des joueurs {showTracking ? '✓' : ''}
             </button>
-            {showTracking && <label className="flex items-center gap-2 text-sm text-white/70">
-              <input type="checkbox" checked={showOut} onChange={(e) => setShowOut(e.target.checked)} />
-              Personnes hors du match
-            </label>}
+            <button
+              type="button"
+              className={`btn-ghost min-h-[38px] px-3 text-xs ${syncOffsetMs !== 0 ? 'border-amber-400/50 text-amber-200' : ''}`}
+              onClick={() => setShowSyncPanel((v) => !v)}
+            >
+              Synchro {syncOffsetMs === 0 ? '0 ms' : `${syncOffsetMs > 0 ? '+' : ''}${syncOffsetMs} ms`}
+            </button>
+            <button
+              type="button"
+              className="btn-ghost min-h-[38px] px-3 text-xs"
+              onClick={() => setShowDownloadMenu((v) => !v)}
+            >
+              Télécharger ▾
+            </button>
+            {showTracking && (
+              <label className="flex items-center gap-1.5 text-xs text-white/70">
+                <input type="checkbox" checked={showOut} onChange={(e) => setShowOut(e.target.checked)} />
+                Hors match
+              </label>
+            )}
           </div>
-          {src && videoError && <p role="status" className="text-sm text-alert">La vidéo ne répond plus. Recharge la fiche pour renouveler l’accès à l’aperçu.</p>}
+
+          {showSyncPanel && (
+            <div className="card space-y-2 border-amber-400/30 p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-white">Réglage fin boîtes / vidéo</span>
+                <span className="tabular-nums text-amber-200">{syncOffsetMs > 0 ? `+${syncOffsetMs}` : syncOffsetMs} ms</span>
+              </div>
+              <p className="text-[11px] text-white/60">
+                Si l’encadrement est en avance sur le joueur, décale vers la gauche (négatif). Mémorisé pour ce match.
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {[-320, -200, -120, -40, 0, 40, 120].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => updateSyncOffset(preset)}
+                    className={`min-h-[32px] rounded-lg border px-2 text-xs font-medium ${
+                      syncOffsetMs === preset ? 'border-amber-400 bg-amber-400/20 text-amber-200' : 'border-line bg-night text-white/75'
+                    }`}
+                  >
+                    {preset === 0 ? '0 ms' : `${preset > 0 ? '+' : ''}${preset} ms`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {showDownloadMenu && (
+            <div className="card space-y-2 border-pitch/35 p-3">
+              <div className="text-xs font-semibold text-white">Téléchargements & Exports</div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {src && (
+                  <a
+                    href={src}
+                    download={`sunu-match-${matchId.slice(0, 8)}.mp4`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-ghost min-h-[40px] justify-center text-xs"
+                  >
+                    Vidéo originale / aperçu (.mp4)
+                  </a>
+                )}
+                <button
+                  type="button"
+                  disabled={!src || Boolean(exportState)}
+                  onClick={() => { void startClientExport('broadcast') }}
+                  className="btn-primary min-h-[40px] text-xs"
+                >
+                  Exporter Diffusion TV 16:9
+                </button>
+                <button
+                  type="button"
+                  disabled={!src || Boolean(exportState)}
+                  onClick={() => { void startClientExport('tracked') }}
+                  className="btn-ghost min-h-[40px] text-xs"
+                >
+                  Exporter Vidéo Suivi IA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerJsonDownload(meta, `sunu-match-stats-${matchId.slice(0, 8)}.json`)}
+                  className="btn-ghost min-h-[40px] text-xs"
+                >
+                  Statistiques complètes (.json)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {exportState && (
+            <div className="card space-y-2 border-pitch/40 p-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span>{exportState.label}… {exportState.pct} %</span>
+                <button
+                  type="button"
+                  onClick={() => exportAbortRef.current?.abort()}
+                  className="rounded border border-red-400/50 px-2 py-0.5 text-red-200"
+                >
+                  Annuler
+                </button>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-night">
+                <div className="h-full bg-pitch transition-all" style={{ width: `${exportState.pct}%` }} />
+              </div>
+            </div>
+          )}
+          {exportNotice && <p role="status" className="text-xs text-emerald-300">{exportNotice}</p>}
+          {src && videoError && (
+            <p role="status" className="text-sm text-alert">
+              La vidéo ne répond plus. Recharge la fiche pour renouveler l’accès à l’aperçu.
+            </p>
+          )}
         </div>
 
         <div className="mt-3 space-y-3 lg:mt-0">

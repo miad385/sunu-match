@@ -31,7 +31,7 @@ interface PlayerReviewPanelProps {
 const TEAM_OPTIONS: Array<{ value: 'A' | 'B' | 'autres'; label: string }> = [
   { value: 'A', label: 'A' },
   { value: 'B', label: 'B' },
-  { value: 'autres', label: 'Autres' },
+  { value: 'autres', label: 'Arbitre' },
 ]
 
 /**
@@ -140,7 +140,7 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
     { id: 'all', label: `Toutes (${counts.all})` },
     { id: 'A', label: `${props.teamLabelA} (${counts.A})` },
     { id: 'B', label: `${props.teamLabelB} (${counts.B})` },
-    { id: 'autres', label: `Autres (${counts.autres})` },
+    { id: 'autres', label: `Arbitres / Autres (${counts.autres})` },
   ]
 
   return (
@@ -224,6 +224,11 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                       style={{ background: teamColor(currentTeam) }}
                     />
                     <span className="font-mono text-sm font-bold text-white">#{p.track_id}</span>
+                    {currentTeam === 'autres' && (
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                        Arbitre / Gardien
+                      </span>
+                    )}
                     {tag?.guestName && (
                       <span className="truncate text-xs font-semibold text-pitch">
                         {tag.guestName}{tag.shirtNumber ? ` #${tag.shirtNumber}` : ''}
