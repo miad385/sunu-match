@@ -14,7 +14,7 @@ const HERO_COPY = {
     eyebrow: "Captation téléphone & multi-caméras · Analyse IA",
     title: "Filme au téléphone. Analyse et diffuse comme un club pro.",
     subtitle:
-      "Pose 1 téléphone ou synchronise 2 à 3 smartphones (style Veo Go). SUNU MATCH produit la Follow-Cam IA, le radar 2D, les vitesses en km/h, les tirs, les passes et les temps forts — même sur un terrain synthétique sans caméra à 1 300 €.",
+      "Pose 1 téléphone ou synchronise 2 à 3 smartphones (SUNU Sync), ou importe depuis toute caméra 180°/action cam. SUNU MATCH produit la Follow-Cam IA, le radar 2D, les vitesses en km/h, les tirs, les passes et les temps forts.",
     ctaPrimary: "Démarrer sur un match",
     ctaSecondary: "Voir la démo interactive",
     modes: [
@@ -35,7 +35,7 @@ const HERO_COPY = {
     eyebrow: "Phone & multi-camera capture · AI match analytics",
     title: "Film on a phone. Analyse and stream like a pro club.",
     subtitle:
-      "Set up 1 phone or sync 2–3 smartphones (Veo Go style). SUNU MATCH delivers AI Follow-Cam, 2D radar, player speed (km/h), shot maps, pass networks and shareable highlights — with no €1,300 camera required.",
+      "Set up 1 phone or sync 2–3 smartphones (SUNU Sync), or import from any 180°/action camera. SUNU MATCH delivers AI Follow-Cam, 2D radar, player speed (km/h), shot maps, pass networks and shareable highlights.",
     ctaPrimary: "Start on a match",
     ctaSecondary: "Try interactive demo",
     modes: [

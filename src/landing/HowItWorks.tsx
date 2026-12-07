@@ -22,8 +22,8 @@ export function HowItWorks() {
           title={t.how.title}
           intro={
             lang === "fr"
-              ? "1 téléphone sur trépied suffit pour démarrer. Ajoute un 2ᵉ ou 3ᵉ téléphone en mode SUNU Sync pour couvrir tout le terrain comme un système Veo Go — sur Android et iPhone."
-              : "1 phone on a tripod is enough to start. Add a 2nd or 3rd phone in SUNU Sync mode to cover the full pitch like Veo Go — on both Android and iPhone."
+              ? "1 téléphone sur trépied suffit pour démarrer. Ajoute un 2ᵉ ou 3ᵉ téléphone en mode SUNU Sync pour couvrir tout le terrain en panoramique — sur Android et iPhone."
+              : "1 phone on a tripod is enough to start. Add a 2nd or 3rd phone in SUNU Sync mode to cover the full pitch in wide panoramic — on both Android and iOS."
           }
         />
 
@@ -64,7 +64,7 @@ export function HowItWorks() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-2 rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-gold">
                   <QrCode className="size-3.5" aria-hidden />
-                  {lang === "fr" ? "SUNU Sync · Style Veo Go (V2)" : "SUNU Sync · Veo Go Style (V2)"}
+                  {lang === "fr" ? "SUNU Sync · Multi-caméras 180° (V2)" : "SUNU Sync · Multi-cam 180° (V2)"}
                 </span>
                 <span className="text-xs font-semibold text-muted-foreground">Android + iOS</span>
               </div>

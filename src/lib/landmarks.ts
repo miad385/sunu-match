@@ -176,6 +176,135 @@ export function medianError(H: Homography, ground: Pt[], image: Pt[]): number {
   return errs.length % 2 ? errs[m] : (errs[m - 1] + errs[m]) / 2
 }
 
+export type CameraLensMode = 'auto' | 'planar' | 'panoramic'
+
+export interface CalibrationModel {
+  kind: 'planar' | 'panoramic'
+  H: Homography
+  width: number
+  height: number
+  focalPx?: number
+  cyPx?: number
+  errorPx: number
+}
+
+function unwrapPanoramic(pt: Pt, cx: number, cy: number, focal: number): Pt {
+  const theta = Math.max(-1.48, Math.min(1.48, (pt[0] - cx) / focal))
+  return [cx + focal * Math.tan(theta), cy + (pt[1] - cy) / Math.cos(theta)]
+}
+
+function wrapPanoramic(flat: Pt, cx: number, cy: number, focal: number): Pt {
+  const theta = Math.atan((flat[0] - cx) / focal)
+  return [cx + focal * theta, cy + (flat[1] - cy) * Math.cos(theta)]
+}
+
+/** Projette un point terrain (m) vers l'image (px), en mode plan ou panoramique courbe. */
+export function projectCalibration(model: CalibrationModel, groundPt: Pt): Pt | null {
+  const flat = project(model.H, groundPt)
+  if (!flat) return null
+  if (model.kind === 'planar' || !model.focalPx) return flat
+  const pt = wrapPanoramic(flat, model.width / 2, model.cyPx ?? model.height / 2, model.focalPx)
+  return Number.isFinite(pt[0]) && Number.isFinite(pt[1]) ? pt : null
+}
+
+/** Découpe un segment terrain en `steps` sous-segments pour tracer fidèlement les courbes panoramiques. */
+export function subdivideSegment(a: Pt, b: Pt, steps = 16): Pt[] {
+  const out: Pt[] = []
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+  }
+  return out
+}
+
+function fitPanoramicCandidate(
+  ground: Pt[],
+  image: Pt[],
+  width: number,
+  height: number,
+  focalPx: number,
+  cyPx: number,
+): CalibrationModel | null {
+  const focal = Math.max(0.32 * width, Math.min(2.4 * width, focalPx))
+  const cx = width / 2
+  const flatImgs = image.map((p) => unwrapPanoramic(p, cx, cyPx, focal))
+  const H = fitHomography(ground, flatImgs)
+  if (!H) return null
+  const model: CalibrationModel = { kind: 'panoramic', H, width, height, focalPx: focal, cyPx, errorPx: Infinity }
+  const errs = ground
+    .map((g, i) => {
+      const p = projectCalibration(model, g)
+      return p ? Math.hypot(p[0] - image[i][0], p[1] - image[i][1]) : Infinity
+    })
+    .sort((a, b) => a - b)
+  if (!errs.length || !Number.isFinite(errs[errs.length - 1])) return null
+  const mid = errs.length >> 1
+  model.errorPx = errs.length % 2 ? errs[mid] : (errs[mid - 1] + errs[mid]) / 2
+  return model
+}
+
+/**
+ * Ajuste automatiquement le modèle géométrique le plus fidèle (homographie plane
+ * ou projection cylindrique panoramique/180°) identique au worker Python (`calibration.py`).
+ */
+export function fitCalibrationModel(
+  ground: Pt[],
+  image: Pt[],
+  width: number,
+  height: number,
+  mode: CameraLensMode = 'auto',
+): CalibrationModel | null {
+  if (ground.length < 4 || ground.length !== image.length) return null
+  const planarH = fitHomography(ground, image)
+  const planarModel: CalibrationModel | null = planarH
+    ? { kind: 'planar', H: planarH, width, height, errorPx: medianError(planarH, ground, image) }
+    : null
+
+  if (mode === 'planar' || width <= 0 || height <= 0) return planarModel
+
+  const isWideRatio = width >= 2.05 * height
+  if (mode === 'auto' && !isWideRatio && ground.length < 6) return planarModel
+
+  let bestPano: CalibrationModel | null = null
+  if (ground.length === 4) {
+    bestPano = fitPanoramicCandidate(ground, image, width, height, 0.58 * width, height / 2)
+  } else {
+    for (const alpha of [0.38, 0.46, 0.54, 0.65, 0.80, 1.0, 1.35]) {
+      for (const cyR of [0.35, 0.5, 0.65]) {
+        const cand = fitPanoramicCandidate(ground, image, width, height, alpha * width, cyR * height)
+        if (cand && (!bestPano || cand.errorPx < bestPano.errorPx)) {
+          bestPano = cand
+        }
+      }
+    }
+    if (bestPano && bestPano.focalPx && bestPano.cyPx !== undefined) {
+      let stepF = 0.05 * width
+      let stepY = 0.05 * height
+      for (let round = 0; round < 3; round++) {
+        for (const df of [-stepF, 0, stepF]) {
+          for (const dy of [-stepY, 0, stepY]) {
+            const cand = fitPanoramicCandidate(
+              ground, image, width, height,
+              (bestPano.focalPx ?? 0.58 * width) + df,
+              (bestPano.cyPx ?? height / 2) + dy,
+            )
+            if (cand && cand.errorPx < bestPano.errorPx) bestPano = cand
+          }
+        }
+        stepF *= 0.5
+        stepY *= 0.5
+      }
+    }
+  }
+
+  if (mode === 'panoramic') return bestPano ?? planarModel
+  if (!planarModel) return bestPano
+  if (!bestPano) return planarModel
+  if (isWideRatio && bestPano.errorPx <= planarModel.errorPx * 1.15) return bestPano
+  if (bestPano.errorPx < planarModel.errorPx * 0.85) return bestPano
+  return planarModel
+}
+
 /** Regroupe par instant ; ne garde que les instants valides (≥ 4, jamais 3 alignés). */
 export function validInstants(lms: Landmark[]): { valid: Landmark[]; problems: string[] } {
   const by = new Map<number, Landmark[]>()

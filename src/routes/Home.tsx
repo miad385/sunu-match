@@ -19,7 +19,7 @@ const STATUS_META: Record<string, { label: string; tone: string }> = {
 interface MatchTeamSummary { match_id: string; side: 'A' | 'B'; label: string; color: string | null }
 interface RecSummary { id: string; match_id: string; status: string; proxy_uri: string | null; raw_uri?: string | null }
 
-/** Accueil connecté façon clubhouse Veo : matchs, aperçus vidéo/R2 et suppression propre. */
+/** Accueil connecté SUNU MATCH : matchs, aperçus vidéo/R2 et suppression propre. */
 export default function Home() {
   const { session, offlineOwnerId } = useApp()
   const owner = session?.user.id ?? offlineOwnerId

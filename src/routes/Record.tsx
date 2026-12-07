@@ -357,7 +357,7 @@ export default function Record() {
         }
       />
 
-      {/* Sélecteur rapide selon matériel : Importer un fichier (Veo/Drone/PC) vs Filmer en direct (Téléphone) */}
+      {/* Sélecteur rapide selon matériel : Importer un fichier (Caméra/Drone/PC) vs Filmer en direct (Téléphone) */}
       {!capturing && !paused && (
         <div role="tablist" aria-label="Mode de capture" className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-surface p-1">
           <button
@@ -394,7 +394,7 @@ export default function Record() {
             </span>
           </div>
           <p className="text-xs text-white/65">
-            Compatible téléphone, caméra 180°, Veo, drone ou fichier PC (MP4, MOV, WebM). Le ratio panoramique est détecté automatiquement.
+            Compatible téléphone, caméra 180°/panoramique, grand angle, drone, action cam ou fichier PC (MP4, MOV, WebM). Le ratio panoramique est détecté automatiquement.
           </p>
           <label className="label">Choisir le fichier vidéo
             <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />

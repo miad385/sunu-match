@@ -18,7 +18,7 @@ const HARDWARE_PRESETS: {
 }[] = [
   { id: 'phone', label: '1 Téléphone', detail: 'Caméra directe ou fichier (R2 5 Go)', source: 'phone_upload', position: 'elevated', camera: 'fixed_wide' },
   { id: 'pano', label: '2–3 Téléphones · Panoramique', detail: 'SUNU Sync / 180° · Follow-Cam 100 %', source: 'panoramic', position: 'sideline_center', camera: 'multi_cam' },
-  { id: 'veo', label: 'Veo / Caméra tactique', detail: 'Import fichier MP4/MOV jusqu’à 5 Go', source: 'veo', position: 'elevated', camera: 'fixed_wide' },
+  { id: 'tactique', label: 'Caméra tactique / 180°', detail: 'Caméra grand angle ou double optique (5 Go)', source: 'veo', position: 'elevated', camera: 'fixed_wide' },
   { id: 'drone', label: 'Drone / Caméra PC', detail: 'Action cam, drone ou fichier exporté', source: 'drone', position: 'elevated', camera: 'fixed_wide' },
 ]
 
@@ -219,7 +219,7 @@ export default function NewMatch() {
             <option value="phone_upload">Téléphone</option>
             <option value="action_cam">Caméra d’action</option>
             <option value="panoramic">Caméra tactique ou panoramique</option>
-            <option value="veo">Veo</option>
+            <option value="veo">Caméra tactique 180° / grand angle</option>
             <option value="drone">Drone</option>
             <option value="screen_capture">Autre fichier vidéo</option>
           </select>

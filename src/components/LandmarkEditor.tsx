@@ -4,8 +4,18 @@ import { fmtTime } from '../lib/analysis'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { clampPan, findNearestHandle, zoomAroundAnchor, type ViewState } from '../lib/calibrationView'
 import {
-  fitHomography, landmarkLabel, landmarkPoints, markingSegments, medianError, project, validInstants,
-  type Homography, type Landmark, type Pt, type VenueGeometry,
+  fitCalibrationModel,
+  landmarkLabel,
+  landmarkPoints,
+  markingSegments,
+  projectCalibration,
+  subdivideSegment,
+  validInstants,
+  type CalibrationModel,
+  type CameraLensMode,
+  type Landmark,
+  type Pt,
+  type VenueGeometry,
 } from '../lib/landmarks'
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -112,13 +122,14 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
   const [name, setName] = useState('')
   const [quickFilter, setQuickFilter] = useState<'all' | 'corners'>('all')
   const [tool, setTool] = useState<'place' | 'pan'>('place')
+  const [lensMode, setLensMode] = useState<CameraLensMode>('auto')
   const [flipVertical, setFlipVertical] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
   const [view, setView] = useState<ViewState>({ zoom: 1, panX: 0, panY: 0 })
   const [hoverIdx, setHoverIdx] = useState(-1)
   const [dragIdx, setDragIdx] = useState(-1)
   const panRef = useRef<{ startX: number; startY: number; origX: number; origY: number; mode: 'pan' | 'click' } | null>(null)
-  const [preview, setPreview] = useState<Homography | null>(null)
+  const [preview, setPreview] = useState<CalibrationModel | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -157,13 +168,18 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
   const names = useMemo(() => (venue ? landmarkPoints(venue) : {}), [venue])
   const visibleNameKeys = useMemo(() => {
     const ordered = DEFAULT_HORIZONTAL_ORDER.filter((k) => k in names)
-    for (const k of Object.keys(names)) {
-      if (!ordered.includes(k)) ordered.push(k)
+    // N'ajoute les coins du terrain loué que s'ils diffèrent du grand rectangle standard.
+    const isCustomPoly = venue && venue.pitch_polygon_m.length === 4 &&
+      venue.pitch_polygon_m.some(([x, y]) => (x !== 0 && x !== venue.width_m) || (y !== 0 && y !== venue.length_m))
+    if (isCustomPoly) {
+      for (const k of Object.keys(names)) {
+        if (!ordered.includes(k)) ordered.push(k)
+      }
     }
     return quickFilter === 'corners'
       ? ordered.filter((k) => k.startsWith('corner_') || k.startsWith('pitch_corner_'))
       : ordered
-  }, [names, quickFilter])
+  }, [names, quickFilter, venue])
 
   useEffect(() => {
     if (visibleNameKeys.length && (!name || !visibleNameKeys.includes(name))) setName(visibleNameKeys[0])
@@ -175,23 +191,32 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
   )
   const instants = [...new Set(landmarks.map((l) => l.t_ms))].sort((a, b) => a - b)
 
-  // Vérification automatique dès que 4 repères sont placés sur l'image courante.
+  // Vérification automatique dès que 4 repères sont placés (avec prise en charge panoramique / 180°).
   useEffect(() => {
     if (current.length < 4) {
       setPreview(null)
       return
     }
-    const H = fitHomography(current.map((l) => l.ground), current.map((l) => l.image))
-    setPreview(H)
-    if (H) {
-      const err = medianError(H, current.map((l) => l.ground), current.map((l) => l.image))
+    const v = video.current
+    const vw = v?.videoWidth || 1280
+    const vh = v?.videoHeight || 720
+    const model = fitCalibrationModel(
+      current.map((l) => l.ground),
+      current.map((l) => l.image),
+      vw,
+      vh,
+      lensMode,
+    )
+    setPreview(model)
+    if (model) {
+      const modeTxt = model.kind === 'panoramic' ? 'mode panoramique 180°' : 'mode caméra standard'
       setMessage(
-        err > 15
-          ? `Écart de ${err.toFixed(1)} px : ajuste un repère sur la ligne.`
-          : `Recalage prêt (écart ${err.toFixed(1)} px). Vérifie les lignes blanches puis enregistre.`,
+        model.errorPx > 15
+          ? `Écart de ${model.errorPx.toFixed(1)} px (${modeTxt}) : ajuste un repère sur la ligne.`
+          : `Recalage prêt · écart ${model.errorPx.toFixed(1)} px (${modeTxt}).`,
       )
     }
-  }, [current])
+  }, [current, lensMode])
 
   useEffect(() => {
     const cv = overlay.current
@@ -206,21 +231,34 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     ctx.clearRect(0, 0, w, h)
     const z = Math.max(0.22, w / Math.max(1, cv.getBoundingClientRect().width))
     if (preview) {
+      const steps = preview.kind === 'panoramic' ? 20 : 1
       ctx.strokeStyle = 'rgba(255,255,255,0.9)'
       ctx.lineWidth = 2 * z
       for (const [x1, y1, x2, y2] of markingSegments(venue)) {
-        const a = project(preview, [x1, y1])
-        const b = project(preview, [x2, y2])
-        if (!a || !b) continue
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke()
+        const pts = subdivideSegment([x1, y1], [x2, y2], steps)
+          .map((p) => projectCalibration(preview, p))
+          .filter((p): p is Pt => p !== null)
+        if (pts.length < 2) continue
+        ctx.beginPath()
+        pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])))
+        ctx.stroke()
       }
-      const zone = venue.pitch_polygon_m.map((p) => project(preview, p)).filter((p): p is Pt => p !== null)
-      if (zone.length > 2) {
+      const poly = venue.pitch_polygon_m
+      if (poly.length > 2) {
         ctx.strokeStyle = '#60a5fa'
         ctx.lineWidth = 3 * z
         ctx.beginPath()
-        zone.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])))
-        ctx.closePath(); ctx.stroke()
+        let started = false
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i]
+          const b = poly[(i + 1) % poly.length]
+          for (const g of subdivideSegment(a, b, steps)) {
+            const p = projectCalibration(preview, g)
+            if (!p) continue
+            if (!started) { ctx.moveTo(p[0], p[1]); started = true } else { ctx.lineTo(p[0], p[1]) }
+          }
+        }
+        if (started) ctx.stroke()
       }
     }
     current.forEach((lm, idx) => {
@@ -382,13 +420,20 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
 
   const check = () => {
     if (current.length < 4) { setMessage('Il faut 4 repères à cet instant.'); return }
-    const H = fitHomography(current.map((l) => l.ground), current.map((l) => l.image))
-    if (!H) { setMessage('Repères incohérents (alignés ?) : recommence.'); return }
-    const err = medianError(H, current.map((l) => l.ground), current.map((l) => l.image))
-    setPreview(H)
-    setMessage(err > 15
-      ? `Écart de ${err.toFixed(1)} px : un repère est sans doute mal placé ou mal nommé.`
-      : `Écart de ${err.toFixed(1)} px. Les lignes blanches tombent-elles sur les lignes peintes ?`)
+    const v = video.current
+    const model = fitCalibrationModel(
+      current.map((l) => l.ground),
+      current.map((l) => l.image),
+      v?.videoWidth || 1280,
+      v?.videoHeight || 720,
+      lensMode,
+    )
+    if (!model) { setMessage('Repères incohérents (alignés ?) : recommence.'); return }
+    setPreview(model)
+    const modeTxt = model.kind === 'panoramic' ? 'mode panoramique 180°' : 'mode caméra standard'
+    setMessage(model.errorPx > 15
+      ? `Écart de ${model.errorPx.toFixed(1)} px (${modeTxt}) : un repère est sans doute mal placé ou active Panoramique 180°.`
+      : `Écart de ${model.errorPx.toFixed(1)} px (${modeTxt}). Les lignes épousent-elles le terrain ?`)
   }
 
   const save = async () => {
@@ -476,6 +521,16 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
               <button type="button" onClick={() => panBy(-80, 0)} className="min-h-[34px] rounded border border-line px-2" title="Droite">▶</button>
             </div>
           )}
+          <select
+            aria-label="Type d'optique caméra"
+            value={lensMode}
+            onChange={(e) => setLensMode(e.target.value as CameraLensMode)}
+            className="min-h-[34px] rounded-lg border border-line bg-surface px-2 text-xs text-white/85"
+          >
+            <option value="auto">Caméra : Auto</option>
+            <option value="panoramic">Panoramique / 180°</option>
+            <option value="planar">Normale / Trépied</option>
+          </select>
           <button type="button" onClick={() => setQuickFilter((f) => (f === 'all' ? 'corners' : 'all'))}
             className="ml-auto min-h-[34px] rounded-lg border border-line px-2.5 text-white/80">
             {quickFilter === 'corners' ? '4 Coins ✓' : '4 Coins'}
