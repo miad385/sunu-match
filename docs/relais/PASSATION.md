@@ -1,5 +1,11 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (nuit · suite) — Sous-lot 2A : Parcours guidé MatchStepper 5 étapes, service Match, score rapide & Carte WhatsApp (Antigravity)
+- **Découpage services/hooks** : `src/services/matchService.ts` + `src/hooks/useMatchData.ts` extraient les requêtes Supabase et le polling 5 s hors de `src/routes/Match.tsx` avec gestion explicite des erreurs.
+- **Parcours guidé 5 étapes** : `src/lib/matchProgress.ts` + `src/components/MatchStepper.tsx` affichent la progression (`1. Vidéo -> 2. Repères -> 3. Analyse IA -> 4. Revue -> 5. Partage`) avec diagnostic automatique (`terrain < 60 %`) et bouton direct `Poser 4 repères` / `Valider maintenant`.
+- **Boucle virale WhatsApp sans métrique inventée** : `src/components/ShareMatchCard.tsx` génère localement en Canvas 1080×1350 une carte PNG partageable (Web Share / téléchargement + lien WhatsApp), affichant `non mesurable` ou `Indicatif` si non mesuré. `AnalysisSection.tsx` ajoute aussi le CTA direct vers la pose des 4 repères.
+- **Tests** : `tests/match-stepper.spec.ts` (+4 tests). `npm run lint`, `npm run typecheck`, `npm run build` (`VITE_ENABLE_LOCAL_ADMIN=false`), `npm run test:local` (**15 fichiers / 80 tests**) et scan zéro fuite admin dans `dist/assets/*.js` tous verts.
+
 ## 07/12/2026 (nuit) — Audit SaaS & Lot 1 complet (1A Sécurité Supabase/Edge + 1B Isolation Netlify/Admin + 1C Multipart 4G & Purge Médias) (Antigravity)
 
 Suite sur `codex/alpha-terrain` (`0025_alpha_security_hardening.sql` appliquée, `presign-r2-upload` v19, `dispatch-runpod` v6, `signed-clip-url` v1 actives sur `vxhxqqcsumbnazxourqe`, `RUNPOD_WEBHOOK_SECRET` configuré).

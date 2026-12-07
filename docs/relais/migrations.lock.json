@@ -68,7 +68,8 @@
     "tests/calibration-view.spec.ts": 5,
     "worker/tests/test_studio_protocol.py": 3,
     "tests/features.spec.ts": 4,
-    "tests/upload-multipart.spec.ts": 3
+    "tests/upload-multipart.spec.ts": 3,
+    "tests/match-stepper.spec.ts": 4
   },
-  "updated_at": "2026-12-07T15:17:57.502Z"
+  "updated_at": "2026-12-07T15:30:21.121Z"
 }
