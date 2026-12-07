@@ -565,6 +565,8 @@ def run_detect(
             batch.append(frame)
             batch_indices.append(index)
             if len(batch) == 4:
+                if hasattr(det, "set_frame_times"):
+                    det.set_frame_times({idx: frame_times_ms[idx] for idx in batch_indices if idx in frame_times_ms})
                 found = det.infer_batch(batch, batch_indices)
                 detections.extend(found)
                 if calibrator is not None:
@@ -577,6 +579,8 @@ def run_detect(
                     on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Détection et recalage')
             sampled += 1
         if batch:
+            if hasattr(det, "set_frame_times"):
+                det.set_frame_times({idx: frame_times_ms[idx] for idx in batch_indices if idx in frame_times_ms})
             found = det.infer_batch(batch, batch_indices)
             detections.extend(found)
             if calibrator is not None:
@@ -728,6 +732,12 @@ def run_detect(
         LOGGER.warning("Paquet « trackers » absent : repli sur l'association gloutonne.")
         tracks = track_detections(players)
         tracker_name = TRACKER_FALLBACK
+    if tracks and proxy.is_file():
+        from .studio.analysis import sample_team_features
+        from .track import stitch_tracks
+
+        raw_feats = sample_team_features(proxy, tracks, lambda _t, _i: True, per_track=4)
+        tracks = stitch_tracks(tracks, fps=fps, frame_height=float(height), features=raw_feats)
     # reject_offpitch_tracks exige une homographie (job « calibrate », pas
     # encore câblé) : sans positions en mètres il écarterait TOUTES les
     # pistes. Il sera appelé quand la calibration existera.

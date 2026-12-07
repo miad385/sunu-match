@@ -13,11 +13,11 @@ export interface BroadcastCrop {
   center: BroadcastPoint
 }
 
-const SYNC_MIN_MS = -800
-const SYNC_MAX_MS = 800
+const SYNC_MIN_MS = -2500
+const SYNC_MAX_MS = 2500
 const SYNC_STORAGE_PREFIX = 'sunu.syncOffset.'
 
-/** Borne le décalage de synchronisation boîtes/vidéo entre -800 ms et +800 ms. */
+/** Borne le décalage de synchronisation boîtes/vidéo entre -2500 ms et +2500 ms. */
 export function clampSyncOffsetMs(ms: number): number {
   if (!Number.isFinite(ms)) return 0
   return Math.max(SYNC_MIN_MS, Math.min(SYNC_MAX_MS, Math.round(ms)))
@@ -238,7 +238,16 @@ export function drawVideoOverlayBoxes(
     if (label !== 'hors' || isHighlight) {
       ctx.fillStyle = color
       ctx.font = `bold ${Math.round((isHighlight ? 14 : 12) * strokeScale)}px system-ui, sans-serif`
-      const text = label === 'autres' ? `#${tid} ARB` : `#${tid}`
+      const role = meta.teams[String(tid)]?.role
+      const suffix =
+        role === 'goalkeeper'
+          ? ' GB'
+          : role === 'assistant_referee'
+            ? ' ADT'
+            : role === 'referee' || (!role && label === 'autres')
+              ? ' ARB'
+              : ''
+      const text = `#${tid}${suffix}`
       ctx.fillText(text, dx1, Math.max(14 * strokeScale, dy1 - 4 * strokeScale))
     }
   }

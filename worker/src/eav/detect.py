@@ -220,6 +220,7 @@ class SourceDetector(Detector):
         self.source_fps = self.capture.get(cv2.CAP_PROP_FPS) or proxy_fps
         self.next_index = 0
         self.source = None
+        self._frame_times_ms: dict[int, int] = {}
         self._last_ball_center: tuple[float, float] | None = None
         self._last_ball_vel: tuple[float, float] = (0.0, 0.0)
         self._last_ball_frame: int | None = None
@@ -228,6 +229,10 @@ class SourceDetector(Detector):
             self.close()
             raise RuntimeError("La vidéo d’origine est illisible.")
 
+    def set_frame_times(self, times_ms: dict[int, int]) -> None:
+        """Enregistre les horodatages PTS exacts (ms) lus sur l'aperçu."""
+        self._frame_times_ms.update(times_ms)
+
     def close(self) -> None:
         """Libère la vidéo d’origine même si l’analyse est interrompue."""
         self.capture.release()
@@ -235,17 +240,36 @@ class SourceDetector(Detector):
     def _original(self, index: int, fallback: np.ndarray) -> np.ndarray:
         import cv2
 
-        target = round(index * self.source_fps / self.proxy_fps)
-        if target < self.next_index - 1 or target > self.next_index + 30:
-            self.capture.set(cv2.CAP_PROP_POS_FRAMES, target)
-            self.next_index = target
-        while self.next_index <= target:
-            ok, frame = self.capture.read()
-            self.next_index += 1
-            self.source = frame if ok else None
-            if not ok:
+        pts_ms = self._frame_times_ms.get(index)
+        if pts_ms is not None and pts_ms > 0:
+            cur_ms = float(self.capture.get(cv2.CAP_PROP_POS_MSEC) or 0.0)
+            # Recale directement sur le PTS exact si le flux dérive (> 120 ms) ou saute en arrière.
+            if pts_ms < cur_ms - 80.0 or pts_ms > cur_ms + 1500.0:
+                self.capture.set(cv2.CAP_PROP_POS_MSEC, float(pts_ms))
+            frame = None
+            for _ in range(120):
+                ok, cand = self.capture.read()
+                if not ok:
+                    break
+                frame = cand
+                now_ms = float(self.capture.get(cv2.CAP_PROP_POS_MSEC) or 0.0)
+                if now_ms >= pts_ms - 25.0:
+                    break
+            if frame is None:
                 return fallback
-        frame = self.source if self.source is not None else fallback
+            self.source = frame
+        else:
+            target = round(index * self.source_fps / self.proxy_fps)
+            if target < self.next_index - 1 or target > self.next_index + 30:
+                self.capture.set(cv2.CAP_PROP_POS_FRAMES, target)
+                self.next_index = target
+            while self.next_index <= target:
+                ok, frame = self.capture.read()
+                self.next_index += 1
+                self.source = frame if ok else None
+                if not ok:
+                    return fallback
+            frame = self.source if self.source is not None else fallback
         height, width = frame.shape[:2]
         max_w = 3840 if width >= 2.1 * height else 1920
         factor = min(1.0, 1080 / height, max_w / width)
@@ -272,32 +296,34 @@ class SourceDetector(Detector):
                                 for d in self.detector.infer_batch([tile], [index]))
                 full = suppress_overlaps(full)
             player_heights = [d.y2 - d.y1 for d in full if d.cls == "player"]
+            has_confident_ball = any(d.cls == "ball" and d.conf >= 0.25 for d in full)
             if self.tiled and not is_pano and (not player_heights or np.median(player_heights) < 30):
                 for left, top, right, bottom in overlapping_quadrants(width, height):
                     tile = frame[top:bottom, left:right]
                     full.extend(scale_detection(d, 1, 1, left, top)
                                 for d in self.detector.infer_batch([tile], [index]))
                 full = suppress_overlaps(full)
-            elif self.tiled and not any(d.cls == "ball" for d in full) and (not player_heights or float(np.median(player_heights)) < 95):
+            elif self.tiled and not has_confident_ball and (is_pano or not player_heights or float(np.median(player_heights)) < 95):
                 tiles: list[tuple[int, int, int, int]] = []
-                if self._last_ball_center is not None and self._missed_ball_streak < 10:
+                if self._last_ball_center is not None and self._missed_ball_streak < 12:
                     # Fenêtre ciblée prédite par la vitesse autour du dernier ballon vu.
                     df = max(1, index - self._last_ball_frame) if self._last_ball_frame is not None else 1
                     vx, vy = self._last_ball_vel
-                    cx = self._last_ball_center[0] + max(-180.0, min(180.0, vx * df))
-                    cy = self._last_ball_center[1] + max(-120.0, min(120.0, vy * df))
-                    tw = round(width / (2.6 if is_pano else 1.85))
-                    th = round(height / (1.35 if is_pano else 1.85))
+                    cx = self._last_ball_center[0] + max(-240.0, min(240.0, vx * df))
+                    cy = self._last_ball_center[1] + max(-150.0, min(150.0, vy * df))
+                    tw = round(width / (2.4 if is_pano else 1.85))
+                    th = round(height / (1.25 if is_pano else 1.85))
                     left = max(0, min(width - tw, round(cx - tw / 2)))
                     top = max(0, min(height - th, round(cy - th / 2)))
                     tiles = [(left, top, left + tw, top + th)]
-                elif self._missed_ball_streak % 2 == 0:
+                elif is_pano or self._missed_ball_streak % 2 == 0:
                     tiles = panoramic_strips(width, height) if is_pano else overlapping_quadrants(width, height)
                 base_conf = getattr(self.detector, "conf", None)
                 if tiles and isinstance(base_conf, (int, float)):
-                    self.detector.conf = min(float(base_conf), 0.22)
+                    self.detector.conf = min(float(base_conf), 0.16)
                 try:
                     max_ball_px = max(64.0, round(height * 0.08))
+                    min_ball_y = height * 0.05
                     for left, top, right, bottom in tiles:
                         tile = frame[top:bottom, left:right]
                         for d in self.detector.infer_batch([tile], [index]):
@@ -306,7 +332,10 @@ class SourceDetector(Detector):
                             bw, bh = d.x2 - d.x1, d.y2 - d.y1
                             if bw <= 0 or bh <= 0 or max(bw, bh) > max_ball_px or max(bw / bh, bh / bw) > 2.4:
                                 continue
-                            full.append(scale_detection(d, 1, 1, left, top))
+                            scaled = scale_detection(d, 1, 1, left, top)
+                            if scaled.y1 < min_ball_y:
+                                continue
+                            full.append(scaled)
                 finally:
                     if tiles and isinstance(base_conf, (int, float)):
                         self.detector.conf = base_conf

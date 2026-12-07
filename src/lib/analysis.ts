@@ -13,6 +13,7 @@
 
 export type Side = 'A' | 'B'
 export type TeamLabel = 'A' | 'B' | 'autres' | 'hors' | 'inconnu'
+export type ActorRole = 'player' | 'goalkeeper' | 'referee' | 'assistant_referee'
 
 export interface AnalysisEvent {
   t_ms: number
@@ -44,6 +45,7 @@ export interface PlayerStats {
   track_id: number
   name: string
   team: TeamLabel
+  role?: ActorRole
   team_confidence: number
   team_source: string | null
   seconds: number
@@ -73,7 +75,7 @@ export interface AnalysisMeta {
   schema: 1
   meta: { fps: number; width: number; height: number; length_m: number | null; width_m: number | null }
   quality: AnalysisQuality
-  teams: Record<string, { team: TeamLabel; confidence: number; source: string | null }>
+  teams: Record<string, { team: TeamLabel; role?: ActorRole; confidence: number; source: string | null }>
   team_stats: Partial<Record<Side, TeamStats>>
   players: PlayerStats[]
   events: AnalysisEvent[]

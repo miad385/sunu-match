@@ -852,25 +852,43 @@ export function AnalysisSection({
           </div>
 
           {showSyncPanel && (
-            <div className="card space-y-2 border-amber-400/30 p-3">
+            <div className="card space-y-2.5 border-amber-400/30 p-3">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-white">Réglage fin boîtes / vidéo</span>
-                <span className="tabular-nums text-amber-200">{syncOffsetMs > 0 ? `+${syncOffsetMs}` : syncOffsetMs} ms</span>
+                <span className="font-semibold text-white">Barre de synchronisation boîtes / vidéo</span>
+                <span className="font-mono font-bold tabular-nums text-amber-200">
+                  {syncOffsetMs > 0 ? `+${syncOffsetMs}` : syncOffsetMs} ms
+                </span>
               </div>
               <p className="text-[11px] text-white/60">
-                Si l’encadrement est en avance sur le joueur, décale vers la gauche (négatif). Mémorisé pour ce match.
+                Si l’encadrement est en avance (~1 s), glisse vers la gauche (négatif). S’il est en retard, glisse vers la droite. Mémorisé pour ce match.
               </p>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] tabular-nums text-white/50">-2,5 s</span>
+                <input
+                  type="range"
+                  aria-label="Barre de synchronisation vidéo"
+                  min={-2500}
+                  max={2500}
+                  step={50}
+                  value={syncOffsetMs}
+                  onChange={(e) => updateSyncOffset(Number(e.target.value))}
+                  className="h-2 flex-1 cursor-pointer accent-amber-400"
+                />
+                <span className="text-[11px] tabular-nums text-white/50">+2,5 s</span>
+              </div>
               <div className="flex flex-wrap gap-1.5">
-                {[-320, -200, -120, -40, 0, 40, 120].map((preset) => (
+                {[-500, -100, 0, 100, 500].map((delta) => (
                   <button
-                    key={preset}
+                    key={delta}
                     type="button"
-                    onClick={() => updateSyncOffset(preset)}
-                    className={`min-h-[32px] rounded-lg border px-2 text-xs font-medium ${
-                      syncOffsetMs === preset ? 'border-amber-400 bg-amber-400/20 text-amber-200' : 'border-line bg-night text-white/75'
+                    onClick={() => updateSyncOffset(delta === 0 ? 0 : syncOffsetMs + delta)}
+                    className={`min-h-[32px] rounded-lg border px-2.5 text-xs font-medium ${
+                      delta === 0 && syncOffsetMs === 0
+                        ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                        : 'border-line bg-night text-white/80 hover:border-white/40'
                     }`}
                   >
-                    {preset === 0 ? '0 ms' : `${preset > 0 ? '+' : ''}${preset} ms`}
+                    {delta === 0 ? 'Reset (0 ms)' : `${delta > 0 ? '+' : ''}${delta} ms`}
                   </button>
                 ))}
               </div>

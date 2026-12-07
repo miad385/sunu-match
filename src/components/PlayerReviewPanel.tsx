@@ -224,9 +224,19 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                       style={{ background: teamColor(currentTeam) }}
                     />
                     <span className="font-mono text-sm font-bold text-white">#{p.track_id}</span>
-                    {currentTeam === 'autres' && (
+                    {p.role === 'goalkeeper' && (
+                      <span className="rounded bg-sky-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                        Gardien (GB)
+                      </span>
+                    )}
+                    {p.role === 'assistant_referee' && (
                       <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                        Arbitre / Gardien
+                        Arbitre touche (ADT)
+                      </span>
+                    )}
+                    {currentTeam === 'autres' && p.role !== 'goalkeeper' && p.role !== 'assistant_referee' && (
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                        Arbitre (ARB)
                       </span>
                     )}
                     {tag?.guestName && (

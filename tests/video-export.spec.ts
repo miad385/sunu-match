@@ -3,10 +3,10 @@ import type { TimelineRow } from '../src/lib/analysis'
 import { clampSyncOffsetMs, computeBroadcastCrop, selectLookaheadTarget } from '../src/lib/videoExport'
 
 describe('videoExport helpers', () => {
-  it('borne le décalage de synchro entre -800 et +800 ms', () => {
-    expect(clampSyncOffsetMs(-1500)).toBe(-800)
-    expect(clampSyncOffsetMs(1200)).toBe(800)
-    expect(clampSyncOffsetMs(-240.4)).toBe(-240)
+  it('borne le décalage de synchro entre -2500 et +2500 ms', () => {
+    expect(clampSyncOffsetMs(-3200)).toBe(-2500)
+    expect(clampSyncOffsetMs(2900)).toBe(2500)
+    expect(clampSyncOffsetMs(-950.4)).toBe(-950)
     expect(clampSyncOffsetMs(Number.NaN)).toBe(0)
   })
 

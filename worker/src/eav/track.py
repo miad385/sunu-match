@@ -158,8 +158,8 @@ def tracks_to_table(
 
 def track_ball(
     dets: list[Detection],
-    max_dist_px: float = 150.0,
-    max_gap_frames: int = 30,
+    max_dist_px: float = 240.0,
+    max_gap_frames: int = 36,
 ) -> list[Track]:
     """Suit le ballon en trajectoires (E-039) : on juge la PISTE, pas l'image.
 
@@ -187,9 +187,9 @@ def track_ball(
             cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
             df = max(1, frame - t.last_seen)
             vx, vy = velocities.get(t.track_id, (0.0, 0.0))
-            pred_x = cx + vx * min(df, 4)
-            pred_y = cy + vy * min(df, 4)
-            limit = max_dist_px * (1.0 + 0.12 * min(max(0, df - 1), 6))
+            pred_x = cx + vx * min(df, 6)
+            pred_y = cy + vy * min(df, 6)
+            limit = max_dist_px * (1.0 + 0.14 * min(max(0, df - 1), 6))
             best, best_d = -1, limit
             for i, d in enumerate(current):
                 if i in used:
@@ -242,7 +242,7 @@ def track_detections_bytetrack(
     frame_rate: float = 10.0,
     activation_conf: float = 0.3,
     high_conf: float = 0.5,
-    lost_seconds: float = 2.0,
+    lost_seconds: float = 4.0,
     tracker: object | None = None,
 ) -> list[Track]:
     """Suit les joueurs avec ByteTrack (paquet « trackers », Apache 2.0).
@@ -314,3 +314,88 @@ def track_detections_bytetrack(
             track.boxes.append((x1, y1, x2, y2))
             track.last_seen = frame
     return [tracks[tid] for tid in sorted(tracks)]
+
+
+def stitch_tracks(
+    tracks: list[Track],
+    *,
+    fps: float = 25.0,
+    max_gap_s: float = 6.0,
+    frame_height: float = 720.0,
+    features: dict[int, np.ndarray] | None = None,
+) -> list[Track]:
+    """Raccorde les pistes fragmentées d'un même joueur (croisement ou bord de tuile).
+
+    Compare la continuité spatio-temporelle (vitesse proportionnelle à la taille
+    du joueur) et, lorsque disponibles, les signatures couleur Lab du torse afin
+    de ne jamais fusionner deux adversaires qui se croisent, puis ré-indexe 1..N.
+    """
+    if not tracks:
+        return []
+    ordered = sorted(tracks, key=lambda t: (t.frames[0], -len(t.frames), t.track_id))
+    feats = dict(features or {})
+    merged: list[Track] = []
+    merged_feats: list[np.ndarray | None] = []
+    fps_safe = max(1e-3, float(fps))
+    max_gap_frames = max(1, round(max_gap_s * fps_safe))
+
+    for cand in ordered:
+        f_start = cand.frames[0]
+        c_box = cand.boxes[0]
+        cx0 = (c_box[0] + c_box[2]) / 2.0
+        cy0 = c_box[3]
+        h0 = max(14.0, c_box[3] - c_box[1])
+        c_feat = feats.get(cand.track_id)
+
+        best_idx = -1
+        best_score = float("inf")
+        for idx, base in enumerate(merged):
+            gap_f = f_start - base.last_seen
+            if gap_f <= 0 or gap_f > max_gap_frames:
+                continue
+            gap_s = gap_f / fps_safe
+            b_box = base.boxes[-1]
+            bx1 = (b_box[0] + b_box[2]) / 2.0
+            by1 = b_box[3]
+            h1 = max(14.0, b_box[3] - b_box[1])
+            avg_h = 0.5 * (h0 + h1)
+            # Tolère un déplacement réaliste proportionnel à la hauteur à l'image (ou au moins 45 px).
+            max_px = max(45.0, 2.3 * avg_h) * (1.0 + 0.9 * gap_s)
+            if frame_height > 0:
+                max_px = min(max_px, frame_height * 0.45)
+            dist = float(np.hypot(cx0 - bx1, cy0 - by1))
+            if dist > max_px:
+                continue
+            b_feat = merged_feats[idx]
+            color_pen = 0.0
+            if b_feat is not None and c_feat is not None:
+                color_d = float(np.linalg.norm(b_feat - c_feat))
+                if color_d > 24.0:
+                    continue
+                color_pen = color_d * 2.5
+            score = dist + color_pen + gap_s * 12.0
+            if score < best_score:
+                best_score = score
+                best_idx = idx
+
+        if best_idx >= 0:
+            base = merged[best_idx]
+            base.frames.extend(cand.frames)
+            base.boxes.extend(cand.boxes)
+            base.last_seen = cand.last_seen
+            if merged_feats[best_idx] is None:
+                merged_feats[best_idx] = c_feat
+            elif c_feat is not None:
+                merged_feats[best_idx] = 0.5 * (merged_feats[best_idx] + c_feat)
+        else:
+            merged.append(
+                Track(
+                    track_id=len(merged) + 1,
+                    frames=list(cand.frames),
+                    boxes=list(cand.boxes),
+                    last_seen=cand.last_seen,
+                )
+            )
+            merged_feats.append(c_feat)
+
+    return merged

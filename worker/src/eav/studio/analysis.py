@@ -236,6 +236,66 @@ def orient_teams(groups: dict[int, tuple[str, float]],
     return {t: (rename.get(g, g), c) for t, (g, c) in groups.items()}
 
 
+def classify_actor_roles(
+    teams: dict[int, tuple[str, float]],
+    local_pos: dict[int, np.ndarray],
+    length_m: float,
+    width_m: float,
+    overrides: dict[int, str] | None = None,
+) -> tuple[dict[int, tuple[str, float]], dict[int, str]]:
+    """Distingue gardiens (GB), arbitres centraux (ARB) et arbitres de touche (ADT).
+
+    - Arbitre de touche : piste cantonnée le long d'une touche (|y| <= 3.5 m ou
+      |y - W| <= 3.5 m sur >= 68 % des images) avec faible variation en y -> classée
+      en « autres » + rôle `assistant_referee` (jamais joueur A/B).
+    - Gardien : piste présente >= 68 % du temps dans une zone de but (x <= 22 m ou
+      x >= L - 22 m) et centrée sur la largeur -> rattachée à l'équipe défendue (A ou B)
+      avec rôle `goalkeeper` (évite l'étiquette erronée « ARB »).
+    """
+    manual = overrides or {}
+    updated = dict(teams)
+    roles: dict[int, str] = {}
+    if length_m <= 0 or width_m <= 0:
+        for tid, (g, _c) in updated.items():
+            roles[tid] = "referee" if g == "autres" else "player"
+        return updated, roles
+
+    gk_depth = min(23.0, length_m * 0.24)
+    for tid, (grp, conf) in list(updated.items()):
+        pts = local_pos.get(tid)
+        if pts is None:
+            roles[tid] = "referee" if grp == "autres" else "player"
+            continue
+        ok = np.all(np.isfinite(pts), axis=1)
+        valid = pts[ok]
+        if len(valid) < 4:
+            roles[tid] = "referee" if grp == "autres" else "player"
+            continue
+        xs, ys = valid[:, 0], valid[:, 1]
+        near_sideline = (np.abs(ys) <= 3.5) | (np.abs(ys - width_m) <= 3.5)
+        y_std = float(np.std(ys))
+        # Juge de touche : longe la ligne de touche sans rentrer dans l'axe du jeu.
+        if float(np.mean(near_sideline)) >= 0.68 and y_std <= 2.8 and tid not in manual:
+            updated[tid] = ("autres", max(conf, 0.72))
+            roles[tid] = "assistant_referee"
+            continue
+
+        med_x = float(np.median(xs))
+        med_y = float(np.median(ys))
+        in_left_box = float(np.mean(xs <= gk_depth)) >= 0.68
+        in_right_box = float(np.mean(xs >= length_m - gk_depth)) >= 0.68
+        centered_goal = abs(med_y - width_m / 2.0) <= width_m * 0.42
+        if (in_left_box or in_right_box) and centered_goal:
+            goal_side = "A" if med_x <= length_m / 2.0 else "B"
+            if tid not in manual:
+                updated[tid] = (goal_side, max(conf, 0.78))
+            roles[tid] = "goalkeeper"
+            continue
+
+        roles[tid] = "referee" if grp == "autres" else "player"
+    return updated, roles
+
+
 def sample_team_features(proxy: Path, tracks: Sequence[Any],
                          keep: Callable[[Any, int], bool],
                          per_track: int = 6) -> dict[int, np.ndarray]:
@@ -350,7 +410,17 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             if len(xs):
                 mean_x[t.track_id] = float(np.mean(xs))
 
-    # Équipes.
+    # Normalisation PTS : si le conteneur débute avec un offset > 150 ms (edit-list AAC/MP4),
+    # aligner la première image lue sur t = 0 ms pour correspondre à `mediaTime` navigateur.
+    norm_times = dict(frame_times_ms or {})
+    if norm_times:
+        min_f = min(norm_times)
+        base_pts = int(norm_times[min_f])
+        if min_f <= 8 and base_pts > 150:
+            norm_times = {k: max(0, int(v) - base_pts) for k, v in norm_times.items()}
+    frame_times_ms = norm_times
+
+    # Équipes & Rôles (Gardien / Arbitre central / Arbitre de touche).
     if team_features is None:
         team_features = sample_team_features(proxy, result.tracks, in_match)
     weights = {tid: float(c) for tid, c in presence.items()}
@@ -360,6 +430,9 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     for tid, label in (team_overrides or {}).items():
         teams[int(tid)] = (label, 1.0)
         team_source[int(tid)] = "validated"
+    roles: dict[int, str] = {t: ("referee" if g == "autres" else "player") for t, (g, _c) in teams.items()}
+    if mf is not None:
+        teams, roles = classify_actor_roles(teams, local_pos, mf.length_m, mf.width_m, team_overrides)
     sides = {t: g for t, (g, _c) in teams.items() if g in TEAM_LABELS}
 
     # Ballon au sol (hypothèse : ballon au sol ; un ballon en l'air est mal
@@ -380,13 +453,13 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         if moving_count >= 5 and static_bins[key] >= 12:
             continue
         balls_by_frame.setdefault(d.frame, []).append(d)
-    last_ball: tuple[float, float, float] | None = None
+    last_ball: tuple[float, float, float, np.ndarray | None] | None = None
     for f in frames_idx:
         candidates = balls_by_frame.get(f)
         if not candidates:
             continue
         fc = calib.frames.get(f) if calib is not None else None
-        t_s = f / max(1e-6, fps)
+        t_s = (frame_times_ms[f] / 1000.0) if (frame_times_ms and f in frame_times_ms) else (f / max(1e-6, fps))
         scored: list[tuple[tuple[int, float, float], Any, np.ndarray | None]] = []
         for d in candidates:
             ground = None
@@ -400,24 +473,32 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
                         in_pitch = 1
             cx, cy = (d.x1 + d.x2) / 2.0, (d.y1 + d.y2) / 2.0
             cont_score = 0.0
-            if last_ball is not None and 0 < (t_s - last_ball[0]) <= 2.0:
-                dist_px = math.hypot(cx - last_ball[1], cy - last_ball[2])
-                limit_px = max(45.0, 350.0 * (t_s - last_ball[0]))
-                cont_score = 1.0 - min(1.0, dist_px / limit_px) if dist_px <= limit_px else -1.0
+            if last_ball is not None and 0 < (t_s - last_ball[0]) <= 2.5:
+                dt_b = t_s - last_ball[0]
+                if ground is not None and last_ball[3] is not None:
+                    dist_m = float(np.hypot(ground[0] - last_ball[3][0], ground[1] - last_ball[3][1]))
+                    speed_m_s = dist_m / max(1e-3, dt_b)
+                    cont_score = 1.0 - min(1.0, speed_m_s / 42.0) if speed_m_s <= 42.0 else -1.5
+                else:
+                    dist_px = math.hypot(cx - last_ball[1], cy - last_ball[2])
+                    limit_px = max(55.0, 420.0 * dt_b)
+                    cont_score = 1.0 - min(1.0, dist_px / limit_px) if dist_px <= limit_px else -1.0
             scored.append(((in_pitch, cont_score, float(d.conf)), d, ground))
         scored.sort(key=lambda item: item[0], reverse=True)
         _, best, ground = scored[0]
+        if scored[0][0][1] < -1.0 and float(best.conf) < 0.35:
+            continue
         ball_px[f] = [round(best.x1, 1), round(best.y1, 1), round(best.x2, 1), round(best.y2, 1)]
-        last_ball = (t_s, (best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0)
+        last_ball = (t_s, (best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0, ground)
         if ground is not None:
             ball_m[pos_of[f]] = ground
-    # Lissage court : comble les micro-trous (<= 5 images échantillonnées) quand
+    # Lissage court : comble les micro-trous (<= 8 images échantillonnées) quand
     # deux positions encadrent une trajectoire continue réaliste.
     seen_pos = [pos_of[f] for f in frames_idx if f in ball_px]
     for i in range(len(seen_pos) - 1):
         p0, p1 = seen_pos[i], seen_pos[i + 1]
         gap = p1 - p0
-        if not 2 <= gap <= 6:
+        if not 2 <= gap <= 9:
             continue
         b0 = ball_px[frames_idx[p0]]
         b1 = ball_px[frames_idx[p1]]
@@ -539,7 +620,8 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         mine = [e for e in events if e.get("track_id") == tid]
         players.append({
             "track_id": tid, "name": (names or {}).get(tid, f"Piste {tid}"),
-            "team": team, "team_confidence": conf, "team_source": team_source.get(tid),
+            "team": team, "role": roles.get(tid, "player"),
+            "team_confidence": conf, "team_source": team_source.get(tid),
             "seconds": round(seconds, 1),
             "distance_m": round(mv.distance_m, 1) if mv else None,
             "top_speed_kmh": round(mv.top_speed_kmh, 1) if mv else None,
@@ -590,7 +672,7 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
                  "length_m": mf.length_m if mf else None,
                  "width_m": mf.width_m if mf else None},
         "quality": quality,
-        "teams": {str(t): {"team": g, "confidence": c, "source": team_source.get(t)}
+        "teams": {str(t): {"team": g, "role": roles.get(t, "player"), "confidence": c, "source": team_source.get(t)}
                   for t, (g, c) in teams.items()},
         "team_stats": team_stats,
         "players": players,
