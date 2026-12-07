@@ -1,5 +1,14 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (nuit++++) — Correctif « recalé 0 % » (cache Storage) + Lot 5B partie vitrine (Claude)
+
+- **#628 relancé sur RunPod** via le nouveau front : rejoué comme #596 tentative 1 (#628 et l'ingestion #595 annulées comme doublons), terminé 23:18 UTC.
+- **Cause du « recalé 0 % / aucune vue 2D »** : l'analyse RunPod était bonne (`summary.json` : `calibrated_frame_rate = 1.0`, erreur 1,9 px, 13 repères, `fixed_wide` ; `meta.json` : `calibration_method = landmarks`, 134 pistes). Le navigateur ressortait l'ANCIENNE analyse (12:59, sans repères) car Supabase Storage sert ces fichiers avec `Cache-Control: max-age=3600` et ils sont réécrits au même chemin.
+- **Correctif** : `src/lib/freshStorage.ts` (`downloadFresh`, `cache: 'no-store'`, même jeton) utilisé par `useAnalysis` (meta + frises), `fetchDetectSummary`, `AnalysisSection` (recherche de piste). Test `tests/fresh-storage.spec.ts`.
+- **Vitrine (Lot 5B, partie 1)** : `fr.ts` / `en.ts` / `Features.tsx` / `RealMatch.tsx` — plus aucune mention « Veo » (test ajouté), fonctions livrées marquées Alpha (vue 2D + heatmaps, Diffusion TV 16:9 et téléchargements, GB/ARB/ADT, profils/clubs/recruteurs, analyse GPU en ligne, captation PWA), roadmap Alpha réécrite, éléments livrés retirés de Bêta/V1.
+- **Vérification** : `tsc`, `eslint`, vitest local **21 fichiers / 99 tests**.
+- **Reste** : redéployer terrain-alpha depuis le PC (`git pull` puis `npx -y netlify-cli@latest deploy --alias terrain-alpha --site 978f1b0b-bc1f-4712-ab14-c4ea756904e8`) ; Lot 5B partie 2 (Compétitions Phase 3 : inscriptions d'équipes, génération des matchs, tests RLS).
+
 ## 07/12/2026 (nuit+++) — Lot 5A : RunPod par défaut, déblocage #628, console Super Admin runtime (Claude)
 
 Reprise après fin de quota Antigravity, depuis `codex/alpha-terrain @ fd06a5a`.

@@ -67,8 +67,8 @@ interface DemoPayload {
 const DEMO = rawDemoJson as unknown as DemoPayload;
 
 const TEAM_LABELS = {
-  fr: { A: "Équipe A", B: "Équipe B", autres: "Arbitre / gardien", hors: "Hors terrain", inconnu: "Non classé" },
-  en: { A: "Team A", B: "Team B", autres: "Ref / keeper", hors: "Off pitch", inconnu: "Unassigned" },
+  fr: { A: "Équipe A", B: "Équipe B", autres: "Arbitres (ARB · ADT)", hors: "Hors terrain", inconnu: "Non classé" },
+  en: { A: "Team A", B: "Team B", autres: "Referees (REF · AR)", hors: "Off pitch", inconnu: "Unassigned" },
 } as const;
 
 const COPY = {

@@ -80,7 +80,7 @@ export const en: Dict = {
   },
   trust: {
     label: "Supported video sources and game formats",
-    items: ["Tactical camera", "Phone", "Veo", "Any format from 5v5 to 11v11"],
+    items: ["Tactical camera", "180° panoramic camera", "Phone", "Any format from 5v5 to 11v11"],
   },
   how: {
     eyebrow: "How it works",
@@ -114,11 +114,11 @@ export const en: Dict = {
   features: {
     eyebrow: "Features",
     title: "Everything you need to tell your match's story",
-    intro: "Each card shows the release the feature ships in: Alpha, Beta or V1.",
+    intro: "Each card shows its release: Alpha (available today), Beta or V1.",
     items: [
       {
         title: "Automatic detection",
-        text: "Players, ball and referee spotted frame by frame, with no sensors or connected bibs.",
+        text: "Players, ball, goalkeepers (GK), referee and assistant referees detected and tracked with a stable number, with no sensors or connected bibs.",
       },
       {
         title: "Match membership",
@@ -126,7 +126,7 @@ export const en: Dict = {
       },
       {
         title: "Teams by colour",
-        text: "Teams are separated by shirt colour, then you validate with drag and drop.",
+        text: "Teams are separated by shirt colour; fix a player in one click and tag your teammates.",
       },
       {
         title: "Half-time, goal and foul candidates",
@@ -138,15 +138,15 @@ export const en: Dict = {
       },
       {
         title: "Heatmaps and 2D view",
-        text: "Heatmaps in the report from the alpha, full 2D radar view in V1.",
+        text: "Live 2D view and heatmaps as soon as the pitch is calibrated: 4 landmarks are enough, 180° panoramic cameras included.",
       },
       {
-        title: "Highlight editing",
-        text: "The best actions cut and ready to share.",
+        title: "16:9 TV broadcast and downloads",
+        text: "A virtual camera follows the ball like on TV; video export, stats and a WhatsApp card to share.",
       },
       {
         title: "Roles and spaces",
-        text: "A space for every player, team, club and competition, with the right permissions.",
+        text: "Player and referee profiles, clubs and venues, competitions and a scout directory (player opt-in, never for minors).",
       },
       {
         title: "Live streaming",
@@ -199,7 +199,7 @@ export const en: Dict = {
   },
   compare: {
     eyebrow: "Comparison",
-    title: "SUNU MATCH vs classic AI cameras (Veo style)",
+    title: "SUNU MATCH vs dedicated AI cameras",
     caption: "Comparison between SUNU MATCH and dedicated AI camera platforms",
     criterion: "Criterion",
     us: "SUNU MATCH",
@@ -334,19 +334,19 @@ export const en: Dict = {
         name: "Alpha",
         period: "Dec 2026 → Feb 2027",
         note: "Invite list only",
-        summary: "Upload, detection, human review and report.",
+        summary: "Capture, online AI analysis, 2D view, human review and sharing.",
         items: [
-          "Video upload (tactical camera recommended)",
-          "Pre-analysis assistant: format, pitch dimensions, teams, colours",
-          "Automatic detection of players, ball and referee",
-          "Match membership",
-          "Teams by colour",
-          "Whistles and half-times",
-          "Goal candidates",
-          "Human review before and after",
-          "Report: score, timeline, estimated possession, heatmaps",
-          "Super admin and roles",
-          "Invite list",
+          "PWA capture from the phone or upload (up to 5 GB, resumes on 4G)",
+          "AI analysis on online GPUs, notification when done",
+          "Detection and tracking: players, ball, goalkeepers, referee and assistant referees",
+          "Match membership (split pitches, neighbouring matches ignored)",
+          "Teams by colour, one-click correction",
+          "4-landmark calibration, 180° panoramic cameras included",
+          "2D view, heatmaps, indicative passes and shots",
+          "16:9 TV broadcast and downloads",
+          "Human review and referee console",
+          "Player and referee profiles, clubs, venues and scouts",
+          "Super admin, roles and invite list",
         ],
       },
       {
@@ -363,7 +363,6 @@ export const en: Dict = {
           "Shirt numbers",
           "Competitions, leagues, cups and standings",
           "Mobile Money",
-          "PWA capture from the phone",
         ],
       },
       {
@@ -373,11 +372,9 @@ export const en: Dict = {
         summary: "Full events, player profiles and coach assistant.",
         items: [
           "Full events: passes, shots, fouls, corners, throw-ins, cards, assisted offside",
-          "Player profiles",
-          "2D radar view",
+          "Full player profiles",
           "Passing network",
           "AI coach assistant",
-          "Recruitment profiles",
           "Multi-camera",
           "Low-bandwidth and offline mode",
           "WhatsApp / SMS notifications",

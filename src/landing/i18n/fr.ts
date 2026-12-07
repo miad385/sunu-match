@@ -78,7 +78,7 @@ export const fr = {
   },
   trust: {
     label: "Sources vidéo et formats de jeu pris en charge",
-    items: ["Caméra tactique", "Téléphone", "Veo", "Tout format du 5c5 au 11c11"],
+    items: ["Caméra tactique", "Caméra panoramique 180°", "Téléphone", "Tout format du 5c5 au 11c11"],
   },
   how: {
     eyebrow: "Comment ça marche",
@@ -113,11 +113,11 @@ export const fr = {
     eyebrow: "Fonctionnalités",
     title: "Tout ce qu'il faut pour raconter ton match",
     intro:
-      "Chaque carte indique la version dans laquelle la fonctionnalité arrive : Alpha, Bêta ou V1.",
+      "Chaque carte indique sa version : Alpha (disponible aujourd'hui), Bêta ou V1.",
     items: [
       {
         title: "Détection automatique",
-        text: "Joueurs, ballon et arbitre repérés image par image, sans capteur ni dossard connecté.",
+        text: "Joueurs, ballon, gardiens (GB), arbitre central (ARB) et arbitres de touche (ADT) repérés et suivis avec un numéro stable, sans capteur ni dossard connecté.",
       },
       {
         title: "Appartenance au match",
@@ -125,7 +125,7 @@ export const fr = {
       },
       {
         title: "Équipes par couleurs",
-        text: "Les équipes sont séparées par couleur de maillot, puis tu valides en glisser-déposer.",
+        text: "Les équipes sont séparées par couleur de maillot ; tu corriges un joueur en un clic et tu tagues tes coéquipiers.",
       },
       {
         title: "Mi-temps, buts et fautes candidats",
@@ -137,15 +137,15 @@ export const fr = {
       },
       {
         title: "Heatmaps et vue 2D",
-        text: "Heatmaps dès l'alpha dans le rapport, vue radar 2D complète en V1.",
+        text: "Vue 2D en direct et heatmaps dès que le terrain est recalé : 4 repères suffisent, caméra panoramique 180° comprise.",
       },
       {
-        title: "Montage des temps forts",
-        text: "Les meilleures actions découpées et prêtes à partager.",
+        title: "Diffusion TV 16:9 et téléchargements",
+        text: "Une caméra virtuelle suit le ballon comme à la télé ; export vidéo, statistiques et carte WhatsApp à partager.",
       },
       {
         title: "Rôles et espaces",
-        text: "Un espace pour chaque joueur, équipe, club et compétition, avec les bons droits.",
+        text: "Profils joueurs et arbitres, clubs et stades, compétitions et annuaire recruteurs (sur accord du joueur, jamais pour les mineurs).",
       },
       {
         title: "Diffusion en direct",
@@ -198,7 +198,7 @@ export const fr = {
   },
   compare: {
     eyebrow: "Comparatif",
-    title: "SUNU MATCH vs caméras IA classiques (type Veo)",
+    title: "SUNU MATCH vs caméras IA dédiées",
     caption: "Comparaison entre SUNU MATCH et les solutions caméra IA traditionnelles",
     criterion: "Critère",
     us: "SUNU MATCH",
@@ -338,19 +338,19 @@ export const fr = {
         name: "Alpha",
         period: "déc. 2026 → fév. 2027",
         note: "Sur liste blanche",
-        summary: "Upload, détection, revue humaine et rapport.",
+        summary: "Captation, analyse IA en ligne, vue 2D, revue humaine et partage.",
         items: [
-          "Upload vidéo (caméra tactique conseillée)",
-          "Assistant avant analyse : format, dimensions du terrain, équipes, couleurs",
-          "Détection automatique des joueurs, du ballon et de l'arbitre",
-          "Appartenance au match",
-          "Équipes par couleurs",
-          "Coups de sifflet et mi-temps",
-          "Buts candidats",
-          "Revue humaine avant et après",
-          "Rapport : score, chronologie, possession estimée, heatmaps",
-          "Super admin et rôles",
-          "Liste blanche",
+          "Captation PWA depuis le téléphone ou import (jusqu'à 5 Go, reprise en 4G)",
+          "Analyse IA sur GPU en ligne, notification à la fin",
+          "Détection et suivi : joueurs, ballon, gardiens, arbitre et arbitres de touche",
+          "Appartenance au match (terrains découpés, matchs voisins ignorés)",
+          "Équipes par couleurs, correction en un clic",
+          "Recalage en 4 repères, caméra panoramique 180° comprise",
+          "Vue 2D, heatmaps, passes et tirs indicatifs",
+          "Diffusion TV 16:9 et téléchargements",
+          "Revue humaine et console arbitre",
+          "Profils joueurs et arbitres, clubs, stades et recruteurs",
+          "Super admin, rôles et liste blanche",
         ],
       },
       {
@@ -367,7 +367,6 @@ export const fr = {
           "Numéros de maillot",
           "Compétitions, ligues, coupes et classements",
           "Mobile Money",
-          "Captation PWA depuis le téléphone",
         ],
       },
       {
@@ -377,11 +376,9 @@ export const fr = {
         summary: "Événements complets, fiches joueurs et assistant coach.",
         items: [
           "Événements complets : passes, tirs, fautes, corners, touches, cartons, hors-jeu assisté",
-          "Fiches joueurs",
-          "Vue radar 2D",
+          "Fiches joueurs complètes",
           "Réseau de passes",
           "Assistant coach IA",
-          "Profils de recrutement",
           "Multi-caméras",
           "Mode faible débit et hors ligne",
           "Notifications WhatsApp / SMS",

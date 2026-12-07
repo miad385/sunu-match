@@ -28,3 +28,12 @@ describe('landing i18n and pricing parity', () => {
     expect(LANDING_MEDIA['demo-tracked'].img).toBeTruthy()
   })
 })
+
+describe('Lot 5B · vitrine à jour', () => {
+  it('ne cite plus le concurrent Veo et garde FR/EN alignés', () => {
+    expect(JSON.stringify(fr)).not.toMatch(/\bVeo\b/)
+    expect(JSON.stringify(en)).not.toMatch(/\bVeo\b/)
+    expect(en.features.items.length).toBe(fr.features.items.length)
+    expect(en.roadmap.phases[0].items.length).toBe(fr.roadmap.phases[0].items.length)
+  })
+})
