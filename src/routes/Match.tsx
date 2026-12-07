@@ -2,22 +2,33 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ENABLE_LOCAL_ADMIN } from '../lib/features'
 import { useSuperAdmin } from '../hooks/useSuperAdmin'
+import { useMatchData } from '../hooks/useMatchData'
+import {
+  proposeMatchScore,
+  retryRecordingAnalysis,
+  saveNoneCalibration,
+  softDeleteMatch,
+} from '../services/matchService'
 import { PageHeader } from '../components/PageHeader'
-import { hasRecordingVideo } from '../lib/recordingMedia'
-import { supabase } from '../lib/supabase'
-import { deleteDraft } from '../lib/fieldDraft'
-import { useApp } from '../store'
+import { MatchStepper } from '../components/MatchStepper'
+import { ShareMatchCard } from '../components/ShareMatchCard'
 import { StatValue } from '../components/StatValue'
 import { RawMatchVideo } from '../components/RawMatchVideo'
 import { ProxyMatchVideo } from '../components/ProxyMatchVideo'
 import { AnalysisSection } from '../components/AnalysisSection'
 import { LandmarkEditor } from '../components/LandmarkEditor'
 import { PitchRadar, type RadarPoint } from '../components/PitchRadar'
-import { describeScore, detectStatusText, goalsConfidence, parseDetectSummary, proposedStrategyFor, proposedStrategyLabel, type DetectSummary } from '../lib/scoreDisplay'
-import { isValidFarLine, isValidPolygon, type CalibrationStrategy } from '../lib/pitchPolygon'
-import { PitchCalibration, type CalibrationInitial, type SideLine } from '../components/PitchCalibration'
+import { PitchCalibration } from '../components/PitchCalibration'
+import {
+  describeScore,
+  detectStatusText,
+  goalsConfidence,
+  proposedStrategyFor,
+  proposedStrategyLabel,
+} from '../lib/scoreDisplay'
 import type { AnalysisMeta } from '../lib/analysis'
-import type { Lineup, Match, MatchEvent, MatchTeam, PitchProfile, PlayerMatchStats, Recording } from '../lib/types'
+import type { PlayerMatchStats } from '../lib/types'
+import { useApp } from '../store'
 
 const EVENT_LABEL: Record<string, string> = {
   goal: 'But', shot: 'Tir', shot_on_target: 'Tir cadré', save: 'Arrêt', pass: 'Passe',
@@ -39,31 +50,48 @@ const STATUS_HINT: Record<string, string> = {
   archived: 'Match archivé.',
 }
 
+function scrollToSection(id: string) {
+  window.setTimeout(() => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, 50)
+}
+
 export default function MatchPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const profileId = useApp((state) => state.session?.user.id)
-  const [match, setMatch] = useState<Match | null>(null)
-  const [teams, setTeams] = useState<MatchTeam[]>([])
-  const [lineups, setLineups] = useState<Lineup[]>([])
-  const [events, setEvents] = useState<MatchEvent[]>([])
-  const [stats, setStats] = useState<PlayerMatchStats[]>([])
-  const [pitch, setPitch] = useState<PitchProfile | null>(null)
-  const [recording, setRecording] = useState<Recording | null>(null)
-  const [ingestJob, setIngestJob] = useState<{ status: string; error: string | null } | null>(null)
-  const [summary, setSummary] = useState<DetectSummary | null>(null)
-  const [canWrite, setCanWrite] = useState(false)
+  const { isSuperAdmin, adminActive, enableMode } = useSuperAdmin()
+  const {
+    match,
+    teams,
+    lineups,
+    events,
+    stats,
+    pitch,
+    recording,
+    hasVideo,
+    calibration,
+    landmarksCount,
+    canWrite,
+    summary,
+    ingestJob,
+    detectJob,
+    controlImages,
+    loading,
+    error: loadError,
+    reload,
+    setRecording,
+    setCalibration,
+    setLandmarksCount,
+    setDetectJob,
+  } = useMatchData(id)
+
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
-  const [detectJob, setDetectJob] = useState<{ id?: number; status: string; error: string | null; provider?: string | null } | null>(null)
-  const [calibration, setCalibration] = useState<(CalibrationInitial & { reference_ms: number }) | null>(null)
   const [showCalibrator, setShowCalibrator] = useState(false)
   const [showLandmarks, setShowLandmarks] = useState(false)
   const [proposedIgnored, setProposedIgnored] = useState(false)
-  const [controlImages, setControlImages] = useState<string[]>([])
   const [controlDismissed, setControlDismissed] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const { isSuperAdmin, adminActive, enableMode } = useSuperAdmin()
   const [superExecMode, setSuperExecMode] = useState<'local' | 'runpod'>('local')
   const [runpodFps, setRunpodFps] = useState<5 | 10>(5)
   const [runpodStatus, setRunpodStatus] = useState<{ ok: boolean; text: string; jobId?: number } | null>(null)
@@ -73,182 +101,17 @@ export default function MatchPage() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [scoreDraftA, setScoreDraftA] = useState('0')
+  const [scoreDraftB, setScoreDraftB] = useState('0')
+  const [savingScore, setSavingScore] = useState(false)
+  const [scoreMsg, setScoreMsg] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!id) return
-    let active = true
-    setLoading(true)
-    setRecording(null)
-    setIngestJob(null)
-    void (async () => {
-      const { data: m } = await supabase.from('matches').select('*').eq('id', id).maybeSingle()
-      if (!active) return
-      setMatch((m as Match) ?? null)
-      if (m) {
-        const [t, l, e, s, r] = await Promise.all([
-          supabase.from('match_teams').select('*').eq('match_id', id).order('side'),
-          supabase.from('match_lineups').select('*').eq('match_id', id),
-          supabase.from('events').select('*').eq('match_id', id).order('t_ms'),
-          supabase.from('player_match_stats').select('*').eq('match_id', id),
-          supabase.from('recordings').select('*').eq('match_id', id)
-            .order('created_at', { ascending: false }).limit(1).maybeSingle(),
-        ])
-        if (!active) return
-        setTeams((t.data ?? []) as MatchTeam[])
-        setLineups((l.data ?? []) as Lineup[])
-        setEvents((e.data ?? []) as MatchEvent[])
-        setStats((s.data ?? []) as PlayerMatchStats[])
-        setRecording((r.data as Recording) ?? null)
-        const pid = (m as Match).pitch_profile_id
-        setPitch(null)
-        if (pid) {
-          const { data: p } = await supabase.from('pitch_profiles').select('*').eq('id', pid).maybeSingle()
-          if (!active) return
-          setPitch((p as PitchProfile) ?? null)
-        }
-      }
-      setLoading(false)
-    })()
-    return () => { active = false }
-  }, [id, profileId])
-
-  const recordingId = recording?.id
-  const recordingMatchId = recording?.match_id
-  const recordingStatus = recording?.status
-  const hasVideo = hasRecordingVideo(recording)
-
-  // Résumé de détection C6, déposé par le worker GPU à côté de l'aperçu.
-  // Rechargé quand une détection relancée (ex. après délimitation) se termine.
-  useEffect(() => {
-    if (!id || !recordingId || recordingStatus !== 'ready') return
-    if (detectJob && detectJob.status !== 'done' && detectJob.status !== 'failed') return
-    let active = true
-    void (async () => {
-      try {
-        const { data } = await supabase.storage.from('proxies').download(`${id}/${recordingId}/summary.json`)
-        if (!active || !data) return
-        setSummary(parseDetectSummary(JSON.parse(await data.text())))
-      } catch {
-        // Pas de résumé : la fiche reste entièrement lisible (dégradation gracieuse).
-      }
-    })()
-    return () => { active = false }
-  }, [id, recordingId, recordingStatus, detectJob])
-
-  // Délimitation du terrain (D-21, D-23) : chargée dès que l'aperçu existe.
-  // Rétrocompatible C7 : une calibration « contour » ancienne s'affiche telle quelle.
-  useEffect(() => {
-    if (!recordingId || !hasVideo) return
-    let active = true
-    void (async () => {
-      const { data } = await supabase.from('pitch_calibrations')
-        .select('strategy, polygon, far_line, match_side, side_lines, snap, reference_ms')
-        .eq('recording_id', recordingId).maybeSingle()
-      if (!active) return
-      if (!data) { setCalibration(null); return }
-      const strategy: CalibrationStrategy =
-        data.strategy === 'far_line' || data.strategy === 'none' ? data.strategy : 'polygon'
-      const polygon = isValidPolygon(data.polygon) ? data.polygon : null
-      const farLine = isValidFarLine(data.far_line) ? data.far_line : null
-      const sideLines: SideLine[] = Array.isArray(data.side_lines)
-        ? (data.side_lines as unknown[]).filter(
-            (entry): entry is SideLine =>
-              typeof entry === 'object' && entry !== null &&
-              isValidFarLine((entry as SideLine).points) &&
-              ((entry as SideLine).side === 'left' || (entry as SideLine).side === 'right'),
-          )
-        : []
-      // La géométrie requise par la stratégie doit être saine, sinon on
-      // considère qu'il n'y a pas de calibration exploitable (jamais d'erreur).
-      if ((strategy === 'polygon' && !polygon) || (strategy === 'far_line' && !farLine)) {
-        setCalibration(null)
-        return
-      }
-      setCalibration({
-        strategy, polygon, farLine,
-        matchSide: data.match_side === 'above' ? 'above' : 'below',
-        sideLines, snap: data.snap !== false,
-        reference_ms: data.reference_ms,
-      })
-    })()
-    return () => { active = false }
-  }, [recordingId, hasVideo])
-
-  // D-25 : images de contrôle déposées par le worker à des places connues
-  // (proxies/<match>/<enregistrement>/control-N.jpg), signées à la demande.
-  // Elles ne sont pas inscrites dans tracking_artifacts : la contrainte CHECK
-  // de 0001 n'y accepte que les Parquet.
-  useEffect(() => {
-    if (!id || !recordingId || detectJob?.status !== 'done') return
-    let active = true
-    void (async () => {
-      const { data: listed } = await supabase.storage.from('proxies')
-        .list(`${id}/${recordingId}`, { search: 'control-' })
-      const available = new Set((listed ?? []).map((item) => item.name))
-      const urls: string[] = []
-      for (const n of [1, 2, 3]) {
-        const fileName = `control-${n}.jpg`
-        if (!available.has(fileName)) continue
-        const { data: signed } = await supabase.storage.from('proxies')
-          .createSignedUrl(`${id}/${recordingId}/${fileName}`, 900)
-        if (signed?.signedUrl) urls.push(signed.signedUrl)
-      }
-      if (active && urls.length) setControlImages(urls)
-    })()
-    return () => { active = false }
-  }, [id, recordingId, detectJob?.status])
-
-  // « Relancer l'analyse » et « Délimiter le terrain » sont réservés aux
-  // responsables du match (D-13) : on le sait dès que le match est chargé.
-  useEffect(() => {
-    if (!id) return
-    let active = true
-    void supabase.rpc('can_write_match', { p_match: id })
-      .then(({ data }) => { if (active) setCanWrite(Boolean(data)) })
-    return () => { active = false }
-  }, [id])
-
-  useEffect(() => {
-    if (!recordingId || recordingMatchId !== id) return
-    let active = true
-    let timer: number | undefined
-    const refresh = async () => {
-      const { data: current } = await supabase.from('recordings').select('*')
-        .eq('id', recordingId).eq('match_id', recordingMatchId).maybeSingle()
-      if (!active) return
-      if (current) setRecording(current as Recording)
-      if (current?.status === 'ready') {
-        setIngestJob(null)
-        // C7 / E-034 : la détection a sa propre vie. On suit son dernier job
-        // pour afficher « détection interrompue » sans cacher l'aperçu.
-        const { data: djob } = await supabase.from('jobs').select('id, status, error, provider')
-          .eq('recording_id', recordingId).eq('type', 'detect')
-          .order('id', { ascending: false }).limit(1).maybeSingle()
-        if (!active) return
-        setDetectJob(djob)
-        if (djob?.status === 'queued' || djob?.status === 'running') {
-          timer = window.setTimeout(() => { void refresh() }, 5_000)
-        }
-        return
-      }
-      if (current?.status === 'uploaded' || current?.status === 'ingesting' || current?.status === 'failed') {
-        const [{ data: job }, { data: djob }] = await Promise.all([
-          supabase.from('jobs').select('status, error')
-            .eq('recording_id', recordingId).eq('type', 'ingest').order('id', { ascending: false })
-            .limit(1).maybeSingle(),
-          supabase.from('jobs').select('id, status, error, provider')
-            .eq('recording_id', recordingId).eq('type', 'detect').order('id', { ascending: false })
-            .limit(1).maybeSingle(),
-        ])
-        if (!active) return
-        setIngestJob(job)
-        setDetectJob(djob)
-      }
-      if (current?.status !== 'failed') timer = window.setTimeout(() => { void refresh() }, 5_000)
+    if (match) {
+      setScoreDraftA(String(match.score_a ?? 0))
+      setScoreDraftB(String(match.score_b ?? 0))
     }
-    void refresh()
-    return () => { active = false; window.clearTimeout(timer) }
-  }, [id, recordingId, recordingMatchId])
+  }, [match])
 
   // Synchronisation automatique du statut RunPod lorsque le calcul distant est actif.
   useEffect(() => {
@@ -279,8 +142,6 @@ export default function MatchPage() {
       video.src = url
       return
     }
-    // hls.js pèse ~400 Ko : chargement à la demande, pour tenir la cible
-    // d'affichage en moins de 2,5 s sur un téléphone en 3G.
     let destroy: (() => void) | undefined
     let active = true
     void (async () => {
@@ -295,8 +156,6 @@ export default function MatchPage() {
   }, [loading, legacyHls])
 
   const radarPoints = useMemo<RadarPoint[]>(() => {
-    // En attendant les trajectoires complètes, on place les positions moyennes :
-    // c'est déjà une information tactique utile, et honnêtement étiquetée.
     const bySide = new Map(lineups.map((l) => [l.id, teams.find((t) => t.id === l.match_team_id)?.side ?? null]))
     return stats
       .filter((s) => s.lineup_id && typeof (s as PlayerMatchStats & { avg_x_m?: number }).avg_x_m === 'number')
@@ -312,75 +171,37 @@ export default function MatchPage() {
   }, [stats, lineups, teams])
 
   if (loading) return <p className="text-white/50">Chargement…</p>
+  if (loadError) return <p className="text-alert">Erreur de chargement : {loadError}</p>
   if (!match) return <p className="text-white/60">Ce match n'existe pas, ou tu n'y as pas accès.</p>
 
   const teamA = teams.find((t) => t.side === 'A')
   const teamB = teams.find((t) => t.side === 'B')
   const goals = events.filter((e) => e.type === 'goal')
-  // E-032 : le score n'est affiché que s'il a une source réelle.
   const score = describeScore(match, goals)
+
+  const openLandmarksEditor = () => {
+    setShowLandmarks(true)
+    scrollToSection('landmark-editor-anchor')
+  }
+
   const onRetry = async () => {
     if (!recording) return
     setRetrying(true)
     setRetryError(null)
-    const { error } = await supabase.rpc('retry_analysis', { p_recording_id: recording.id })
+    const { error } = await retryRecordingAnalysis(recording.id)
     setRetrying(false)
     if (error) {
       setRetryError("La relance a été refusée. Seuls les responsables du match peuvent relancer une analyse en échec.")
       return
     }
-    // 0018 : la relance refait le type qui a échoué. Ingestion → 'uploaded' ;
-    // détection → l'enregistrement reste 'ready', on suit le nouveau job.
-    if (recording.status === 'failed') {
-      setRecording({ ...recording, status: 'uploaded' })
-    } else {
-      setDetectJob({ status: 'queued', error: null })
-    }
+    if (recording.status === 'failed') setRecording({ ...recording, status: 'uploaded' })
+    else setDetectJob({ status: 'queued', error: null })
   }
-  // E-041 : un job en file n'est PAS « en cours » — le texte ne ment jamais.
-  const statusHint = recording?.status === 'ready'
-    ? detectStatusText(detectJob?.status ?? '')
-    : recording?.status === 'failed' ? (ingestJob?.error || 'L’analyse a échoué. La lecture brute reste disponible.')
-    : recording?.status === 'ingesting' || ingestJob?.status === 'running' ? STATUS_HINT.processing
-    : recording?.status === 'uploaded' ? STATUS_HINT.uploaded
-    : recording?.status === 'uploading' ? STATUS_HINT.recording
-    : STATUS_HINT[match.status]
-  const rawVideo = recording && (
-    <RawMatchVideo key={`${recording.id}:${profileId ?? ''}`} matchId={match.id}
-      recordingId={recording.id} profileId={profileId}
-      pollSegments={recording.status === 'pending' || recording.status === 'uploading'} />
-  )
 
-  // D-25 : stratégie proposée par le moteur, tant qu'il n'y a pas de
-  // délimitation. La réponse « terrain fermé » fait foi même quand le résumé
-  // vient d'une détection antérieure à la réponse (resolve_profile, worker).
-  const proposed = !calibration && summary
-    ? proposedStrategyFor(summary.profile_proposed, recording?.capture_profile)
-    : null
-  const proposalLabel = proposed && summary
-    ? proposedStrategyLabel(summary, recording?.capture_profile)
-    : null
-
-  /** Accepte la proposition « rien à délimiter » en un geste (proposed_by auto). */
   const acceptNoneProposal = async () => {
     if (!recording || !canWrite) return
-    const { error: writeError } = await supabase.from('pitch_calibrations')
-      .upsert(
-        {
-          recording_id: recording.id, strategy: 'none', polygon: null, far_line: null,
-          side_lines: null, match_side: 'below', snap: true, reference_ms: 0, proposed_by: 'auto',
-        },
-        { onConflict: 'recording_id' },
-      )
-    if (writeError) return
-    const { data: active } = await supabase.from('jobs').select('id')
-      .eq('recording_id', recording.id).eq('type', 'detect')
-      .in('status', ['queued', 'running']).limit(1)
-    if (!active?.length) {
-      await supabase.rpc('enqueue_job', {
-        p_match_id: match.id, p_type: 'detect', p_recording_id: recording.id,
-      })
-    }
+    const ok = await saveNoneCalibration(match.id, recording.id)
+    if (!ok) return
     setCalibration({
       strategy: 'none', polygon: null, farLine: null,
       matchSide: 'below', sideLines: [], snap: true, reference_ms: 0,
@@ -388,26 +209,57 @@ export default function MatchPage() {
     setDetectJob({ status: 'queued', error: null })
   }
 
-  /** Supprime ce match (suppression douce en base + brouillon local) puis revient à l'accueil. */
+  const onSaveScore = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const a = Math.max(0, Number.parseInt(scoreDraftA, 10) || 0)
+    const b = Math.max(0, Number.parseInt(scoreDraftB, 10) || 0)
+    setSavingScore(true)
+    setScoreMsg(null)
+    const { error } = await proposeMatchScore(match.id, a, b)
+    setSavingScore(false)
+    if (error) {
+      setScoreMsg(error.message || 'Saisie du score refusée.')
+      return
+    }
+    setScoreMsg('Score enregistré.')
+    void reload()
+  }
+
   const onDeleteMatch = async () => {
-    if (!match || deleting) return
+    if (deleting) return
     setDeleting(true)
     setDeleteError(null)
     try {
-      if (isSuperAdmin && !adminActive) {
-        await supabase.rpc('enable_admin_mode', { p_kind: 'admin' })
-      }
-      const { error } = await supabase.rpc('delete_my_match', { p_match_id: match.id })
-      if (error) {
-        setDeleteError(error.message)
-        return
-      }
-      deleteDraft(match.id)
+      const err = await softDeleteMatch(match.id, async () =>
+        isSuperAdmin && !adminActive ? enableMode('admin') : true,
+      )
+      if (err) { setDeleteError(err.message); return }
       navigate('/')
     } finally {
       setDeleting(false)
     }
   }
+
+  const statusHint = recording?.status === 'ready'
+    ? detectStatusText(detectJob?.status ?? '')
+    : recording?.status === 'failed' ? (ingestJob?.error || 'L’analyse a échoué. La lecture brute reste disponible.')
+    : recording?.status === 'ingesting' || ingestJob?.status === 'running' ? STATUS_HINT.processing
+    : recording?.status === 'uploaded' ? STATUS_HINT.uploaded
+    : recording?.status === 'uploading' ? STATUS_HINT.recording
+    : STATUS_HINT[match.status]
+
+  const rawVideo = recording && (
+    <RawMatchVideo key={`${recording.id}:${profileId ?? ''}`} matchId={match.id}
+      recordingId={recording.id} profileId={profileId}
+      pollSegments={recording.status === 'pending' || recording.status === 'uploading'} />
+  )
+
+  const proposed = !calibration && summary
+    ? proposedStrategyFor(summary.profile_proposed, recording?.capture_profile)
+    : null
+  const proposalLabel = proposed && summary
+    ? proposedStrategyLabel(summary, recording?.capture_profile)
+    : null
 
   return (
     <div className="space-y-5">
@@ -428,6 +280,7 @@ export default function MatchPage() {
           </>
         }
       />
+
       <section className="card">
         <div className="flex items-center justify-between gap-3">
           <div className="flex-1 text-center">
@@ -486,9 +339,8 @@ export default function MatchPage() {
             {retrying ? 'Relance en cours…' : 'Relancer l’analyse'}
           </button>
         )}
-        {retryError && (
-          <p className="mt-2 text-center text-xs text-red-300">{retryError}</p>
-        )}
+        {retryError && <p className="mt-2 text-center text-xs text-red-300">{retryError}</p>}
+
         {ENABLE_LOCAL_ADMIN && isSuperAdmin && recording && (
           <div className="mt-3 space-y-2 rounded-xl border border-line bg-night p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -548,9 +400,7 @@ export default function MatchPage() {
                           setRunpodBusy(true)
                           void import('../lib/studioLauncher')
                             .then(({ pollRunpodJob }) => pollRunpodJob(targetJob))
-                            .then((res) => {
-                              setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
-                            })
+                            .then((res) => setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId }))
                             .finally(() => setRunpodBusy(false))
                         }}
                       >
@@ -569,18 +419,14 @@ export default function MatchPage() {
                               ensureAdmin: async () => (adminActive ? true : enableMode('admin')),
                             }),
                           )
-                          .then((res) => {
-                            setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
-                          })
+                          .then((res) => setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId }))
                           .catch((err) => {
                             setRunpodStatus({
                               ok: false,
                               text: (err as { message?: string }).message ?? 'Impossible de joindre la file RunPod.',
                             })
                           })
-                          .finally(() => {
-                            setRunpodBusy(false)
-                          })
+                          .finally(() => setRunpodBusy(false))
                       }}>
                       {runpodBusy ? 'Envoi…' : 'Lancer sur RunPod'}
                     </button>
@@ -600,14 +446,32 @@ export default function MatchPage() {
         )}
       </section>
 
+      <MatchStepper
+        matchId={match.id}
+        hasVideo={hasVideo}
+        recordingStatus={recording?.status}
+        detectStatus={detectJob?.status}
+        detectError={detectJob?.error}
+        ingestError={ingestJob?.error}
+        landmarksCount={landmarksCount}
+        hasCalibration={Boolean(calibration)}
+        analysisMeta={analysisMeta}
+        scoreKnown={score.known}
+        canWrite={canWrite}
+        retrying={retrying}
+        onOpenLandmarks={openLandmarksEditor}
+        onRetry={() => { void onRetry() }}
+        onJumpToReview={() => scrollToSection(analysisMeta?.players.length ? 'teams-review' : 'score-review')}
+        onJumpToShare={() => scrollToSection('share-card')}
+      />
+
       {recording && hasVideo ? (
-        // C12 : avec des résultats d'analyse publiés, le lecteur d'analyse
-        // remplace l'aperçu simple (qui reste le repli, sans écran vide).
         <AnalysisSection key={`${recording.id}:${profileId ?? ''}`}
           matchId={match.id} recordingId={recording.id}
           proxyUri={recording.proxy_uri ?? ''} rawUri={recording.raw_uri}
           canWrite={canWrite} version={detectJob?.status ?? ''}
           onMeta={setAnalysisMeta}
+          onRequestLandmarks={openLandmarksEditor}
           fallback={
             <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri ?? recording.raw_uri ?? ''}`}
               matchId={match.id} recordingId={recording.id}
@@ -617,78 +481,74 @@ export default function MatchPage() {
         <video id="match-video" controls playsInline className="w-full rounded-2xl border border-line bg-black" />
       ) : rawVideo}
 
-      {/* D-21 / D-25 : délimitation du terrain. Sans elle, on prévient que
-          des personnes hors du match peuvent être comptées (E-038) ; si le
-          moteur a mesuré la captation, il propose la stratégie adaptée. */}
-      {hasVideo && !calibration && !showCalibrator && !proposalLabel && (
-        <p className="rounded-xl bg-night px-3 py-2 text-sm text-white/70">
-          Terrain non délimité : des personnes hors du match peuvent être comptées.
-        </p>
-      )}
-      {hasVideo && !calibration && !showCalibrator && proposalLabel && (
-        <div className="card space-y-2">
-          <p className="text-sm text-white/80">{proposalLabel}</p>
-          {canWrite && (
-            <div className="flex gap-2">
-              {proposed === 'none' ? (
-                <button type="button" className="btn-primary flex-1" onClick={() => { void acceptNoneProposal() }}>
-                  Utiliser cette proposition
+      <div id="landmark-editor-anchor" className="space-y-3">
+        {hasVideo && proposed && proposalLabel && !proposedIgnored && !showCalibrator && (
+          <div className="card space-y-2 border-pitch/40">
+            <h2 className="font-semibold">Proposition pour la détection</h2>
+            <p className="text-sm text-white/80">{proposalLabel}</p>
+            {canWrite && (
+              <div className="flex gap-2">
+                {proposed === 'none' ? (
+                  <button type="button" className="btn-primary flex-1" onClick={() => { void acceptNoneProposal() }}>
+                    Utiliser cette proposition
+                  </button>
+                ) : (
+                  <button type="button" className="btn-primary flex-1" onClick={() => setShowCalibrator(true)}>
+                    Utiliser cette proposition
+                  </button>
+                )}
+                <button
+                  type="button" className="btn-ghost"
+                  onClick={() => { setProposedIgnored(true); setShowCalibrator(true) }}
+                >
+                  Choisir moi-même
                 </button>
-              ) : (
-                <button type="button" className="btn-primary flex-1" onClick={() => setShowCalibrator(true)}>
-                  Utiliser cette proposition
-                </button>
-              )}
-              <button
-                type="button" className="btn-ghost"
-                onClick={() => { setProposedIgnored(true); setShowCalibrator(true) }}
-              >
-                Choisir moi-même
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {hasVideo && canWrite && !showCalibrator && (
-        <button type="button" className="btn-primary w-full" onClick={() => setShowCalibrator(true)}>
-          {calibration ? 'Modifier la délimitation du terrain' : 'Délimiter le terrain'}
-        </button>
-      )}
-      {/* C12 J4 : repères guidés en ligne, à plusieurs instants (D-31, E-050). */}
-      {hasVideo && canWrite && !showLandmarks && (
-        <button type="button" className="btn-ghost w-full" onClick={() => setShowLandmarks(true)}>
-          Poser des repères sur l’image (recalage précis)
-        </button>
-      )}
-      {hasVideo && recording && canWrite && showLandmarks && (
-        <LandmarkEditor matchId={match.id} recordingId={recording.id} profileId={profileId}
-          proxyUri={recording.proxy_uri} rawUri={recording.raw_uri}
-          onClose={() => setShowLandmarks(false)}
-          onSaved={() => setDetectJob({ status: 'queued', error: null })} />
-      )}
-      {showCalibrator && recording && (
-        <PitchCalibration
-          matchId={match.id}
-          recordingId={recording.id}
-          proxyUri={recording.proxy_uri}
-          rawUri={recording.raw_uri}
-          initial={calibration ?? undefined}
-          proposedStrategy={calibration || proposedIgnored ? null : proposed}
-          onSaved={(value) => {
-            setCalibration({
-              strategy: value.strategy, polygon: value.polygon, farLine: value.farLine,
-              matchSide: value.matchSide, sideLines: value.sideLines, snap: value.snap,
-              reference_ms: value.referenceMs,
-            })
-            setDetectJob({ status: 'queued', error: null })
-            setShowCalibrator(false)
-          }}
-          onCancel={() => setShowCalibrator(false)}
-        />
-      )}
+              </div>
+            )}
+          </div>
+        )}
+        {hasVideo && canWrite && !showCalibrator && (
+          <button type="button" className="btn-primary w-full" onClick={() => setShowCalibrator(true)}>
+            {calibration ? 'Modifier la délimitation du terrain' : 'Délimiter le terrain'}
+          </button>
+        )}
+        {hasVideo && canWrite && !showLandmarks && (
+          <button type="button" className="btn-ghost w-full" onClick={openLandmarksEditor}>
+            Poser des repères sur l’image (recalage précis)
+          </button>
+        )}
+        {hasVideo && recording && canWrite && showLandmarks && (
+          <LandmarkEditor matchId={match.id} recordingId={recording.id} profileId={profileId}
+            proxyUri={recording.proxy_uri} rawUri={recording.raw_uri}
+            onClose={() => setShowLandmarks(false)}
+            onSaved={() => {
+              setLandmarksCount((n) => Math.max(n, 4))
+              setDetectJob({ status: 'queued', error: null })
+              void reload()
+            }} />
+        )}
+        {showCalibrator && recording && (
+          <PitchCalibration
+            matchId={match.id}
+            recordingId={recording.id}
+            proxyUri={recording.proxy_uri}
+            rawUri={recording.raw_uri}
+            initial={calibration ?? undefined}
+            proposedStrategy={calibration || proposedIgnored ? null : proposed}
+            onSaved={(value) => {
+              setCalibration({
+                strategy: value.strategy, polygon: value.polygon, farLine: value.farLine,
+                matchSide: value.matchSide, sideLines: value.sideLines, snap: value.snap,
+                reference_ms: value.referenceMs,
+              })
+              setDetectJob({ status: 'queued', error: null })
+              setShowCalibrator(false)
+            }}
+            onCancel={() => setShowCalibrator(false)}
+          />
+        )}
+      </div>
 
-      {/* D-25 : les images de contrôle montrent ce que le moteur a retenu.
-          « C'est bon » les masque ; « Corriger » rouvre la délimitation. */}
       {controlImages.length > 0 && !controlDismissed && !showCalibrator && (
         <section className="card space-y-2">
           <h2 className="font-semibold">Images de contrôle</h2>
@@ -698,10 +558,7 @@ export default function MatchPage() {
           </p>
           <div className="grid grid-cols-3 gap-2">
             {controlImages.map((url, i) => (
-              <img
-                key={url} src={url} alt={`Image de contrôle ${i + 1}`}
-                className="w-full rounded-xl border border-line"
-              />
+              <img key={url} src={url} alt={`Image de contrôle ${i + 1}`} className="w-full rounded-xl border border-line" />
             ))}
           </div>
           <div className="flex gap-2">
@@ -718,6 +575,38 @@ export default function MatchPage() {
             )}
           </div>
         </section>
+      )}
+
+      {canWrite && (
+        <form id="score-review" onSubmit={(e) => { void onSaveScore(e) }} className="card space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold">Saisir ou confirmer le score</h2>
+            <span className="text-[11px] text-white/50">{score.label}</span>
+          </div>
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <label className="space-y-1 text-xs text-white/65">
+              <span>{teamA?.label ?? 'Équipe A'}</span>
+              <input
+                type="number" min={0} max={99} inputMode="numeric"
+                className="input min-h-[44px] text-center text-lg font-bold"
+                value={scoreDraftA} onChange={(e) => setScoreDraftA(e.target.value)}
+              />
+            </label>
+            <span className="pt-5 text-white/40">–</span>
+            <label className="space-y-1 text-xs text-white/65">
+              <span>{teamB?.label ?? 'Équipe B'}</span>
+              <input
+                type="number" min={0} max={99} inputMode="numeric"
+                className="input min-h-[44px] text-center text-lg font-bold"
+                value={scoreDraftB} onChange={(e) => setScoreDraftB(e.target.value)}
+              />
+            </label>
+          </div>
+          <button type="submit" disabled={savingScore} className="btn-primary w-full">
+            {savingScore ? 'Enregistrement…' : 'Enregistrer le score'}
+          </button>
+          {scoreMsg && <p role="status" className="text-xs text-emerald-300">{scoreMsg}</p>}
+        </form>
       )}
 
       {pitch && radarPoints.length > 0 && (
@@ -834,6 +723,20 @@ export default function MatchPage() {
           </ul>
         </section>
       )}
+
+      <ShareMatchCard
+        matchId={match.id}
+        format={match.format}
+        kickoffAt={match.kickoff_at}
+        joinCode={match.join_code}
+        teamALabel={teamA?.label ?? 'Équipe A'}
+        teamBLabel={teamB?.label ?? 'Équipe B'}
+        scoreKnown={score.known}
+        scoreA={match.score_a ?? 0}
+        scoreB={match.score_b ?? 0}
+        scoreLabel={score.label}
+        analysisMeta={analysisMeta}
+      />
     </div>
   )
 }

@@ -10,7 +10,15 @@ import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
 
 /** Bandeau QUALITÉ, toujours en tête (principe n° 1 : dire ce qu'on sait). */
-export function QualityBanner({ meta }: { meta: AnalysisMeta }) {
+export function QualityBanner({
+  meta,
+  canWrite,
+  onRequestLandmarks,
+}: {
+  meta: AnalysisMeta
+  canWrite?: boolean
+  onRequestLandmarks?: () => void
+}) {
   const q = meta.quality
   const cov = metaCoverage(meta)
   const indicative = q.indicative || !cov.ballMetrics
@@ -23,6 +31,15 @@ export function QualityBanner({ meta }: { meta: AnalysisMeta }) {
       {cov.ball !== null && ` Ballon détecté sur ${fmtPercent(cov.ball)} des images`}
       {cov.ballGround !== null && `, projeté au sol sur ${fmtPercent(cov.ballGround)}`}.
       {' '}Pistes de {q.track_median_frames} images en médiane. {q.notes.join(' ')}
+      {cov.terrain < 0.6 && canWrite && onRequestLandmarks && (
+        <button
+          type="button"
+          onClick={onRequestLandmarks}
+          className="ml-2 inline-flex items-center rounded-lg border border-amber-300/60 bg-amber-400/20 px-2 py-0.5 text-xs font-semibold text-amber-100 hover:bg-amber-400/30"
+        >
+          Poser 4 repères →
+        </button>
+      )}
     </div>
   )
 }
@@ -104,7 +121,17 @@ function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineR
  * surimpressions, statistiques en direct, radar 2D, frise et correction des
  * équipes. Sans résultats publiés, la fiche garde l'aperçu simple (`fallback`).
  */
-export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWrite, version, fallback, onMeta }: {
+export function AnalysisSection({
+  matchId,
+  recordingId,
+  proxyUri,
+  rawUri,
+  canWrite,
+  version,
+  fallback,
+  onMeta,
+  onRequestLandmarks,
+}: {
   matchId: string
   recordingId: string
   proxyUri: string
@@ -113,6 +140,7 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWri
   version: unknown
   fallback: ReactNode
   onMeta?: (meta: AnalysisMeta) => void
+  onRequestLandmarks?: () => void
 }) {
   const [reload, setReload] = useState(0)
   const { state, meta, rowsAt } = useAnalysis(matchId, recordingId, `${String(version)}:${reload}`)
@@ -266,7 +294,7 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWri
           Rapport imprimable
         </Link>
       </div>
-      <QualityBanner meta={meta} />
+      <QualityBanner meta={meta} canWrite={canWrite} onRequestLandmarks={onRequestLandmarks} />
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start lg:gap-5">
         <div className="space-y-3">
@@ -360,9 +388,18 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWri
             </div>
             <canvas ref={radar} width={900} height={560} className="w-full rounded-xl" />
             {heat && !cov.groundMetrics && (
-              <p className="text-xs text-amber-300">
-                Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.
-              </p>
+              <div className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
+                <p>Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.</p>
+                {canWrite && onRequestLandmarks && (
+                  <button
+                    type="button"
+                    onClick={onRequestLandmarks}
+                    className="rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-semibold text-black hover:brightness-110"
+                  >
+                    Poser 4 repères sur l’image
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -387,7 +424,7 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWri
       </div>
 
       {canWrite && meta.players.length > 0 && (
-        <div className="card space-y-2">
+        <div id="teams-review" className="card space-y-2">
           <h3 className="font-semibold">Équipes à valider</h3>
           <p className="text-xs text-white/55">
             Équipes devinées à la couleur des maillots. Corrige une piste si besoin : les statistiques sont recalculées.
