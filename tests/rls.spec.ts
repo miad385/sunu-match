@@ -688,3 +688,47 @@ describeDb('0025 · Durcissement sécurité Alpha (1A)', () => {
     expect([403, 503]).toContain(res.status)
   }, T)
 })
+
+describe('0026 · Tagging pistes & réclamation joueur (2B)', () => {
+  test('seul le responsable tague une piste, anon refusé et place réclamée protégée', async () => {
+    const deniedTag = await outsiderC.rpc('tag_player_track', {
+      p_match_id: ids.matchLink,
+      p_track_id: 777,
+      p_side: 'A',
+      p_guest_name: 'Intrus',
+      p_shirt_number: 9,
+    })
+    expect(deniedTag.error).not.toBeNull()
+
+    const tagged = await ownerC.rpc('tag_player_track', {
+      p_match_id: ids.matchLink,
+      p_track_id: 777,
+      p_side: 'A',
+      p_guest_name: 'Moussa',
+      p_shirt_number: 10,
+    })
+    expect(tagged.error).toBeNull()
+    const lineupId = tagged.data as string
+    expect(typeof lineupId).toBe('string')
+
+    const anonClaim = await anonC.rpc('claim_match_lineup', {
+      p_code: ids.joinCodeLink,
+      p_lineup_id: lineupId,
+    })
+    expect(anonClaim.error).not.toBeNull()
+
+    const claimed = await playerC.rpc('claim_match_lineup', {
+      p_code: ids.joinCodeLink,
+      p_lineup_id: lineupId,
+    })
+    expect(claimed.error).toBeNull()
+    expect((claimed.data as { match_id?: string; already_claimed?: boolean })?.match_id).toBe(ids.matchLink)
+    expect((claimed.data as { already_claimed?: boolean })?.already_claimed).toBe(false)
+
+    const hijack = await outsiderC.rpc('claim_match_lineup', {
+      p_code: ids.joinCodeLink,
+      p_lineup_id: lineupId,
+    })
+    expect(hijack.error).not.toBeNull()
+  }, T)
+})

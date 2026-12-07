@@ -469,6 +469,9 @@ export default function MatchPage() {
         <AnalysisSection key={`${recording.id}:${profileId ?? ''}`}
           matchId={match.id} recordingId={recording.id}
           proxyUri={recording.proxy_uri ?? ''} rawUri={recording.raw_uri}
+          teamLabelA={teamA?.label ?? 'Équipe A'}
+          teamLabelB={teamB?.label ?? 'Équipe B'}
+          joinCode={match.join_code}
           canWrite={canWrite} version={detectJob?.status ?? ''}
           onMeta={setAnalysisMeta}
           onRequestLandmarks={openLandmarksEditor}

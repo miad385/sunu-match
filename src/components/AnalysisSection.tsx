@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import {
-  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, metaCoverage, statsAt, teamColor,
+  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, metaCoverage, parseSlice, sliceFile, statsAt, teamColor,
   type AnalysisMeta, type Side, type TimelineRow,
 } from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
+import { PlayerReviewPanel } from './PlayerReviewPanel'
+import { findPlayerFirstTimestampMs } from '../services/playerTagService'
 
 /** Bandeau QUALITÉ, toujours en tête (principe n° 1 : dire ce qu'on sait). */
 export function QualityBanner({
@@ -44,7 +46,13 @@ export function QualityBanner({
   )
 }
 
-function drawOverlay(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null, showOut: boolean) {
+function drawOverlay(
+  canvas: HTMLCanvasElement,
+  meta: AnalysisMeta,
+  row: TimelineRow | null,
+  showOut: boolean,
+  highlightTrackId?: number | null,
+) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   if (canvas.width !== meta.meta.width) canvas.width = meta.meta.width
@@ -53,17 +61,18 @@ function drawOverlay(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: Timelin
   if (!row) return
   const z = canvas.width / Math.max(1, canvas.getBoundingClientRect().width)
   for (const [tid, x1, y1, x2, y2, label] of row.b ?? []) {
-    if (label === 'hors' && !showOut) continue
-    const color = teamColor(label)
+    const isHighlight = highlightTrackId === tid
+    if (label === 'hors' && !showOut && !isHighlight) continue
+    const color = isHighlight ? '#facc15' : teamColor(label)
     ctx.save()
-    if (!row.c) ctx.setLineDash([6, 4])
+    if (!row.c && !isHighlight) ctx.setLineDash([6, 4])
     ctx.strokeStyle = color
-    ctx.lineWidth = (label === 'hors' ? 1 : (row.c ? 2.5 : 1.75)) * z
+    ctx.lineWidth = (isHighlight ? 4 : (label === 'hors' ? 1 : (row.c ? 2.5 : 1.75))) * z
     ctx.strokeRect(x1, y1, x2 - x1, y2 - y1)
     ctx.restore()
-    if (label !== 'hors') {
+    if (label !== 'hors' || isHighlight) {
       ctx.fillStyle = color
-      ctx.font = `bold ${Math.round(13 * z)}px system-ui`
+      ctx.font = `bold ${Math.round((isHighlight ? 15 : 13) * z)}px system-ui`
       ctx.fillText(`#${tid}`, x1, y1 - 4 * z)
     }
   }
@@ -126,6 +135,9 @@ export function AnalysisSection({
   recordingId,
   proxyUri,
   rawUri,
+  teamLabelA = 'Équipe A',
+  teamLabelB = 'Équipe B',
+  joinCode,
   canWrite,
   version,
   fallback,
@@ -136,6 +148,9 @@ export function AnalysisSection({
   recordingId: string
   proxyUri: string
   rawUri?: string | null
+  teamLabelA?: string
+  teamLabelB?: string
+  joinCode?: string | null
   canWrite: boolean
   version: unknown
   fallback: ReactNode
@@ -153,6 +168,7 @@ export function AnalysisSection({
   const [nowS, setNowS] = useState(0)
   const [showTracking, setShowTracking] = useState(true)
   const [showOut, setShowOut] = useState(false)
+  const [activeTrackId, setActiveTrackId] = useState<number | null>(null)
   const [videoError, setVideoError] = useState(false)
   const [heat, setHeat] = useState<HeatSelection>('AB')
   const [team2d, setTeam2d] = useState<TeamFilter>('all')
@@ -194,7 +210,7 @@ export function AnalysisSection({
         if (rows[i]?.om) trail.push(rows[i].om as [number, number])
       }
       if (smoothRow?.om) trail.push(smoothRow.om)
-      if (overlay.current) drawOverlay(overlay.current, meta, smoothRow, showOut)
+      if (overlay.current) drawOverlay(overlay.current, meta, smoothRow, showOut, activeTrackId)
       if (radar.current) drawRadar(radar.current, meta, smoothRow, heat, team2d, cov.groundMetrics, trail)
       const s = Math.floor(t / 1000)
       if (s !== lastS) { lastS = s; setNowS(s) }
@@ -202,7 +218,7 @@ export function AnalysisSection({
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [meta, rowsAt, showOut, heat, team2d])
+  }, [meta, rowsAt, showOut, activeTrackId, heat, team2d])
 
   useEffect(() => {
     const onFsChange = () => {
@@ -248,6 +264,32 @@ export function AnalysisSection({
     if (!video.current) return
     video.current.currentTime = Math.max(0, tMs / 1000 - 2)
     void video.current.play().catch(() => undefined)
+  }
+  const seekTrack = async (trackId: number) => {
+    setActiveTrackId(trackId)
+    setShowTracking(true)
+    stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    let targetMs = findPlayerFirstTimestampMs(meta.events, trackId)
+    if (targetMs === null) {
+      const localRows = rowsAt(nowS * 1000)
+      const matchRow = localRows.find((r) => r.b?.some((b) => b[0] === trackId))
+      if (matchRow) targetMs = matchRow.t
+    }
+    if (targetMs === null) {
+      const prefix = `${matchId}/${recordingId}/analyse`
+      for (let i = 0; i < Math.min(3, meta.timeline.files.length); i++) {
+        const file = meta.timeline.files[i] || sliceFile(i)
+        const { data } = await supabase.storage.from('proxies').download(`${prefix}/${file}`)
+        if (!data) continue
+        const parsed = parseSlice(JSON.parse(await data.text()))
+        const found = parsed.find((r) => r.b?.some((b) => b[0] === trackId))
+        if (found) { targetMs = found.t; break }
+      }
+    }
+    if (video.current && targetMs !== null) {
+      video.current.currentTime = Math.max(0, targetMs / 1000)
+      video.current.pause()
+    }
   }
 
   const saveTeams = async () => {
@@ -423,39 +465,23 @@ export function AnalysisSection({
         </div>
       </div>
 
-      {canWrite && meta.players.length > 0 && (
-        <div id="teams-review" className="card space-y-2">
-          <h3 className="font-semibold">Équipes à valider</h3>
-          <p className="text-xs text-white/55">
-            Équipes devinées à la couleur des maillots. Corrige une piste si besoin : les statistiques sont recalculées.
-          </p>
-          <div className="max-h-64 overflow-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="text-white/50"><th className="text-left">Piste</th><th className="text-left">Équipe</th><th className="text-right">Temps</th><th className="text-right">Confiance</th></tr></thead>
-              <tbody>
-                {meta.players.map((p) => (
-                  <tr key={p.track_id} className="border-t border-line">
-                    <td className="py-1">#{p.track_id}</td>
-                    <td className="py-1">
-                      <select className="rounded bg-night px-1" value={changes[p.track_id] ?? p.team}
-                        onChange={(e) => setChanges({ ...changes, [p.track_id]: e.target.value })}>
-                        {!['A', 'B', 'autres'].includes(p.team) && <option value={p.team} disabled>{p.team}</option>}
-                        <option value="A">A</option><option value="B">B</option><option value="autres">autres</option>
-                      </select>
-                      {p.team_source === 'validated' && <span className="ml-1 text-pitch">✓</span>}
-                    </td>
-                    <td className="py-1 text-right tabular-nums">{fmtTime(p.seconds * 1000)}</td>
-                    <td className="py-1 text-right tabular-nums">{Math.round(p.team_confidence * 100)} %</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <button type="button" className="btn-primary w-full" disabled={saving} onClick={() => { void saveTeams() }}>
-            Enregistrer les corrections
-          </button>
-          {teamMsg && <p className="text-xs text-white/60">{teamMsg}</p>}
-        </div>
+      {meta.players.length > 0 && (
+        <PlayerReviewPanel
+          matchId={matchId}
+          players={meta.players}
+          events={meta.events}
+          teamLabelA={teamLabelA}
+          teamLabelB={teamLabelB}
+          joinCode={joinCode}
+          canWrite={canWrite}
+          changes={changes}
+          onChangesChange={setChanges}
+          savingTeams={saving}
+          teamMsg={teamMsg}
+          onSaveTeams={() => { void saveTeams() }}
+          activeTrackId={activeTrackId}
+          onSeekTrack={(tid) => { void seekTrack(tid) }}
+        />
       )}
     </section>
   )
