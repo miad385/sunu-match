@@ -189,7 +189,7 @@ def cluster_teams(features: dict[int, np.ndarray],
     med = float(np.median(min_d))
     mad = float(np.median(np.abs(min_d - med)))
     team_gap = float(np.linalg.norm(centers2[0] - centers2[1]))
-    outlier_thr = max(28.0, 0.28 * team_gap, med + max(10.0, 2.8 * mad))
+    outlier_thr = max(25.0, 0.25 * team_gap, med + max(9.0, 2.3 * mad))
     other_set = {n for n in range(len(ids)) if min_d[n] > outlier_thr}
 
     # Si un troisième cluster distinct existe encore parmi les poids restants (ex. arbitre multi-pistes), l'extraire.
@@ -305,7 +305,8 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
                  team_overrides: dict[int, str] | None = None,
                  team_features: dict[int, np.ndarray] | None = None,
                  audio_peaks_s: Sequence[float] | None = None,
-                 names: dict[int, str] | None = None) -> dict[str, Any]:
+                 names: dict[int, str] | None = None,
+                 frame_times_ms: dict[int, int] | None = None) -> dict[str, Any]:
     """Construit les données du studio à partir d'un résultat de détection.
 
     `team_features` peut être fourni (tests) ; sinon il est mesuré sur le
@@ -458,7 +459,11 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         carrier = np.full(n, NO_CARRIER)
     # Les horodatages d'events.py partent de l'indice 0 de la frise : on les
     # recale sur le temps vidéo de l'image analysée correspondante.
-    t0_ms = frames_idx[0] / fps * 1000.0 if frames_idx else 0.0
+    t0_ms = (
+        float(frame_times_ms[frames_idx[0]])
+        if frames_idx and frame_times_ms and frames_idx[0] in frame_times_ms
+        else (frames_idx[0] / fps * 1000.0 if frames_idx else 0.0)
+    )
     for e in events:
         e["t_ms"] = int(e["t_ms"] + t0_ms)
     events.sort(key=lambda e: e["t_ms"])
@@ -558,8 +563,9 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     timeline = []
     for k, f in enumerate(frames_idx):
         fc = calib.frames.get(f) if calib is not None else None
+        t_ms = int(frame_times_ms[f]) if frame_times_ms and f in frame_times_ms else int(f / fps * 1000)
         timeline.append({
-            "f": f, "t_ms": int(f / fps * 1000),
+            "f": f, "t_ms": t_ms,
             "boxes": by_frame.get(f, []),
             "ball": ball_px.get(f),
             "ball_m": _round_xy(ball_m[k]),

@@ -39,7 +39,7 @@ from .calibration import (
     expected_from_format,
 )
 from .capture import CaptureMeasurer, CaptureMetrics, propose_profile, resolve_profile
-from .detect import Detection, Detector, detections_to_table, iter_frames
+from .detect import Detection, Detector, detections_to_table, iter_frames, iter_frames_with_pts
 from .ingest import probe
 from .jobs import JobClient
 from .local_worker import IngestStorage, load_work_settings
@@ -132,6 +132,7 @@ class DetectResult:
     control_paths: list[Path] = field(default_factory=list)
     calibration: CalibrationResult | None = None
     membership: MembershipResult | None = None
+    frame_times_ms: dict[int, int] = field(default_factory=dict)
 
 
 def _percentile(values: list[float], q: float) -> float:
@@ -528,10 +529,12 @@ def run_detect(
     sampled = 0
     last_ckpt_idx = resume_until
     first_frame: np.ndarray | None = None
+    frame_times_ms: dict[int, int] = {}
     if on_progress is not None:
         on_progress(0.0, 'Début de la détection')
     try:
-        for index, frame in iter_frames(proxy, stride=stride):
+        for index, pts_ms, frame in iter_frames_with_pts(proxy, stride=stride):
+            frame_times_ms[index] = max(0, round(pts_ms))
             measurer.add_frame(index, frame)
             if venue_map is not None and first_frame is None:
                 # C9 / D-31 : la première image analysée sert de surface à la
@@ -854,6 +857,7 @@ def run_detect(
     return DetectResult(
         detections_path, tracks_path, summary_path, summary, tracks, ball, excluded,
         pitch_track, far_track, metrics, control_paths, calib_result, membership,
+        frame_times_ms=frame_times_ms,
     )
 
 
@@ -1205,7 +1209,8 @@ def _build_and_upload(storage: IngestStorage, prefix: str, *, result: Any, proxy
     sampled_fps = (getattr(result, "summary", None) or {}).get("sample_fps", STEP_FPS)
     data = build_studio(result, proxy=proxy, venue_map=venue_map, fps=fps, step_fps=sampled_fps,
                         width=width, height=height, team_overrides=overrides,
-                        audio_peaks_s=peaks)
+                        audio_peaks_s=peaks,
+                        frame_times_ms=getattr(result, "frame_times_ms", None) or None)
     files = web_results.web_payloads(data)
     return web_results.publish(
         lambda path, key, ctype: storage.upload_object("proxies", path, key, ctype),

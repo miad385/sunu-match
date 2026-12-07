@@ -211,9 +211,13 @@ class BatchedDetector(Detector):
                 for left, top, right, bottom in (panoramic_strips(cw, ch) if is_pano else overlapping_quadrants(cw, ch)):
                     ball_recovery.append(((index, x0 + left, y0 + top), crop[top:bottom, left:right]))
         if ball_recovery:
-            ball_conf = min(float(self.conf), 0.22)
+            ball_conf = min(float(self.conf), 0.18)
             for (index, x, y), d in self._predict(ball_recovery, threshold=ball_conf):
                 if d.cls == "ball":
+                    bw, bh = d.x2 - d.x1, d.y2 - d.y1
+                    max_ball = max(64.0, round(crops_meta[index][0].shape[0] * 0.08))
+                    if bw <= 0 or bh <= 0 or max(bw, bh) > max_ball or max(bw / bh, bh / bw) > 2.4:
+                        continue
                     d.frame = index
                     found[index].append(scale_detection(d, 1, 1, x, y))
         output = []
@@ -327,7 +331,8 @@ def analyze(source: Path, output: Path, options: dict) -> dict:
 
         data = build_studio(result, proxy=source, venue_map=venue_map, fps=fps,
                             step_fps=max(1, min(15, float(options.get("sample_fps", 5)))),
-                            width=int(info.width), height=int(info.height))
+                            width=int(info.width), height=int(info.height),
+                            frame_times_ms=getattr(result, "frame_times_ms", None) or None)
         with ZipFile(output / "web-results.zip", "w", compression=ZIP_DEFLATED) as archive:
             for name, body in web_payloads(data).items():
                 archive.writestr(name, body)

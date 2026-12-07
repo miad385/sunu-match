@@ -176,24 +176,35 @@ def track_ball(
 
     tracks: list[Track] = []
     active: list[Track] = []
+    velocities: dict[int, tuple[float, float]] = {}
     next_id = 1
     for frame in sorted(by_frame):
         current = by_frame[frame]
         active = [t for t in active if frame - t.last_seen <= max_gap_frames]
         used: set[int] = set()
         for t in active:
-            cx, cy = t.centroid()
-            best, best_d = -1, max_dist_px
+            x1, y1, x2, y2 = t.boxes[-1]
+            cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+            df = max(1, frame - t.last_seen)
+            vx, vy = velocities.get(t.track_id, (0.0, 0.0))
+            pred_x = cx + vx * min(df, 4)
+            pred_y = cy + vy * min(df, 4)
+            limit = max_dist_px * (1.0 + 0.12 * min(max(0, df - 1), 6))
+            best, best_d = -1, limit
             for i, d in enumerate(current):
                 if i in used:
                     continue
-                dx, dy = ((d.x1 + d.x2) / 2.0) - cx, ((d.y1 + d.y2) / 2.0) - cy
-                dist = float(np.hypot(dx, dy))
+                ncx, ncy = (d.x1 + d.x2) / 2.0, (d.y1 + d.y2) / 2.0
+                dist_pred = float(np.hypot(ncx - pred_x, ncy - pred_y))
+                dist_raw = float(np.hypot(ncx - cx, ncy - cy))
+                dist = min(dist_pred, dist_raw)
                 if dist < best_d:
                     best, best_d = i, dist
             if best >= 0:
                 d = current[best]
                 used.add(best)
+                ncx, ncy = (d.x1 + d.x2) / 2.0, (d.y1 + d.y2) / 2.0
+                velocities[t.track_id] = ((ncx - cx) / df, (ncy - cy) / df)
                 t.frames.append(frame)
                 t.boxes.append((d.x1, d.y1, d.x2, d.y2))
                 t.last_seen = frame

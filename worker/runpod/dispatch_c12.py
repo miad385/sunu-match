@@ -30,7 +30,7 @@ def analysis_options(jobs, match_id, recording_id, profile):
     polygon = calibration.get("polygon") if calibration.get("strategy") == "polygon" else None
     return {"precision": "fp16", "sample_fps": 5, "web_results": True,
             "camera": "fixed" if fixed else "moving", "polygon": polygon,
-            "roi": True, "tiles": fixed and bool(polygon), "tiles_require_roi": True,
+            "roi": True, "tiles": True, "tiles_require_roi": fixed and bool(polygon),
             "tile_every": 3, "batch_size": 4,
             "reference_ms": calibration.get("reference_ms") or 0,
             "pitch": match.get("pitch_profiles") or {}, "match_format": match.get("format")}

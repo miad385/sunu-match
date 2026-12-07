@@ -100,29 +100,51 @@ class Detector:
         return out
 
 
-def iter_frames(video: str | Path, stride: int = 1, max_frames: int | None = None) -> Iterator[tuple[int, np.ndarray]]:
-    """Parcourt la vidéo en sautant `stride` images. Jamais tout en mémoire."""
+def iter_frames_with_pts(
+    video: str | Path, stride: int = 1, max_frames: int | None = None
+) -> Iterator[tuple[int, float, np.ndarray]]:
+    """Parcourt la vidéo en sautant `stride` images et renvoie l'horodatage réel (ms)."""
     import cv2
 
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise RuntimeError(f"vidéo illisible : {video}")
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 25.0)
+    if not np.isfinite(fps) or fps <= 0:
+        fps = 25.0
     i = 0
     yielded = 0
+    base_pts_ms: float | None = None
+    last_pts_ms = -1.0
     try:
         while cap.grab():
             if i % stride == 0:
-                # Les images intermédiaires sont décodées par la vidéo, mais jamais converties en BGR.
                 ok, frame = cap.retrieve()
                 if not ok:
                     break
-                yield i, frame
+                raw_ms = float(cap.get(cv2.CAP_PROP_POS_MSEC) or 0.0)
+                if np.isfinite(raw_ms) and raw_ms >= 0.0 and (raw_ms > 0.0 or i == 0):
+                    if base_pts_ms is None:
+                        base_pts_ms = raw_ms if 0.0 < raw_ms < 60_000.0 else 0.0
+                    pts_ms = max(0.0, raw_ms - base_pts_ms)
+                else:
+                    pts_ms = (i / fps) * 1000.0
+                if pts_ms <= last_pts_ms:
+                    pts_ms = (i / fps) * 1000.0 if (i / fps) * 1000.0 > last_pts_ms else last_pts_ms + (1000.0 / fps)
+                last_pts_ms = pts_ms
+                yield i, pts_ms, frame
                 yielded += 1
                 if max_frames and yielded >= max_frames:
                     break
             i += 1
     finally:
         cap.release()
+
+
+def iter_frames(video: str | Path, stride: int = 1, max_frames: int | None = None) -> Iterator[tuple[int, np.ndarray]]:
+    """Parcourt la vidéo en sautant `stride` images. Jamais tout en mémoire."""
+    for index, _pts_ms, frame in iter_frames_with_pts(video, stride=stride, max_frames=max_frames):
+        yield index, frame
 
 
 def sliding_windows(width: int, height: int, tile: int = 640, overlap: float = 0.2) -> list[tuple[int, int, int, int]]:
@@ -275,13 +297,14 @@ class SourceDetector(Detector):
                 if tiles and isinstance(base_conf, (int, float)):
                     self.detector.conf = min(float(base_conf), 0.22)
                 try:
+                    max_ball_px = max(64.0, round(height * 0.08))
                     for left, top, right, bottom in tiles:
                         tile = frame[top:bottom, left:right]
                         for d in self.detector.infer_batch([tile], [index]):
                             if d.cls != "ball":
                                 continue
                             bw, bh = d.x2 - d.x1, d.y2 - d.y1
-                            if bw <= 0 or bh <= 0 or max(bw, bh) > 56 or max(bw / bh, bh / bw) > 2.2:
+                            if bw <= 0 or bh <= 0 or max(bw, bh) > max_ball_px or max(bw / bh, bh / bw) > 2.4:
                                 continue
                             full.append(scale_detection(d, 1, 1, left, top))
                 finally:
