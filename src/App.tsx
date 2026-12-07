@@ -1,6 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { ENABLE_LOCAL_ADMIN } from './lib/features'
 import { useSuperAdmin } from './hooks/useSuperAdmin'
 import { useApp } from './store'
 import InstallPwa from './components/InstallPwa'
@@ -21,8 +20,10 @@ const Profile = lazy(() => import('./routes/Profile'))
 const Recruiters = lazy(() => import('./routes/Recruiters'))
 const Invite = lazy(() => import('./routes/Invite'))
 const AcceptInvite = lazy(() => import('./routes/AcceptInvite'))
-const AdminBanner = ENABLE_LOCAL_ADMIN ? lazy(() => import('./components/AdminBanner')) : null
-const Admin = ENABLE_LOCAL_ADMIN ? lazy(() => import('./routes/Admin')) : null
+// Lot 5A : console chargée à la demande, uniquement pour un compte super_admin
+// confirmé en base. Les comptes standards ne téléchargent jamais ce code.
+const AdminBanner = lazy(() => import('./components/AdminBanner'))
+const Admin = lazy(() => import('./routes/Admin'))
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
@@ -74,7 +75,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           )
         )}
       </header>
-      {AdminBanner && (
+      {isSuper && (
         <Suspense fallback={null}>
           <AdminBanner />
         </Suspense>
@@ -115,6 +116,14 @@ function Shell({ children }: { children: React.ReactNode }) {
       )}
     </div>
   )
+}
+
+/** N'affiche la console qu'à un super admin confirmé ; les autres reviennent à l'accueil. */
+function AdminGate({ children }: { children: React.ReactNode }) {
+  const { isSuperAdmin, ready } = useSuperAdmin()
+  if (isSuperAdmin) return <>{children}</>
+  if (!ready) return <p className="text-white/50">Vérification des droits…</p>
+  return <Navigate to="/" replace />
 }
 
 function Protected({ children, offline = false }: { children: React.ReactNode; offline?: boolean }) {
@@ -183,7 +192,7 @@ export default function App() {
         <Route path="/inviter/:token" element={<AcceptInvite />} />
         <Route
           path="/admin"
-          element={Admin ? <Protected><Admin /></Protected> : <Navigate to="/" replace />}
+          element={<Protected><AdminGate><Admin /></AdminGate></Protected>}
         />
         <Route path="*" element={<p className="text-white/60">Page introuvable.</p>} />
       </Routes>

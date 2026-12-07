@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { startDetection } from '../lib/cloudDispatch'
 import { fmtTime } from '../lib/analysis'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { clampPan, findNearestHandle, zoomAroundAnchor, type ViewState } from '../lib/calibrationView'
@@ -518,14 +519,11 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
         )
       }
     }
-    const { data: active } = await supabase.from('jobs').select('id').eq('recording_id', recordingId)
-      .eq('type', 'detect').in('status', ['queued', 'running']).limit(1)
-    if (!active?.length) {
-      await supabase.rpc('enqueue_job', { p_match_id: matchId, p_type: 'detect', p_recording_id: recordingId })
-    }
+    const launch = await startDetection({ matchId, recordingId })
     setSaving(false)
     setIsExpanded(false)
-    setMessage(problems.length ? `Enregistré. Ignorés : ${problems.join(' ')}` : 'Enregistré : délimitation et calibration appliquées sur tout le match.')
+    const base = problems.length ? `Enregistré. Ignorés : ${problems.join(' ')}` : 'Enregistré : délimitation et calibration appliquées sur tout le match.'
+    setMessage(launch.ok ? `${base} ${launch.message}` : `${base} Analyse non relancée : ${launch.message}`)
     onSaved()
   }
 

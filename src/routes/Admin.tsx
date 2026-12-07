@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import RolePreview, { type PreviewCustomRole } from '../components/RolePreview'
+import { GpuQueuePanel, PlatformOverview, UsersCreditsPanel } from '../components/admin/AdminPlatformPanels'
+import { getEnginePreference, setEnginePreference } from '../lib/cloudDispatch'
 import { deleteDraft } from '../lib/fieldDraft'
 import { launchAndTrackRunpod, openLocalStudio } from '../lib/studioLauncher'
 import { supabase } from '../lib/supabase'
 import { r2UploadEnabled } from '../lib/upload-limit'
 import { useApp } from '../store'
 
-type Tab = 'matches' | 'roles' | 'audit'
+type Tab = 'queue' | 'matches' | 'users' | 'roles' | 'audit'
 type RoleScope = 'platform' | 'org' | 'competition' | 'team' | 'match'
 
 interface AdminSessionRow {
@@ -97,7 +99,7 @@ const STATUS_BADGE: Record<string, string> = {
 export default function Admin() {
   const { session } = useApp()
   const [params] = useSearchParams()
-  const [tab, setTab] = useState<Tab>('matches')
+  const [tab, setTab] = useState<Tab>('queue')
   const [isSuper, setIsSuper] = useState<boolean | null>(null)
   const [roleFor, setRoleFor] = useState<string | null>(null)
 
@@ -113,7 +115,8 @@ export default function Admin() {
   const [comps, setComps] = useState<NamedItem[]>([])
   const [teams, setTeams] = useState<NamedItem[]>([])
 
-  const [execMode, setExecMode] = useState<'local' | 'runpod'>('local')
+  const [execMode, setExecModeState] = useState<'local' | 'runpod'>(() => getEnginePreference())
+  const setExecMode = (mode: 'local' | 'runpod') => { setEnginePreference(mode); setExecModeState(mode) }
   const [manualRecId, setManualRecId] = useState('')
   const [dispatchMsg, setDispatchMsg] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -449,7 +452,7 @@ export default function Admin() {
             </span>
           </div>
           <p className="text-xs text-white/60">
-            Pilote tes matchs, lance le calcul IA (RTX local ou RunPod), gère les rôles et synchronise tes clubs.
+            Pilote la plateforme : file GPU (RunPod par défaut, PC local pour tes tests), matchs, utilisateurs et crédits, rôles et audit.
           </p>
         </div>
 
@@ -465,7 +468,9 @@ export default function Admin() {
       {/* Onglets de la console */}
       <nav aria-label="Sections d'administration" className="flex flex-wrap gap-2">
         {([
-          ['matches', `Matchs & Calcul IA (${matches.length})`],
+          ['queue', 'File GPU & Relances'],
+          ['matches', `Matchs & Moteur IA (${matches.length})`],
+          ['users', 'Utilisateurs & Crédits'],
           ['roles', `Rôles & Espaces (${customRoles.length})`],
           ['audit', `Sessions & Audit (${audit.length})`],
         ] as [Tab, string][]).map(([key, label]) => (
@@ -488,12 +493,17 @@ export default function Admin() {
         </p>
       )}
 
-      {/* ONGLET 1 : Matchs, Suppression & Calcul IA */}
+      <PlatformOverview />
+
+      {tab === 'queue' && <GpuQueuePanel ensureAdminMode={ensureAdminMode} />}
+      {tab === 'users' && <UsersCreditsPanel ensureAdminMode={ensureAdminMode} />}
+
+      {/* ONGLET : Matchs, Suppression & Calcul IA */}
       {tab === 'matches' && (
         <div className="space-y-5">
           <section className="card space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold">Moteur de traitement vidéo</h2>
+              <h2 className="font-semibold">Moteur de traitement vidéo (ton choix pour tes lancements ; les autres comptes sont toujours sur RunPod)</h2>
               <div role="radiogroup" aria-label="Mode d'exécution" className="inline-flex rounded-xl border border-line bg-night p-1 text-xs">
                 <button type="button" onClick={() => setExecMode('local')}
                   className={`rounded-lg px-3 py-1.5 font-semibold ${execMode === 'local' ? 'bg-pitch text-white' : 'text-white/70'}`}>

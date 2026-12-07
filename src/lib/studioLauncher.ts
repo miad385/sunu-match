@@ -55,51 +55,18 @@ async function extractEdgeError(error: unknown): Promise<{ message: string; need
   return { message: obj?.message ?? 'Erreur lors de la communication avec RunPod.', needsSecrets: false }
 }
 
-/** Met en file Postgres puis soumet réellement le calcul à l'API RunPod Serverless via Edge Function. */
+/**
+ * Met en file puis soumet le calcul à RunPod Serverless. Depuis le Lot 5A, aucune
+ * élévation admin n'est requise : la RPC `queue_cloud_analysis` et l'Edge Function
+ * vérifient côté serveur que l'appelant est responsable du match ou super admin.
+ */
 export async function launchAndTrackRunpod(opts: {
   recordingId: string
   sampleFps?: 5 | 10
-  ensureAdmin: () => Promise<boolean>
+  ensureAdmin?: () => Promise<boolean>
 }): Promise<RunpodLaunchResult> {
-  const ok = await opts.ensureAdmin()
-  if (!ok) {
-    return { ok: false, message: 'Mode super-administrateur requis pour RunPod.' }
-  }
-  const { data: jobData, error: queueErr } = await supabase.rpc('queue_runpod_analysis', {
-    p_recording_id: opts.recordingId.trim(),
-  })
-  if (queueErr || jobData == null) {
-    return { ok: false, message: `Erreur file RunPod : ${queueErr?.message ?? 'inconnue'}` }
-  }
-  const jobId = Number(jobData)
-  const sampleFps = opts.sampleFps === 5 ? 5 : 10
-  const { data: dispData, error: dispErr } = await supabase.functions.invoke('dispatch-runpod', {
-    body: { action: 'dispatch', jobId, sampleFps },
-  })
-  if (dispErr) {
-    const parsed = await extractEdgeError(dispErr)
-    return {
-      ok: false,
-      jobId,
-      needsSecrets: parsed.needsSecrets,
-      message: `Tâche #${jobId} en file, mais envoi RunPod bloqué : ${parsed.message}`,
-    }
-  }
-  const payload = dispData as { ok?: boolean; remoteId?: string; runpodStatus?: string; error?: string } | null
-  if (!payload?.ok || !payload.remoteId) {
-    return {
-      ok: false,
-      jobId,
-      message: `Tâche #${jobId} non soumise à RunPod : ${payload?.error ?? 'aucun identifiant retourné'}`,
-    }
-  }
-  return {
-    ok: true,
-    jobId,
-    remoteId: payload.remoteId,
-    runpodStatus: payload.runpodStatus ?? 'IN_QUEUE',
-    message: `RunPod Serverless démarré (#${jobId} · ${payload.remoteId}). Tu peux quitter l’app, une notification arrivera à la fin.`,
-  }
+  const { requestCloudAnalysis } = await import('./cloudDispatch')
+  return requestCloudAnalysis(opts.recordingId, opts.sampleFps === 10 ? 10 : 5)
 }
 
 /** Interroge le statut RunPod d'une tâche existante et publie les résultats dès qu'elle est terminée. */

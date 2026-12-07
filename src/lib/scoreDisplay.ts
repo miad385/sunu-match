@@ -110,10 +110,10 @@ export function parseDetectSummary(raw: unknown): DetectSummary | null {
 /** Texte de statut d'un job de détection, sans jamais mentir sur l'attente. */
 export function detectStatusText(status: 'queued' | 'running' | 'failed' | 'done' | string): string | undefined {
   if (status === 'queued') {
-    return 'En attente du moteur d’analyse — lance le worker GPU sur ton PC'
+    return 'En attente du GPU en ligne : l’analyse démarre dans un instant.'
   }
   if (status === 'running') {
-    return 'Détection en cours'
+    return 'Analyse IA en cours — tu peux fermer l’app, une notification arrivera à la fin.'
   }
   if (status === 'failed') {
     return 'La détection a été interrompue. L’aperçu reste disponible — tu peux la relancer.'

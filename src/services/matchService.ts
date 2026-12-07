@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { startDetection } from '../lib/cloudDispatch'
 import { deleteDraft } from '../lib/fieldDraft'
 import { isValidFarLine, isValidPolygon, type CalibrationStrategy } from '../lib/pitchPolygon'
 import { parseDetectSummary, type DetectSummary } from '../lib/scoreDisplay'
@@ -197,9 +198,17 @@ export async function fetchControlImageUrls(matchId: string, recordingId: string
   return urls
 }
 
-/** Relance une analyse en échec côté base. */
-export async function retryRecordingAnalysis(recordingId: string) {
-  return supabase.rpc('retry_analysis', { p_recording_id: recordingId })
+/**
+ * Relance une analyse : d'abord sur le moteur par défaut (RunPod en ligne, ou PC
+ * local si le super admin l'a choisi), sinon via l'ancienne RPC `retry_analysis`
+ * (ex. vidéo encore sans original R2 ni aperçu, qui doit repasser par l'ingestion).
+ */
+export async function retryRecordingAnalysis(matchId: string, recordingId: string): Promise<{ error: { message: string } | null }> {
+  const first = await startDetection({ matchId, recordingId })
+  if (first.ok) return { error: null }
+  const { error } = await supabase.rpc('retry_analysis', { p_recording_id: recordingId })
+  if (error) return { error: { message: first.message || error.message } }
+  return { error: null }
 }
 
 /** Enregistre une délimitation « rien à exclure » et place la détection en file. */
@@ -219,16 +228,7 @@ export async function saveNoneCalibration(matchId: string, recordingId: string):
     { onConflict: 'recording_id' },
   )
   if (error) return false
-  const { data: active } = await supabase
-    .from('jobs')
-    .select('id')
-    .eq('recording_id', recordingId)
-    .eq('type', 'detect')
-    .in('status', ['queued', 'running'])
-    .limit(1)
-  if (!active?.length) {
-    await supabase.rpc('enqueue_job', { p_match_id: matchId, p_type: 'detect', p_recording_id: recordingId })
-  }
+  await startDetection({ matchId, recordingId })
   return true
 }
 

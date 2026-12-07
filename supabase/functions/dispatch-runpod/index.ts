@@ -199,13 +199,6 @@ Deno.serve(async (req) => {
       const { data: { user } } = await userClient.auth.getUser()
       if (!user) return json({ error: 'Session invalide' }, 401)
 
-      const [{ data: isSuper }, { data: adminOn }] = await Promise.all([
-        userClient.rpc('is_super_admin'),
-        userClient.rpc('admin_mode_active'),
-      ])
-      if (!isSuper || !adminOn) {
-        return json({ error: 'Mode super-administrateur requis pour RunPod' }, 403)
-      }
       if (!webhookSecret) {
         return json(
           {
@@ -221,6 +214,25 @@ Deno.serve(async (req) => {
       jobId = Number(bodyPayload?.jobId)
       if (!Number.isFinite(jobId) || jobId <= 0) return json({ error: 'jobId invalide' }, 400)
       requestedSampleFps = bodyPayload?.sampleFps === 10 ? 10 : 5
+
+      // Lot 5A : RunPod est le moteur par défaut. Tout responsable du match
+      // (can_write_match) ou le super admin peut lancer ; la lecture du statut
+      // suit can_read_match. Les tiers restent refusés (403).
+      const lookup = createClient(supabaseUrl, serviceKey)
+      const { data: jobRow } = await lookup.from('jobs').select('match_id, type').eq('id', jobId).maybeSingle()
+      const jobMatchId = (jobRow as { match_id?: string } | null)?.match_id
+      if (!jobMatchId) return json({ error: `Tâche #${jobId} introuvable` }, 404)
+      if (action === 'dispatch' && (jobRow as { type?: string }).type !== 'detect') {
+        return json({ error: 'Seules les détections partent sur RunPod.' }, 400)
+      }
+      const permission = action === 'dispatch' ? 'can_launch_cloud_analysis' : 'can_read_match'
+      const [{ data: allowed }, { data: isSuper }] = await Promise.all([
+        userClient.rpc(permission, { p_match: jobMatchId }),
+        userClient.rpc('is_super_admin'),
+      ])
+      if (!allowed && !isSuper) {
+        return json({ error: 'Seuls les responsables du match peuvent lancer ou suivre ce calcul.' }, 403)
+      }
     }
 
     const apiKey = clean(Deno.env.get('RUNPOD_API_KEY'))

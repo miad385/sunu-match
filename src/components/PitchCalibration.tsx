@@ -14,6 +14,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { startDetection } from '../lib/cloudDispatch'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { clampPan, clientToNormalizedWithView, findNearestHandle, zoomAroundAnchor, type ViewState } from '../lib/calibrationView'
 import {
@@ -263,20 +264,13 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
       setSaving(false)
       return
     }
-    // La détection seule est relancée (jamais l'ingestion). Pas de doublon :
-    // si une détection est déjà en file ou en cours, on n'en ajoute pas.
-    const { data: active } = await supabase.from('jobs').select('id')
-      .eq('recording_id', recordingId).eq('type', 'detect')
-      .in('status', ['queued', 'running']).limit(1)
-    if (!active?.length) {
-      const { error: enqueueError } = await supabase.rpc('enqueue_job', {
-        p_match_id: matchId, p_type: 'detect', p_recording_id: recordingId,
-      })
-      if (enqueueError) {
-        setError('La délimitation est enregistrée, mais la relance de la détection a échoué. Utilise « Relancer l’analyse ».')
-        setSaving(false)
-        return
-      }
+    // La détection seule est relancée (jamais l'ingestion) : RunPod en ligne par
+    // défaut, PC local seulement si le super admin l'a choisi. Idempotent.
+    const launch = await startDetection({ matchId, recordingId })
+    if (!launch.ok) {
+      setError(`La délimitation est enregistrée, mais le lancement de l’analyse a échoué : ${launch.message}`)
+      setSaving(false)
+      return
     }
     setSaving(false)
     onSaved({

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ENABLE_LOCAL_ADMIN } from '../lib/features'
+import { getEnginePreference, requestCloudAnalysis, setEnginePreference } from '../lib/cloudDispatch'
+import { supabase } from '../lib/supabase'
 import { isFixedWideCamera } from '../lib/landmarks'
 import { useSuperAdmin } from '../hooks/useSuperAdmin'
 import { useMatchData } from '../hooks/useMatchData'
@@ -83,7 +84,6 @@ export default function MatchPage() {
     loading,
     error: loadError,
     reload,
-    setRecording,
     setCalibration,
     setLandmarksCount,
     setDetectJob,
@@ -95,7 +95,9 @@ export default function MatchPage() {
   const [showLandmarks, setShowLandmarks] = useState(false)
   const [proposedIgnored, setProposedIgnored] = useState(false)
   const [controlDismissed, setControlDismissed] = useState(false)
-  const [superExecMode, setSuperExecMode] = useState<'local' | 'runpod'>('local')
+  const [superExecMode, setSuperExecModeState] = useState<'local' | 'runpod'>(() => getEnginePreference())
+  const setSuperExecMode = (mode: 'local' | 'runpod') => { setEnginePreference(mode); setSuperExecModeState(mode) }
+  const autoDispatchKey = useRef<string | null>(null)
   const [runpodFps, setRunpodFps] = useState<5 | 10>(5)
   const [runpodStatus, setRunpodStatus] = useState<{ ok: boolean; text: string; jobId?: number } | null>(null)
   const [localStudioMsg, setLocalStudioMsg] = useState<string | null>(null)
@@ -126,10 +128,12 @@ export default function MatchPage() {
     }
   }, [match])
 
-  // Synchronisation automatique du statut RunPod lorsque le calcul distant est actif.
+  // Synchronisation automatique du statut RunPod lorsque le calcul distant est actif
+  // (tout responsable du match ; le webhook serveur finalise aussi app fermée).
   useEffect(() => {
     const jobId = detectJob?.id
-    if (!ENABLE_LOCAL_ADMIN || !jobId || detectJob.provider !== 'runpod' || detectJob.status !== 'running' || !isSuperAdmin || !adminActive) return
+    const isCloud = String(detectJob?.provider ?? '').startsWith('runpod')
+    if (!jobId || !isCloud || detectJob?.status !== 'running' || !(canWrite || isSuperAdmin)) return
     let active = true
     const timer = window.setInterval(() => {
       if (!active) return
@@ -138,11 +142,32 @@ export default function MatchPage() {
         .then((res) => {
           if (!active) return
           setRunpodStatus({ ok: res.ok, text: res.message, jobId })
+          if (res.runpodStatus === 'COMPLETED' || res.runpodStatus === 'FAILED') void reload()
         })
         .catch(() => undefined)
     }, 15_000)
     return () => { active = false; window.clearInterval(timer) }
-  }, [detectJob?.id, detectJob?.provider, detectJob?.status, isSuperAdmin, adminActive])
+  }, [detectJob?.id, detectJob?.provider, detectJob?.status, canWrite, isSuperAdmin, reload])
+
+  // Lot 5A : une détection restée en attente du PC (ex. #628) part automatiquement
+  // sur le GPU en ligne — sauf si le super admin a choisi le PC local.
+  useEffect(() => {
+    if (!recording || !(canWrite || isSuperAdmin)) return
+    if (isSuperAdmin && superExecMode === 'local') return
+    const provider = String(detectJob?.provider ?? '')
+    const waiting = detectJob?.status === 'queued' && (provider === '' || provider === 'runpod-pending')
+    if (!waiting) return
+    const key = `${recording.id}:${detectJob?.id ?? 'new'}`
+    if (autoDispatchKey.current === key) return
+    autoDispatchKey.current = key
+    setRunpodBusy(true)
+    void requestCloudAnalysis(recording.id, runpodFps)
+      .then((res) => {
+        setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
+        if (res.ok) setDetectJob({ id: res.jobId, status: 'running', error: null, provider: 'runpod' })
+      })
+      .finally(() => setRunpodBusy(false))
+  }, [recording, detectJob?.id, detectJob?.status, detectJob?.provider, canWrite, isSuperAdmin, superExecMode, runpodFps, setDetectJob])
 
   // Compatibilité avec les anciens enregistrements qui disposent déjà d’un HLS.
   const legacyHls = recording?.proxy_uri ? null : recording?.hls_uri
@@ -201,14 +226,13 @@ export default function MatchPage() {
     if (!recording) return
     setRetrying(true)
     setRetryError(null)
-    const { error } = await retryRecordingAnalysis(recording.id)
+    const { error } = await retryRecordingAnalysis(match.id, recording.id)
     setRetrying(false)
     if (error) {
-      setRetryError("La relance a été refusée. Seuls les responsables du match peuvent relancer une analyse en échec.")
+      setRetryError(`La relance a été refusée : ${error.message}`)
       return
     }
-    if (recording.status === 'failed') setRecording({ ...recording, status: 'uploaded' })
-    else setDetectJob({ status: 'queued', error: null })
+    void reload()
   }
 
   const acceptNoneProposal = async () => {
@@ -354,25 +378,44 @@ export default function MatchPage() {
         )}
         {retryError && <p className="mt-2 text-center text-xs text-red-300">{retryError}</p>}
 
-        {ENABLE_LOCAL_ADMIN && isSuperAdmin && recording && (
+        {recording && (canWrite || isSuperAdmin) && (
           <div className="mt-3 space-y-2 rounded-xl border border-line bg-night p-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-white/85">Super Admin · où exécuter le calcul ?</span>
-              <div className="inline-flex rounded-lg border border-line p-0.5">
-                <button type="button" onClick={() => setSuperExecMode('local')}
-                  className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'local' ? 'bg-pitch text-white' : 'text-white/65'}`}>
-                  Local PC (RTX)
-                </button>
-                <button type="button" onClick={() => setSuperExecMode('runpod')}
-                  className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'runpod' ? 'bg-pitch text-white' : 'text-white/65'}`}>
-                  En ligne · RunPod
-                </button>
+            {isSuperAdmin && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-white/85">Super Admin · moteur d’analyse</span>
+                <div className="inline-flex rounded-lg border border-line p-0.5" role="group" aria-label="Moteur d’analyse">
+                  <button type="button" onClick={() => setSuperExecMode('runpod')}
+                    className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'runpod' ? 'bg-pitch text-white' : 'text-white/65'}`}>
+                    En ligne · RunPod
+                  </button>
+                  <button type="button" onClick={() => setSuperExecMode('local')}
+                    className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'local' ? 'bg-pitch text-white' : 'text-white/65'}`}>
+                    Local PC (RTX)
+                  </button>
+                </div>
               </div>
-            </div>
-            {superExecMode === 'local' ? (
+            )}
+            {isSuperAdmin && superExecMode === 'local' ? (
               <div className="space-y-1.5 text-white/70">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span>Analyse gratuite sur la carte graphique du PC (Studio local).</span>
+                <p>Analyse gratuite sur la carte graphique du PC (Studio local). Les autres comptes restent sur RunPod.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn-ghost py-1 text-xs"
+                    disabled={runpodBusy}
+                    onClick={() => {
+                      setRunpodBusy(true)
+                      void (async () => {
+                        const ok = adminActive ? true : await enableMode('admin')
+                        if (!ok) { setLocalStudioMsg('Mode admin requis pour rebasculer.'); return }
+                        const { error } = await supabase.rpc('admin_route_to_local', { p_recording_id: recording.id })
+                        setLocalStudioMsg(error ? error.message : 'Vidéo rebasculée en file sur le PC local.')
+                        void reload()
+                      })().finally(() => setRunpodBusy(false))
+                    }}
+                  >
+                    Mettre en file sur le PC
+                  </button>
                   <button
                     type="button"
                     className="btn-primary py-1 text-xs"
@@ -390,59 +433,62 @@ export default function MatchPage() {
             ) : (
               <div className="space-y-2 text-white/70">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span>Calcul GPU en ligne facturable pour l’enregistrement {recording.id.slice(0, 8)}.</span>
+                  <span>
+                    {detectJob?.status === 'running' && String(detectJob.provider ?? '').startsWith('runpod')
+                      ? 'Analyse IA en cours sur le GPU en ligne. Tu peux fermer l’app.'
+                      : detectJob?.status === 'done'
+                        ? 'Analyse IA terminée. Tu peux la relancer après avoir corrigé les repères.'
+                        : 'Analyse IA en ligne (GPU) : détection, suivi, ballon et statistiques.'}
+                  </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label="Cadence d’analyse RunPod"
-                      className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-white"
-                      value={runpodFps}
-                      disabled={runpodBusy}
-                      onChange={(e) => setRunpodFps(e.target.value === '10' ? 10 : 5)}
-                    >
-                      <option value={5}>Éco rapide (5 fps · défaut)</option>
-                      <option value={10}>Précision RTX (10 fps)</option>
-                    </select>
-                    {(runpodStatus?.jobId || (detectJob?.id && detectJob.provider?.startsWith('runpod'))) && (
+                    {isSuperAdmin && (
+                      <select
+                        aria-label="Cadence d’analyse"
+                        className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-white"
+                        value={runpodFps}
+                        disabled={runpodBusy}
+                        onChange={(e) => setRunpodFps(e.target.value === '10' ? 10 : 5)}
+                      >
+                        <option value={5}>Éco rapide (5 fps · défaut)</option>
+                        <option value={10}>Précision (10 fps)</option>
+                      </select>
+                    )}
+                    {detectJob?.id && String(detectJob.provider ?? '').startsWith('runpod') && detectJob.status === 'running' && (
                       <button
                         type="button"
                         className="btn-ghost py-1 text-xs"
                         disabled={runpodBusy}
                         onClick={() => {
-                          const targetJob = runpodStatus?.jobId ?? detectJob?.id
+                          const targetJob = detectJob.id
                           if (!targetJob) return
                           setRunpodBusy(true)
                           void import('../lib/studioLauncher')
                             .then(({ pollRunpodJob }) => pollRunpodJob(targetJob))
-                            .then((res) => setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId }))
+                            .then((res) => {
+                              setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
+                              if (res.runpodStatus === 'COMPLETED' || res.runpodStatus === 'FAILED') void reload()
+                            })
                             .finally(() => setRunpodBusy(false))
                         }}
                       >
-                        Actualiser RunPod
+                        Actualiser
                       </button>
                     )}
-                    <button type="button" className="btn-primary py-1 text-xs" disabled={runpodBusy}
-                      onClick={() => {
-                        setRunpodBusy(true)
-                        setRunpodStatus(null)
-                        void import('../lib/studioLauncher')
-                          .then(({ launchAndTrackRunpod }) =>
-                            launchAndTrackRunpod({
-                              recordingId: recording.id,
-                              sampleFps: runpodFps,
-                              ensureAdmin: async () => (adminActive ? true : enableMode('admin')),
-                            }),
-                          )
-                          .then((res) => setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId }))
-                          .catch((err) => {
-                            setRunpodStatus({
-                              ok: false,
-                              text: (err as { message?: string }).message ?? 'Impossible de joindre la file RunPod.',
+                    {detectJob?.status !== 'running' && (
+                      <button type="button" className="btn-primary py-1 text-xs" disabled={runpodBusy}
+                        onClick={() => {
+                          setRunpodBusy(true)
+                          setRunpodStatus(null)
+                          void requestCloudAnalysis(recording.id, runpodFps)
+                            .then((res) => {
+                              setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
+                              if (res.ok) setDetectJob({ id: res.jobId, status: 'running', error: null, provider: 'runpod' })
                             })
-                          })
-                          .finally(() => setRunpodBusy(false))
-                      }}>
-                      {runpodBusy ? 'Envoi…' : 'Lancer sur RunPod'}
-                    </button>
+                            .finally(() => setRunpodBusy(false))
+                        }}>
+                        {runpodBusy ? 'Envoi…' : detectJob?.status === 'done' || detectJob?.status === 'failed' ? 'Relancer l’analyse IA' : 'Lancer l’analyse IA'}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

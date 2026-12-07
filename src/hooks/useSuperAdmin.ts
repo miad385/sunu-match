@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ENABLE_LOCAL_ADMIN } from '../lib/features'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
 
@@ -10,20 +9,24 @@ export interface AdminSessionState {
 }
 
 /**
- * Hook unique d'état Super Admin / session d'élévation (remplace les 4 requêtes dupliquées).
- * Lorsque `ENABLE_LOCAL_ADMIN` est désactivé (build Netlify public), aucune requête
- * n'est exécutée et l'état reste strictement inactif.
+ * Hook unique d'état Super Admin / session d'élévation.
+ * Lot 5A : détection à l'exécution, y compris sur le build public Netlify. Le rôle
+ * vient de `platform_roles` (lisible par son seul titulaire, RLS) et chaque action
+ * sensible reste vérifiée côté serveur (`is_super_admin` / `admin_mode_active`).
+ * Un compte standard ne voit rien et n'obtient rien de plus.
  */
 export function useSuperAdmin(pollMs = 0) {
   const userId = useApp((s) => s.session?.user.id ?? null)
   const [isSuperAdmin, setIsSuperAdmin] = useState(false)
   const [activeSession, setActiveSession] = useState<AdminSessionState | null>(null)
   const [busy, setBusy] = useState(false)
+  const [ready, setReady] = useState(false)
 
   const refresh = useCallback(async () => {
-    if (!ENABLE_LOCAL_ADMIN || !userId) {
+    if (!userId) {
       setIsSuperAdmin(false)
       setActiveSession(null)
+      setReady(true)
       return
     }
     const { data: roles } = await supabase
@@ -34,6 +37,7 @@ export function useSuperAdmin(pollMs = 0) {
     setIsSuperAdmin(found)
     if (!found) {
       setActiveSession(null)
+      setReady(true)
       return
     }
     const { data: sessions } = await supabase
@@ -45,10 +49,10 @@ export function useSuperAdmin(pollMs = 0) {
       .order('expires_at', { ascending: false })
       .limit(1)
     setActiveSession((sessions?.[0] as AdminSessionState | undefined) ?? null)
+    setReady(true)
   }, [userId])
 
   useEffect(() => {
-    if (!ENABLE_LOCAL_ADMIN) return
     void refresh()
     if (!pollMs) return
     const timer = window.setInterval(() => {
@@ -59,7 +63,6 @@ export function useSuperAdmin(pollMs = 0) {
 
   const enableMode = useCallback(
     async (kind: 'admin' | 'support' = 'admin') => {
-      if (!ENABLE_LOCAL_ADMIN) return false
       setBusy(true)
       const { error } = await supabase.rpc('enable_admin_mode', { p_kind: kind })
       await refresh()
@@ -70,7 +73,6 @@ export function useSuperAdmin(pollMs = 0) {
   )
 
   const disableMode = useCallback(async () => {
-    if (!ENABLE_LOCAL_ADMIN) return
     setBusy(true)
     await supabase.rpc('disable_admin_mode')
     await refresh()
@@ -78,10 +80,11 @@ export function useSuperAdmin(pollMs = 0) {
   }, [refresh])
 
   return {
-    isSuperAdmin: ENABLE_LOCAL_ADMIN && isSuperAdmin,
-    adminActive: ENABLE_LOCAL_ADMIN && activeSession?.kind === 'admin',
-    activeSession: ENABLE_LOCAL_ADMIN ? activeSession : null,
+    isSuperAdmin,
+    adminActive: activeSession?.kind === 'admin',
+    activeSession,
     busy,
+    ready,
     refresh,
     enableMode,
     disableMode,
