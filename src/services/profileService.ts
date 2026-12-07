@@ -60,13 +60,12 @@ export const REFEREE_LEVEL_OPTIONS: Array<{ value: RefereeLevel; label: string }
   { value: 'fifa', label: 'Arbitre International (FIFA)' },
 ]
 
-type RpcCaller = (
-  fn: string,
-  args: Record<string, unknown>,
-) => Promise<{ data: unknown; error: { message: string } | null }>
-
-function callRpc(): RpcCaller {
-  return supabase.rpc as unknown as RpcCaller
+function callRpc(fn: string, args: Record<string, unknown>) {
+  return (supabase.rpc as unknown as (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>).call(
+    supabase,
+    fn,
+    args,
+  )
 }
 
 /** Détermine si l'année de naissance correspond à un joueur mineur (< 18 ans). */
@@ -236,7 +235,7 @@ export async function recordRefereeEvent(params: {
   side?: 'A' | 'B' | null
   note?: string
 }): Promise<{ eventId: number | null; error: string | null }> {
-  const { data, error } = await callRpc()('record_referee_event', {
+  const { data, error } = await callRpc('record_referee_event', {
     p_match_id: params.matchId,
     p_t_ms: Math.max(0, Math.round(params.tMs)),
     p_type: params.type,
@@ -253,7 +252,7 @@ export async function validateMatchAsReferee(
   scoreA: number,
   scoreB: number,
 ): Promise<{ error: string | null }> {
-  const { error } = await callRpc()('referee_validate_match', {
+  const { error } = await callRpc('referee_validate_match', {
     p_match_id: matchId,
     p_score_a: Math.max(0, Math.round(scoreA)),
     p_score_b: Math.max(0, Math.round(scoreB)),

@@ -64,13 +64,12 @@ export interface ClubMatchRow {
   away_label: string
 }
 
-type RpcCaller = (
-  fn: string,
-  args?: Record<string, unknown>,
-) => Promise<{ data: unknown; error: { message: string } | null }>
-
-function callRpc(): RpcCaller {
-  return supabase.rpc as unknown as RpcCaller
+function callRpc(fn: string, args: Record<string, unknown> = {}) {
+  return (supabase.rpc as unknown as (f: string, a: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>).call(
+    supabase,
+    fn,
+    args,
+  )
 }
 
 /** Traduit le pied fort du joueur pour l'affichage recruteur. */
@@ -88,7 +87,7 @@ export function normalizeHexColor(color: string | null | undefined, fallback = '
 
 /** Charge les clubs, équipes et compétitions de l'utilisateur connecté. */
 export async function loadMatchPresets(): Promise<MatchPresetsBundle> {
-  const { data, error } = await callRpc()('my_club_match_presets', {})
+  const { data, error } = await callRpc('my_club_match_presets', {})
   if (error || !data || typeof data !== 'object') {
     return { orgs: [], teams: [], competitions: [] }
   }
@@ -109,7 +108,7 @@ export async function updateOrgClubSettings(params: {
   primaryColor: string
   secondaryColor: string
 }): Promise<{ error: string | null }> {
-  const { error } = await callRpc()('update_org_club_settings', {
+  const { error } = await callRpc('update_org_club_settings', {
     p_org_id: params.orgId,
     p_city: params.city.trim() || null,
     p_home_venue_id: params.homeVenueId || null,
@@ -174,7 +173,7 @@ export async function searchScoutPlayers(filters: {
   city?: string
   search?: string
 }): Promise<{ players: ScoutPlayerRow[]; error: string | null }> {
-  const { data, error } = await callRpc()('scout_players', {
+  const { data, error } = await callRpc('scout_players', {
     p_position: filters.position?.trim() || null,
     p_foot: filters.foot || null,
     p_city: filters.city?.trim() || null,
