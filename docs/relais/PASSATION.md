@@ -8,6 +8,7 @@
 - **Sous-lot 3B — Clubs, Stades Domicile/Extérieur & Annuaire Recruteurs B2B opt-in** :
   - `supabase/migrations/0028_clubs_venues_scout.sql` : appliquée sur Supabase `vxhxqqcsumbnazxourqe` (colonnes `home_venue_id`, `home_pitch_id`, `primary_color`, `secondary_color` sur `organizations` ; RPC `update_org_club_settings`, `scout_players` excluant strictement tout mineur et tout profil sans `recruiter_opt_in = true`, et `my_club_match_presets`).
   - `src/services/clubScoutService.ts`, `src/routes/Recruiters.tsx`, `src/routes/Spaces.tsx`, `src/routes/NewMatch.tsx`, `src/lib/fieldDraft.ts`, `src/App.tsx` : gestion club & stade domicile dans `/espaces`, pré-remplissage Club / Domicile / Extérieur / Compétition / Stade dans `/match/nouveau`, et route protégée `/recruteurs`.
+- **Correctif RPC navigateur (`fix/rpc-this`)** : liaison explicite `.call(supabase, ...)` dans `src/services/clubScoutService.ts` et `src/services/profileService.ts` (corrige `Cannot read properties of undefined (reading 'rest')` sur `/recruteurs`, `/match/nouveau` et `RefereePanel`).
 - **Vérification** : `eslint`, `tsc --noEmit`, `vite build` (`VITE_ENABLE_LOCAL_ADMIN=false`, zéro fuite admin dans `dist/assets/*.js`), `vitest` local (`19` fichiers / `91` tests dont `tests/club-scout.spec.ts`), `tests/rls.spec.ts` (`52/52` dont `0028 · Clubs, Stades & Recruteurs`).
 
 ## 07/12/2026 (nuit) — Panoramique / Sans-Veo & Sous-lot 3A (Profil Joueur + Rôle & Console Arbitre) (Antigravity)
