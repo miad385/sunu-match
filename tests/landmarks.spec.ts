@@ -66,6 +66,18 @@ describe('repères en ligne (C12 J4)', () => {
     expect(problems).toHaveLength(2)
     expect(problems[0]).toContain('30 s')
     expect(problems[1]).toContain('alignés')
+
+    // 5+ points dont 3 alignés sur la ligne médiane + 2 coins doivent passer sans erreur.
+    const multiWithCollinearMidline: Landmark[] = [
+      { name: 'mid_west', image: [600, 100], ground: [0, 52.5], t_ms: 0 },
+      { name: 'center', image: [600, 320], ground: [34, 52.5], t_ms: 0 },
+      { name: 'mid_east', image: [600, 620], ground: [68, 52.5], t_ms: 0 },
+      { name: 'corner_nw', image: [120, 110], ground: [0, 0], t_ms: 0 },
+      { name: 'corner_se', image: [1120, 610], ground: [68, 105], t_ms: 0 },
+    ]
+    const resMulti = validInstants(multiWithCollinearMidline)
+    expect(resMulti.problems).toHaveLength(0)
+    expect(resMulti.valid).toHaveLength(5)
   })
 
   it('ajuste une projection panoramique cylindrique courbe sur ratio >= 2.1:1', () => {

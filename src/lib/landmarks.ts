@@ -97,6 +97,33 @@ export function hasCollinearTriple(points: Pt[]): boolean {
   return false
 }
 
+function nonCollinearQuad(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const ok3 = (p1: Pt, p2: Pt, p3: Pt) =>
+    Math.abs((p2[0] - p1[0]) * (p3[1] - p1[1]) - (p3[0] - p1[0]) * (p2[1] - p1[1])) >= 1e-8
+  return ok3(a, b, c) && ok3(a, b, d) && ok3(a, c, d) && ok3(b, c, d)
+}
+
+/** Vrai s'il existe au moins 4 repères non alignés 3 à 3 sur le terrain et sur l'image. */
+export function hasValidNonCollinearQuad(ground: Pt[], image: Pt[]): boolean {
+  const n = Math.min(ground.length, image.length)
+  if (n < 4) return false
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      for (let k = j + 1; k < n; k++) {
+        for (let l = k + 1; l < n; l++) {
+          if (
+            nonCollinearQuad(ground[i], ground[j], ground[k], ground[l]) &&
+            nonCollinearQuad(image[i], image[j], image[k], image[l])
+          ) {
+            return true
+          }
+        }
+      }
+    }
+  }
+  return false
+}
+
 /** Résout A x = b (Gauss avec pivot partiel) ; null si singulier. */
 function solve(A: number[][], b: number[]): number[] | null {
   const n = b.length
@@ -314,7 +341,7 @@ export function validInstants(lms: Landmark[]): { valid: Landmark[]; problems: s
   for (const [t, group] of [...by.entries()].sort((a, b) => a[0] - b[0])) {
     const s = Math.round(t / 1000)
     if (group.length < 4) { problems.push(`${s} s : ${group.length} repère(s), il en faut 4.`); continue }
-    if (hasCollinearTriple(group.map((g) => g.ground)) || hasCollinearTriple(group.map((g) => g.image))) {
+    if (!hasValidNonCollinearQuad(group.map((g) => g.ground), group.map((g) => g.image))) {
       problems.push(`${s} s : trois repères sont alignés, change l’un d’eux.`)
       continue
     }

@@ -278,7 +278,8 @@ describeDb('C9 · carte et calibration', () => {
     })
     expect((await put(landmarks.slice(0,3))).error?.code).toBe('23514')
     expect((await put([...landmarks.slice(0,3),{image:[0.5,0],ground:[30,0]}])).error?.code).toBe('23514')
-    expect((await put(landmarks)).error).toBeNull()
+    // 5+ repères incluant un triplet aligné sur la médiane restent valides grâce à 0029
+    expect((await put([...landmarks,{image:[0.5,0],ground:[30,0]}])).error).toBeNull()
   }, T)
 
   test('D-13 réserve sensors.json au responsable du match', async () => {
