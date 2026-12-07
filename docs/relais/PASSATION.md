@@ -1,5 +1,16 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (après-midi) — Preuve RunPod Serverless bout en bout (`cs5onxw5avevo0`), webhook HMAC & auto-actualisation (Antigravity)
+
+Suite sur `codex/alpha-terrain` (`dispatch-runpod` v4 déployée sur `vxhxqqcsumbnazxourqe`).
+
+- **Mise en place et preuve en production RunPod Serverless (`cs5onxw5avevo0`, `sunu-match-netlify-alpha`).**
+  - Endpoint déployé depuis `miad385/sunu-match` (`codex/alpha-terrain`, `worker/runpod/Dockerfile`, contexte `worker`, CUDA min `12.0`, `24 GB` `$0,75/h`, `Active workers: 0`, `Max: 1`, `SUNU_R2_HOST` configuré), image `4,64 Go` construite (`Completed`) et secrets `RUNPOD_API_KEY` + `RUNPOD_ENDPOINT_ID` enregistrés sur Supabase.
+  - Exécution réelle de la tâche **`#594`** (`66a86f2b-e067-4858-b483-faa7cb7da1fd-e2`) sur worker **`NVIDIA L4`** (`scwzizv9a3e35n`) : téléchargement R2, inférence RF-DETR, upload `summary.json`, `tracks.parquet`, `detections.parquet`, `web-results.zip` vers R2 (`HTTP 200`), publication automatique sur Supabase Storage (`proxies/...`), passage du job à `done`, notification temps réel reçue (`Analyse IA terminée` + cloche `1` non lue) et affichage des statistiques (`17` joueurs détectés, `54 %` ballon visible, `4261` fragments sur `/rapport`).
+- **Finalisation autonome app fermée (`dispatch-runpod/index.ts`, `Match.tsx`).**
+  - Ajout d’un webhook RunPod signé par HMAC (`?action=webhook&jobId=...&sig=...` vérifié contre `SUPABASE_SERVICE_ROLE_KEY`) afin que la publication des résultats et la notification temps réel se déclenchent automatiquement même si le navigateur est fermé, plus auto-sondage toutes les `15 s` dans `Match.tsx` lorsque `detectJob.provider === 'runpod'` et `status === 'running'`.
+- **Suites vertes après les modifications.** Web : `npm run lint`, `npm run typecheck`, `tsc -b && vite build` et **67/67** (`npm run test:local`) verts.
+
 ## 07/12/2026 (matin) — Retour fichier immédiat, orchestration RunPod réelle, protocole `sunu-studio://` & délimitation terrain IA avec zoom/pan (Antigravity)
 
 Suite sur `codex/alpha-terrain` (Edge Function `dispatch-runpod` déployée `v1` sur `vxhxqqcsumbnazxourqe`).

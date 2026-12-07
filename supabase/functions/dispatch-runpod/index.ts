@@ -140,32 +140,58 @@ async function publishRunpodOutput(opts: {
   if (sumErr) throw new Error(`Publication summary.json impossible: ${sumErr.message}`)
 }
 
+async function signWebhook(secret: string, jobId: number): Promise<string> {
+  return toHex(await hmac(new TextEncoder().encode(secret), `runpod-webhook:${jobId}`))
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   try {
-    const authHeader = req.headers.get('Authorization')
-    if (!authHeader) return json({ error: 'Authentification requise' }, 401)
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     if (!supabaseUrl || !anonKey || !serviceKey) return json({ error: 'Configuration Supabase manquante' }, 503)
 
-    const userClient = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } })
-    const { data: { user } } = await userClient.auth.getUser()
-    if (!user) return json({ error: 'Session invalide' }, 401)
+    const url = new URL(req.url)
+    const isWebhook = url.searchParams.get('action') === 'webhook'
+    let action: 'dispatch' | 'poll' = 'dispatch'
+    let jobId = 0
 
-    const [{ data: isSuper }, { data: adminOn }] = await Promise.all([
-      userClient.rpc('is_super_admin'),
-      userClient.rpc('admin_mode_active'),
-    ])
-    if (!isSuper || !adminOn) {
-      return json({ error: 'Mode super-administrateur requis pour RunPod' }, 403)
+    if (isWebhook) {
+      jobId = Number(url.searchParams.get('jobId'))
+      const sig = clean(url.searchParams.get('sig') ?? '')
+      if (!Number.isFinite(jobId) || jobId <= 0) return json({ error: 'jobId webhook invalide' }, 400)
+      const expected = await signWebhook(serviceKey, jobId)
+      if (!safeEqualHex(sig, expected)) return json({ error: 'Signature webhook invalide' }, 403)
+      action = 'poll'
+    } else {
+      const authHeader = req.headers.get('Authorization')
+      if (!authHeader) return json({ error: 'Authentification requise' }, 401)
+
+      const userClient = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: authHeader } } })
+      const { data: { user } } = await userClient.auth.getUser()
+      if (!user) return json({ error: 'Session invalide' }, 401)
+
+      const [{ data: isSuper }, { data: adminOn }] = await Promise.all([
+        userClient.rpc('is_super_admin'),
+        userClient.rpc('admin_mode_active'),
+      ])
+      if (!isSuper || !adminOn) {
+        return json({ error: 'Mode super-administrateur requis pour RunPod' }, 403)
+      }
+
+      const body = await req.json().catch(() => ({}))
+      action = body?.action === 'poll' ? 'poll' : 'dispatch'
+      jobId = Number(body?.jobId)
+      if (!Number.isFinite(jobId) || jobId <= 0) return json({ error: 'jobId invalide' }, 400)
     }
-
-    const body = await req.json().catch(() => ({}))
-    const action = (body?.action === 'poll' ? 'poll' : 'dispatch') as 'dispatch' | 'poll'
-    const jobId = Number(body?.jobId)
-    if (!Number.isFinite(jobId) || jobId <= 0) return json({ error: 'jobId invalide' }, 400)
 
     const apiKey = clean(Deno.env.get('RUNPOD_API_KEY'))
     const endpointId = clean(Deno.env.get('RUNPOD_ENDPOINT_ID') ?? Deno.env.get('SUNU_RUNPOD_ENDPOINT'))
@@ -284,6 +310,9 @@ Deno.serve(async (req) => {
         })
       }
 
+      const webhookSig = await signWebhook(serviceKey, job.id)
+      const webhookUrl = `${supabaseUrl}/functions/v1/dispatch-runpod?action=webhook&jobId=${job.id}&sig=${webhookSig}`
+
       const rpRes = await fetch(`https://api.runpod.ai/v2/${endpointId}/run`, {
         method: 'POST',
         headers: {
@@ -292,6 +321,7 @@ Deno.serve(async (req) => {
         },
         body: JSON.stringify({
           input: { version: 1, source_url: sourceUrl, options, put_urls: putUrls },
+          webhook: webhookUrl,
           policy: { executionTimeout: 14_400_000, ttl: 18_000_000 },
         }),
       })

@@ -260,6 +260,21 @@ export default function MatchPage() {
     return () => { active = false; window.clearTimeout(timer) }
   }, [id, recordingId, recordingMatchId])
 
+  // Synchronisation automatique du statut RunPod lorsque le calcul distant est actif.
+  useEffect(() => {
+    const jobId = detectJob?.id
+    if (!jobId || detectJob.provider !== 'runpod' || detectJob.status !== 'running' || !isSuperAdmin || !adminActive) return
+    let active = true
+    const timer = window.setInterval(() => {
+      if (!active) return
+      void pollRunpodJob(jobId).then((res) => {
+        if (!active) return
+        setRunpodStatus({ ok: res.ok, text: res.message, jobId })
+      }).catch(() => undefined)
+    }, 15_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [detectJob?.id, detectJob?.provider, detectJob?.status, isSuperAdmin, adminActive])
+
   // Compatibilité avec les anciens enregistrements qui disposent déjà d’un HLS.
   const legacyHls = recording?.proxy_uri ? null : recording?.hls_uri
   useEffect(() => {
