@@ -28,7 +28,8 @@
     "0026_player_tags_claim.sql": "22ca624f501ea08f42b1c3d0d2f2019d37196c3d7f0be7e84594b1084c01a2af",
     "0027_profiles_and_referee.sql": "d4c6938d9dad489788c000f5cb72dcccc743ec3da616119841517e6db0f740f4",
     "0028_clubs_venues_scout.sql": "93c4267f908d420720d8a74400304d781fd5446c81d987b9cffbd083ed0ea5f5",
-    "0029_landmarks_general_quad.sql": "31edd9343e34d3957c70fd7a9633003f7592af4099b677f44b7955a4ac2c48a2"
+    "0029_landmarks_general_quad.sql": "31edd9343e34d3957c70fd7a9633003f7592af4099b677f44b7955a4ac2c48a2",
+    "0030_cloud_dispatch_admin_console.sql": "75f704d3e3f251a46ca62173a1d1e12b88c3f42b818ca24bbc7859d809be44ec"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 28,
@@ -77,7 +78,8 @@
     "tests/player-tag.spec.ts": 4,
     "tests/video-export.spec.ts": 3,
     "tests/profile-referee.spec.ts": 2,
-    "tests/club-scout.spec.ts": 1
+    "tests/club-scout.spec.ts": 1,
+    "tests/cloud-dispatch.spec.ts": 5
   },
-  "updated_at": "2026-12-07T18:05:23.650Z"
+  "updated_at": "2026-12-07T22:31:34.987Z"
 }

@@ -1,5 +1,20 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (nuit+++) — Lot 5A : RunPod par défaut, déblocage #628, console Super Admin runtime (Claude)
+
+Reprise après fin de quota Antigravity, depuis `codex/alpha-terrain @ fd06a5a`.
+
+- **Diagnostic #628** : détection `queued` sans prestataire → seul le worker PC pouvait la prendre ; `dispatch-runpod` exigeait `is_super_admin` + `admin_mode_active`, et le mode admin était retiré du build Netlify (`VITE_ENABLE_LOCAL_ADMIN=false`). Ingestion locale #595 inutile en file (vidéo déjà sur R2).
+- **`0030_cloud_dispatch_admin_console.sql` — APPLIQUÉE sur `vxhxqqcsumbnazxourqe`** (par Claude, connecteur Supabase) :
+  - `can_launch_cloud_analysis(match)` = `can_write_match` OU super admin ; `queue_cloud_analysis(recording)` idempotente (convertit une détection en attente du PC, annule l'ingestion locale inutile pour R2, rouvre une vidéo R2 `failed`) ; `queue_runpod_analysis` devient un alias.
+  - Super admin : `admin_route_to_local`, `admin_platform_metrics`, `admin_list_jobs`, `admin_job_cancel`, `admin_list_users` (email lu côté serveur), `admin_credits_grant` (motif obligatoire, audit).
+  - ⚠️ La base contenait déjà `admin_cancel_job(bigint,text)`, `admin_grant_credits(uuid,numeric,text)`, `admin_platform_overview()` créées hors migration (session interrompue, jamais commitées ni appelées). Conservées ; le Lot 5A utilise des noms distincts. À supprimer plus tard par une migration dédiée, avec accord.
+- **`dispatch-runpod` v8 DÉPLOYÉE** : autorisation par match (`can_launch_cloud_analysis` pour dispatch, `can_read_match` pour poll, ou super admin), plus de mode admin ; dispatch limité aux tâches `detect`. Sans jeton → 401 (vérifié).
+- **Front** (`be28ea4`, `4dda0f5`) : `src/lib/cloudDispatch.ts` (`startDetection`, `requestCloudAnalysis`, préférence moteur `sunu.analysisEngine`, PC local honoré seulement si `is_super_admin` côté serveur) ; `PitchCalibration`, `LandmarkEditor`, `matchService` (`saveNoneCalibration`, `retryRecordingAnalysis`) passent par `startDetection` ; `Match.tsx` : panneau moteur pour tout responsable, relance auto des détections en attente, poll RunPod pour tous ; `useSuperAdmin` runtime (+ `ready`) ; `App.tsx` : `/admin` et bandeau chargés à la demande pour le super admin (`AdminGate`) ; `Admin.tsx` + `components/admin/AdminPlatformPanels.tsx` : métriques, onglets « File GPU & Relances » et « Utilisateurs & Crédits ».
+- **Vérification** : `tsc --noEmit`, `eslint`, `vite build` (`VITE_ENABLE_LOCAL_ADMIN=false` ; console dans `Admin-*.js`, absente de `index-*.js`), `vitest` local **20 fichiers / 96 tests** (+5 `tests/cloud-dispatch.spec.ts`), `relais-check --sans-base` sans 🔴.
+- **Déclaré non vérifié** : `tests/rls.spec.ts` non lancé (clés absentes du poste cloud) ; aucun test RLS dédié à 0030 encore ; front **non déployé** sur terrain-alpha (déploiement CLI depuis le PC requis) ; #628 non relancé (nécessite le nouveau front ou une action super admin authentifiée). Le précache PWA inclut le chunk Admin (code public, droits vérifiés serveur).
+- **Reste** : déployer le front sur terrain-alpha, ouvrir le match #628 (relance auto RunPod), `node scripts/relais-check.mjs --update-lock` pour verrouiller 0030, puis Lot 5B (page d'accueil + Compétitions Phase 3).
+
 ## 07/12/2026 (nuit++) — Correctif repères alignés (0029) & Lot 4A (Rôles GB/ARB/ADT, Tracking persistant, Ballon & Synchro ±2,5 s) (Antigravity)
 
 - **Correctif automatique « trois repères alignés » (`0029_landmarks_general_quad.sql`)** :
