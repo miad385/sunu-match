@@ -1,5 +1,5 @@
 // Edge Function Deno : soumet et suit une tâche d'analyse vidéo sur RunPod Serverless
-// sans jamais exposer RUNPOD_API_KEY ou les clés R2 côté navigateur.
+// sans jamais exposer RUNPOD_API_KEY, RUNPOD_WEBHOOK_SECRET ou les clés R2 côté navigateur.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { unzipSync } from 'https://esm.sh/fflate@0.8.2'
 
@@ -18,6 +18,10 @@ function json(body: unknown, status = 200): Response {
 
 function clean(s?: string): string {
   return (s ?? '').trim().replace(/^["']+|["']+$/g, '').trim()
+}
+
+function encodeRfc3986(v: string): string {
+  return encodeURIComponent(v).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)
 }
 
 async function hmac(key: Uint8Array, msg: string): Promise<Uint8Array> {
@@ -47,23 +51,27 @@ async function presignR2(opts: {
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '')
   const dateStamp = amzDate.slice(0, 8)
   const host = `${opts.accountId}.r2.cloudflarestorage.com`
-  const encodedPath = `/${opts.bucket}/${opts.key.split('/').map(encodeURIComponent).join('/')}`
+  const encodedPath = `/${opts.bucket}/${opts.key.split('/').map(encodeRfc3986).join('/')}`
   const scope = `${dateStamp}/auto/s3/aws4_request`
-  const qs = new URLSearchParams({
-    'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
-    'X-Amz-Credential': `${opts.accessKey}/${scope}`,
-    'X-Amz-Date': amzDate,
-    'X-Amz-Expires': String(opts.expiresSec ?? 18000),
-    'X-Amz-SignedHeaders': 'host',
-  })
-  const canonical = `${opts.method}\n${encodedPath}\n${qs.toString()}\nhost:${host}\n\nhost\nUNSIGNED-PAYLOAD`
+  const params: [string, string][] = [
+    ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+    ['X-Amz-Credential', `${opts.accessKey}/${scope}`],
+    ['X-Amz-Date', amzDate],
+    ['X-Amz-Expires', String(opts.expiresSec ?? 18000)],
+    ['X-Amz-SignedHeaders', 'host'],
+  ]
+  const qs = params
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
+    .join('&')
+  const canonical = `${opts.method}\n${encodedPath}\n${qs}\nhost:${host}\n\nhost\nUNSIGNED-PAYLOAD`
   const toSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${await sha256Hex(canonical)}`
   let k = await hmac(new TextEncoder().encode(`AWS4${opts.secretKey}`), dateStamp)
   k = await hmac(k, 'auto')
   k = await hmac(k, 's3')
   k = await hmac(k, 'aws4_request')
   const sig = toHex(await hmac(k, toSign))
-  return `https://${host}${encodedPath}?${qs.toString()}&X-Amz-Signature=${sig}`
+  return `https://${host}${encodedPath}?${qs}&X-Amz-Signature=${sig}`
 }
 
 function getR2Config() {
@@ -81,6 +89,7 @@ function getR2Config() {
 }
 
 const MAX_WEB_BYTES = 400_000
+const MAX_ZIP_BYTES = 8_000_000
 
 async function publishRunpodOutput(opts: {
   // deno-lint-ignore no-explicit-any
@@ -115,7 +124,9 @@ async function publishRunpodOutput(opts: {
   if (!zipRes.ok) throw new Error(`web-results.zip indisponible sur R2 (${zipRes.status})`)
 
   const summaryBytes = new Uint8Array(await sumRes.arrayBuffer())
+  if (summaryBytes.byteLength > MAX_WEB_BYTES) throw new Error('summary.json dépasse 400 Ko')
   const zipBytes = new Uint8Array(await zipRes.arrayBuffer())
+  if (zipBytes.byteLength > MAX_ZIP_BYTES) throw new Error('Archive web-results.zip trop volumineuse')
   const unpacked = unzipSync(zipBytes)
   const names = Object.keys(unpacked)
   if (
@@ -159,17 +170,25 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     if (!supabaseUrl || !anonKey || !serviceKey) return json({ error: 'Configuration Supabase manquante' }, 503)
 
+    const webhookSecret = clean(Deno.env.get('RUNPOD_WEBHOOK_SECRET'))
     const url = new URL(req.url)
     const isWebhook = url.searchParams.get('action') === 'webhook'
     let action: 'dispatch' | 'poll' = 'dispatch'
     let jobId = 0
-    let requestedSampleFps: 5 | 10 = 10
+    let requestedSampleFps: 5 | 10 = 5
+    let bodyPayload: Record<string, unknown> = {}
 
     if (isWebhook) {
+      if (!webhookSecret) {
+        return json(
+          { error: 'Secret RUNPOD_WEBHOOK_SECRET manquant dans Supabase Secrets.', needsSecrets: true },
+          503,
+        )
+      }
       jobId = Number(url.searchParams.get('jobId'))
       const sig = clean(url.searchParams.get('sig') ?? '')
       if (!Number.isFinite(jobId) || jobId <= 0) return json({ error: 'jobId webhook invalide' }, 400)
-      const expected = await signWebhook(serviceKey, jobId)
+      const expected = await signWebhook(webhookSecret, jobId)
       if (!safeEqualHex(sig, expected)) return json({ error: 'Signature webhook invalide' }, 403)
       action = 'poll'
     } else {
@@ -187,12 +206,21 @@ Deno.serve(async (req) => {
       if (!isSuper || !adminOn) {
         return json({ error: 'Mode super-administrateur requis pour RunPod' }, 403)
       }
+      if (!webhookSecret) {
+        return json(
+          {
+            error: 'Secret RUNPOD_WEBHOOK_SECRET manquant dans Supabase Secrets (ne jamais réutiliser service_role).',
+            needsSecrets: true,
+          },
+          503,
+        )
+      }
 
-      const body = await req.json().catch(() => ({}))
-      action = body?.action === 'poll' ? 'poll' : 'dispatch'
-      jobId = Number(body?.jobId)
+      bodyPayload = (await req.json().catch(() => ({}))) as Record<string, unknown>
+      action = bodyPayload?.action === 'poll' ? 'poll' : 'dispatch'
+      jobId = Number(bodyPayload?.jobId)
       if (!Number.isFinite(jobId) || jobId <= 0) return json({ error: 'jobId invalide' }, 400)
-      requestedSampleFps = body?.sampleFps === 5 ? 5 : 10
+      requestedSampleFps = bodyPayload?.sampleFps === 10 ? 10 : 5
     }
 
     const apiKey = clean(Deno.env.get('RUNPOD_API_KEY'))
@@ -214,45 +242,52 @@ Deno.serve(async (req) => {
     }
 
     const serviceClient = createClient(supabaseUrl, serviceKey)
-    const { data: job, error: jobErr } = await serviceClient
-      .from('jobs')
-      .select('id, match_id, recording_id, attempts, status, provider')
-      .eq('id', jobId)
-      .maybeSingle()
-    if (jobErr || !job) return json({ error: jobErr?.message || `Tâche #${jobId} introuvable` }, 404)
-
-    const { data: disp } = await serviceClient
-      .from('runpod_dispatch')
-      .select('job_id, recording_id, remote_id')
-      .eq('job_id', jobId)
-      .maybeSingle()
-
-    let attempt = Number(job.attempts || 0)
-    let attemptPrefix = `netlify/jobs/${job.id}/${attempt}/`
 
     if (action === 'dispatch') {
-      const canRerun = job.status === 'done' || job.status === 'failed'
-      if (disp?.remote_id && !canRerun) {
+      const { data: claims, error: claimErr } = await serviceClient.rpc('claim_runpod_dispatch', { p_job_id: jobId })
+      if (claimErr) return json({ error: claimErr.message }, claimErr.code === 'P0002' ? 404 : 500)
+      const claim = (Array.isArray(claims) ? claims[0] : claims) as {
+        outcome?: string
+        attempt?: number
+        remote_id?: string | null
+        job_status?: string
+        match_id?: string
+        recording_id?: string
+      } | null
+      if (!claim) return json({ error: `Tâche #${jobId} introuvable` }, 404)
+
+      if (claim.outcome === 'already_dispatched') {
         return json({
           ok: true,
-          jobId: job.id,
-          remoteId: disp.remote_id,
+          jobId,
+          remoteId: claim.remote_id,
           runpodStatus: 'IN_QUEUE',
-          jobStatus: job.status,
+          jobStatus: claim.job_status,
           alreadyDispatched: true,
         })
       }
-      if (canRerun) {
-        attempt += 1
-        attemptPrefix = `netlify/jobs/${job.id}/${attempt}/`
+      if (claim.outcome === 'in_progress') {
+        return json({ error: 'Soumission RunPod déjà en cours pour cette tâche.', inProgress: true }, 409)
+      }
+
+      const attempt = Number(claim.attempt || 0)
+      const attemptPrefix = `netlify/jobs/${jobId}/${attempt}/`
+      const matchId = String(claim.match_id ?? '')
+      const recordingId = String(claim.recording_id ?? '')
+
+      const releaseLock = async () => {
+        await serviceClient.from('runpod_dispatch').update({ dispatch_started_at: null }).eq('job_id', jobId)
       }
 
       const { data: rec, error: recErr } = await serviceClient
         .from('recordings')
         .select('id, match_id, status, proxy_uri, raw_uri, capture_profile')
-        .eq('id', job.recording_id)
+        .eq('id', recordingId)
         .maybeSingle()
-      if (recErr || !rec) return json({ error: recErr?.message || 'Enregistrement introuvable' }, 404)
+      if (recErr || !rec) {
+        await releaseLock()
+        return json({ error: recErr?.message || 'Enregistrement introuvable' }, 404)
+      }
 
       let sourceUrl = ''
       const rawUri = String(rec.raw_uri ?? '')
@@ -271,10 +306,12 @@ Deno.serve(async (req) => {
           .from('proxies')
           .createSignedUrl(keyInBucket, 18000)
         if (signErr || !signed?.signedUrl) {
+          await releaseLock()
           return json({ error: signErr?.message || 'Aperçu privé indisponible pour RunPod' }, 400)
         }
         sourceUrl = signed.signedUrl
       } else {
+        await releaseLock()
         return json({ error: 'Aucune vidéo R2 ou proxy disponible pour cette tâche.' }, 400)
       }
 
@@ -282,17 +319,17 @@ Deno.serve(async (req) => {
         serviceClient
           .from('matches')
           .select('format, venue_pitch_id, camera_spot_id, pitch_profiles(length_m, width_m, marking)')
-          .eq('id', job.match_id)
+          .eq('id', matchId)
           .maybeSingle(),
         serviceClient
           .from('pitch_calibrations')
           .select('strategy, polygon, reference_ms')
-          .eq('recording_id', job.recording_id)
+          .eq('recording_id', recordingId)
           .maybeSingle(),
         serviceClient
           .from('recording_calibrations')
           .select('landmarks, reference_ms')
-          .eq('recording_id', job.recording_id)
+          .eq('recording_id', recordingId)
           .maybeSingle(),
       ])
 
@@ -336,10 +373,10 @@ Deno.serve(async (req) => {
 
       const fixed = rec.capture_profile === 'fixed_wide'
       const polygon = cal?.strategy === 'polygon' ? cal.polygon : null
-      const sampleFps = typeof requestedSampleFps === 'number' ? requestedSampleFps : 10
+      const highPrecision = requestedSampleFps === 10
       const options = {
         precision: 'fp16',
-        sample_fps: sampleFps,
+        sample_fps: requestedSampleFps,
         web_results: true,
         camera: fixed ? 'fixed' : 'moving',
         polygon,
@@ -347,9 +384,9 @@ Deno.serve(async (req) => {
         landmarks: landmarks.length ? landmarks : null,
         roi: true,
         tiles: true,
-        tiles_require_roi: false,
-        tile_every: 2,
-        batch_size: 8,
+        tiles_require_roi: typeof bodyPayload?.tilesRequireRoi === 'boolean' ? bodyPayload.tilesRequireRoi : true,
+        tile_every: highPrecision ? 2 : 3,
+        batch_size: highPrecision ? 8 : 4,
         reference_ms: recCal?.reference_ms ?? cal?.reference_ms ?? 0,
         pitch: match?.pitch_profiles ?? {},
         match_format: match?.format ?? '11v11',
@@ -368,8 +405,8 @@ Deno.serve(async (req) => {
         })
       }
 
-      const webhookSig = await signWebhook(serviceKey, job.id)
-      const webhookUrl = `${supabaseUrl}/functions/v1/dispatch-runpod?action=webhook&jobId=${job.id}&sig=${webhookSig}`
+      const webhookSig = await signWebhook(webhookSecret, jobId)
+      const webhookUrl = `${supabaseUrl}/functions/v1/dispatch-runpod?action=webhook&jobId=${jobId}&sig=${webhookSig}`
 
       const rpRes = await fetch(`https://api.runpod.ai/v2/${endpointId}/run`, {
         method: 'POST',
@@ -391,17 +428,18 @@ Deno.serve(async (req) => {
         rpJson = { error: rpRaw }
       }
       if (!rpRes.ok || !rpJson.id) {
+        await releaseLock()
         await serviceClient
           .from('jobs')
           .update({ error: `RunPod HTTP ${rpRes.status}: ${rpJson.error ?? rpRaw.slice(0, 180)}` })
-          .eq('id', job.id)
-        return json(
-          { error: `Refus RunPod (${rpRes.status}) : ${rpJson.error ?? rpRaw.slice(0, 180)}` },
-          502,
-        )
+          .eq('id', jobId)
+        return json({ error: `Refus RunPod (${rpRes.status}) : ${rpJson.error ?? rpRaw.slice(0, 180)}` }, 502)
       }
 
-      await serviceClient.from('runpod_dispatch').update({ remote_id: rpJson.id }).eq('job_id', job.id)
+      await serviceClient
+        .from('runpod_dispatch')
+        .update({ remote_id: rpJson.id, dispatch_started_at: null })
+        .eq('job_id', jobId)
       await serviceClient
         .from('jobs')
         .update({
@@ -413,11 +451,11 @@ Deno.serve(async (req) => {
           finished_at: null,
           locked_until: new Date(Date.now() + 4 * 3600_000).toISOString(),
         })
-        .eq('id', job.id)
+        .eq('id', jobId)
 
       return json({
         ok: true,
-        jobId: job.id,
+        jobId,
         remoteId: rpJson.id,
         runpodStatus: rpJson.status ?? 'IN_QUEUE',
         jobStatus: 'running',
@@ -425,6 +463,19 @@ Deno.serve(async (req) => {
     }
 
     // action === 'poll'
+    const { data: job, error: jobErr } = await serviceClient
+      .from('jobs')
+      .select('id, match_id, recording_id, attempts, status')
+      .eq('id', jobId)
+      .maybeSingle()
+    if (jobErr || !job) return json({ error: jobErr?.message || `Tâche #${jobId} introuvable` }, 404)
+
+    const { data: disp } = await serviceClient
+      .from('runpod_dispatch')
+      .select('job_id, recording_id, remote_id')
+      .eq('job_id', jobId)
+      .maybeSingle()
+
     const remoteId = disp?.remote_id
     if (!remoteId) {
       return json({
@@ -444,6 +495,8 @@ Deno.serve(async (req) => {
     if (!stRes.ok || !stJson.status) {
       return json({ error: `Statut RunPod indisponible (${stRes.status})`, remoteId }, 502)
     }
+
+    const attemptPrefix = `netlify/jobs/${job.id}/${Number(job.attempts || 0)}/`
 
     if (stJson.status === 'COMPLETED') {
       if (job.status !== 'done') {

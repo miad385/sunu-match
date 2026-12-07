@@ -569,3 +569,122 @@ describeDb('Protection des mineurs', () => {
     await admin.from('matches').update({ visibility: 'link' }).eq('id', ids.matchMinor)
   }, T)
 })
+
+// ---------------------------------------------------------------------------
+// DURCISSEMENT 0025 + EDGE FUNCTIONS (Sous-lot 1A).
+// ---------------------------------------------------------------------------
+describeDb('0025 · Durcissement sécurité Alpha (1A)', () => {
+  const clipStoragePath = `${ids.matchPrivate || 'pending'}/${RUN}-clip.mp4`
+  let realClipPath = ''
+  let clipId = ''
+
+  afterAll(async () => {
+    if (clipId) await admin.from('clips').delete().eq('id', clipId)
+    if (realClipPath) await admin.storage.from('clips').remove([realClipPath])
+  }, T)
+
+  test('anon ne peut pas appeler credits_balance ni disable_admin_mode', async () => {
+    const cBal = await anonC.rpc('credits_balance', { p_owner: ids.owner })
+    expect(cBal.error).not.toBeNull()
+    const cDis = await anonC.rpc('disable_admin_mode')
+    expect(cDis.error).not.toBeNull()
+  }, T)
+
+  test('un tiers authentifié ne lit pas credits_balance d’un autre compte, le propriétaire oui', async () => {
+    const ko = await outsiderC.rpc('credits_balance', { p_owner: ids.owner })
+    expect(ko.error).not.toBeNull()
+    const ok = await ownerC.rpc('credits_balance', { p_owner: ids.owner })
+    expect(ok.error).toBeNull()
+  }, T)
+
+  test('le propriétaire ne peut pas modifier directement score_a / score_source sur matches', async () => {
+    const { error } = await ownerC
+      .from('matches')
+      .update({ score_a: 99, score_source: 'validated' })
+      .eq('id', ids.matchPrivate)
+      .select('id')
+    expect(error).not.toBeNull()
+  }, T)
+
+  test('profiles_public masque les profils mineurs mais expose les profils adultes', async () => {
+    const { data: minorRows, error: mErr } = await outsiderC
+      .from('profiles_public')
+      .select('id')
+      .eq('id', ids.minor)
+    expect(mErr).toBeNull()
+    expect(minorRows).toEqual([])
+
+    const { data: ownerRows, error: oErr } = await outsiderC
+      .from('profiles_public')
+      .select('id')
+      .eq('id', ids.owner)
+    expect(oErr).toBeNull()
+    expect((ownerRows ?? []).length).toBe(1)
+  }, T)
+
+  test('bucket clips privé : bloqué pour tiers, signé via signed-clip-url pour joueur aligné', async () => {
+    void clipStoragePath
+    realClipPath = `${ids.matchPrivate}/${ids.recording}/${RUN}-clip.mp4`
+    const up = await admin.storage
+      .from('clips')
+      .upload(realClipPath, Buffer.from('clip-synthetique', 'utf8'), { contentType: 'video/mp4', upsert: true })
+    expect(up.error).toBeNull()
+
+    const ins = await admin
+      .from('clips')
+      .insert({
+        match_id: ids.matchPrivate,
+        lineup_id: ids.lineupPlayer,
+        kind: 'goal',
+        uri: `clips/${realClipPath}`,
+        status: 'ready',
+      })
+      .select('id')
+      .single()
+    expect(ins.error).toBeNull()
+    clipId = ins.data!.id
+
+    const directDenied = await outsiderC.storage.from('clips').createSignedUrl(realClipPath, 300)
+    expect(Boolean(directDenied.error)).toBe(true)
+
+    const edgeDenied = await outsiderC.functions.invoke('signed-clip-url', { body: { clipId } })
+    expect(edgeDenied.error).not.toBeNull()
+
+    const edgeAllowed = await playerC.functions.invoke('signed-clip-url', { body: { clipId, expiresSec: 300 } })
+    expect(edgeAllowed.error).toBeNull()
+    expect(String((edgeAllowed.data as { url?: string } | null)?.url ?? '')).toContain('/storage/v1/object/sign/clips/')
+  }, T)
+
+  test('presign-r2-upload refuse un chemin hors {matchId}/{recordingId}/ et signe un chemin conforme', async () => {
+    const evil = await ownerC.functions.invoke('presign-r2-upload', {
+      body: {
+        matchId: ids.matchPrivate,
+        recordingId: ids.recording,
+        path: `${ids.matchLink}/${ids.recording}/ecrasement.mp4`,
+      },
+    })
+    expect(evil.error).not.toBeNull()
+
+    const ok = await ownerC.functions.invoke('presign-r2-upload', {
+      body: {
+        matchId: ids.matchPrivate,
+        recordingId: ids.recording,
+        path: `${ids.matchPrivate}/${ids.recording}/0001.mp4`,
+      },
+    })
+    expect(ok.error).toBeNull()
+    expect((ok.data as { key?: string } | null)?.key).toBe(`matches/${ids.matchPrivate}/${ids.recording}/0001.mp4`)
+  }, T)
+
+  test('dispatch-runpod refuse un non-admin et une signature webhook forgée', async () => {
+    const nonAdmin = await ownerC.functions.invoke('dispatch-runpod', {
+      body: { action: 'dispatch', jobId: 1 },
+    })
+    expect(nonAdmin.error).not.toBeNull()
+
+    const res = await fetch(`${safeUrl}/functions/v1/dispatch-runpod?action=webhook&jobId=1&sig=${'a'.repeat(64)}`, {
+      method: 'POST',
+    })
+    expect([403, 503]).toContain(res.status)
+  }, T)
+})
