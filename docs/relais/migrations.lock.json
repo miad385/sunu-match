@@ -24,11 +24,12 @@
     "0022_runpod_queue.sql": "90795eb6ade1e9b127df951cc26eeccf1252febff49df45b639ebbb4a39ca9c4",
     "0023_admin_roles_r2_cleanup.sql": "0a818b03e13d9f549b8d44e25965cfa9b48e816c6033788c185b29c4fcc7b703",
     "0024_notifications.sql": "78e08f866133467dfee5189e53f1b983ce492f5b05cb3c61321ae8e62eff4a2b",
-    "0025_alpha_security_hardening.sql": "03ba0b0ba01382ade0e8e51b93725f4d8df77ecbe868954f9957f54d5a74ea6f"
+    "0025_alpha_security_hardening.sql": "03ba0b0ba01382ade0e8e51b93725f4d8df77ecbe868954f9957f54d5a74ea6f",
+    "0026_player_tags_claim.sql": "22ca624f501ea08f42b1c3d0d2f2019d37196c3d7f0be7e84594b1084c01a2af"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 28,
-    "tests/rls.spec.ts": 49,
+    "tests/rls.spec.ts": 50,
     "worker/tests/test_events.py": 11,
     "worker/tests/test_geometry.py": 12,
     "worker/tests/test_ingest.py": 7,
@@ -69,7 +70,8 @@
     "worker/tests/test_studio_protocol.py": 3,
     "tests/features.spec.ts": 4,
     "tests/upload-multipart.spec.ts": 3,
-    "tests/match-stepper.spec.ts": 4
+    "tests/match-stepper.spec.ts": 4,
+    "tests/player-tag.spec.ts": 4
   },
-  "updated_at": "2026-12-07T15:30:21.121Z"
+  "updated_at": "2026-12-07T15:47:58.040Z"
 }

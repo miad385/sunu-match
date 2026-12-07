@@ -1,5 +1,11 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (après-midi) — Sous-lot 2B : Revue visuelle des équipes & Tagging viral coéquipiers (Antigravity)
+- **Migration SQL appliquée (`0026_player_tags_claim.sql` sur `vxhxqqcsumbnazxourqe`)** : politiques `identities_insert_assisted` / `identities_delete_assisted` sur `player_identities`, RPC `tag_player_track(p_match_id, p_track_id, p_side, p_guest_name, p_shirt_number)` (sans reconnaissance faciale : dossard + prénom dans `match_lineups` + `player_identities`), et RPC `claim_match_lineup(p_code, p_lineup_id)` réservée aux utilisateurs authentifiés pour réclamer atomiquement une place non attribuée via `join_code` + UUID (zéro vol de place déjà prise).
+- **Revue visuelle par piste** : `src/services/playerTagService.ts` + `src/components/PlayerReviewPanel.tsx` remplacent la table brute dans `src/components/AnalysisSection.tsx` par des filtres par équipe (`Toutes`, `Équipe A`, `Équipe B`, `Autres`), le bouton `Voir ▶` (qui recale la vidéo sur la piste et la met en surbrillance dorée), la correction d'équipe 1-clic (`set_team_overrides`) et l'invitation WhatsApp directe par joueur.
+- **Réclamation coéquipier** : `src/routes/Join.tsx` gère `?code=...&lineup=...` après connexion et appelle `claim_match_lineup`.
+- **Tests** : `tests/player-tag.spec.ts` (+4 tests), `tests/rls.spec.ts` (+1 test `0026`), `npm run lint`, `npm run typecheck`, `npm run build` (`VITE_ENABLE_LOCAL_ADMIN=false`), `npm run test:local` (**16 fichiers / 84 tests**), `vitest run tests/rls.spec.ts` (**50/50**) et scan zéro fuite admin tous verts.
+
 ## 07/12/2026 (nuit · suite) — Sous-lot 2A : Parcours guidé MatchStepper 5 étapes, service Match, score rapide & Carte WhatsApp (Antigravity)
 - **Découpage services/hooks** : `src/services/matchService.ts` + `src/hooks/useMatchData.ts` extraient les requêtes Supabase et le polling 5 s hors de `src/routes/Match.tsx` avec gestion explicite des erreurs.
 - **Parcours guidé 5 étapes** : `src/lib/matchProgress.ts` + `src/components/MatchStepper.tsx` affichent la progression (`1. Vidéo -> 2. Repères -> 3. Analyse IA -> 4. Revue -> 5. Partage`) avec diagnostic automatique (`terrain < 60 %`) et bouton direct `Poser 4 repères` / `Valider maintenant`.
