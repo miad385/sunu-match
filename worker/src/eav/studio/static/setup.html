@@ -10,9 +10,15 @@
 <header><div class="logo"></div><h1>SUNU MATCH — Studio</h1><span class="grow"></span>
   <span class="muted" id="vname"></span></header>
 <main class="steps">
+<nav class="stepper noprint" id="stepper" aria-label="Étapes de configuration">
+  <button type="button" id="stepBtn1" class="active" onclick="go(1)">1. Vidéo &amp; Format</button>
+  <button type="button" id="stepBtn2" onclick="go(2)">2. Terrain &amp; Caméra (optionnel)</button>
+  <button type="button" id="stepBtn3" onclick="smartContinue()">3. Recalage IA &amp; Lancement</button>
+  <button type="button" id="stepBtn4" disabled>4. Analyse</button>
+</nav>
 
 <section class="step on" id="s1"><div class="card">
-  <h2>Le match</h2>
+  <h2>1. Vidéo, format et moteur IA</h2>
   <div class="row">
     <label for="format">Format</label><select id="format">
       <option value="11x11">11 contre 11</option><option value="9x9">9 contre 9</option>
@@ -41,7 +47,10 @@
   <p class="muted" id="engineHelp" hidden>
     RunPod intégré : dès que tu valides le lancement ci-dessous, la vidéo et la configuration sont envoyées automatiquement sur RunPod Serverless.
   </p>
-  <p><button class="primary" onclick="go(2)" id="matchNext" disabled>Configurer le terrain</button></p>
+  <div class="row" style="margin-top:12px">
+    <button type="button" class="primary" onclick="smartContinue()" id="matchNext" disabled>Analyser le terrain automatiquement (IA) →</button>
+    <button type="button" onclick="go(2)">Régler dimensions / poste caméra</button>
+  </div>
 </div></section>
 
 <section class="step" id="s2"><div class="card">
@@ -66,38 +75,70 @@
 </div></section>
 
 <section class="step" id="s3"><div class="card">
-  <h2>3. Recaler le terrain</h2>
+  <h2>3. Détection IA et délimitation du terrain</h2>
+  <div class="mode-tabs" role="group" aria-label="Méthode de délimitation">
+    <button type="button" id="modeAutoBtn" class="active" onclick="setCalibMode('auto')">🤖 IA Automatique</button>
+    <button type="button" id="modeCornersBtn" onclick="setCalibMode('corners')">📐 4 Coins rapides</button>
+    <button type="button" id="modePreciseBtn" onclick="setCalibMode('precise')">🎯 Repères précis</button>
+    <button type="button" id="modeIndicativeBtn" onclick="setCalibMode('indicative')">⚡ Sans mesures IA</button>
+  </div>
   <div class="row">
-    <button type="button" class="primary" id="findPitch" onclick="proposePitch()">Reconnaître les lignes</button>
+    <button type="button" class="primary" id="findPitch" onclick="proposePitch()">Relancer la détection IA</button>
     <button type="button" id="showProposal" hidden>Voir le meilleur instant</button>
-    <button type="button" id="usePitch" hidden onclick="launch('automatic')">Analyser avec cette proposition</button>
+    <button type="button" id="applyAiBtn" hidden onclick="applyAiAsEditable()">Pré-remplir les 4 coins IA modifiables</button>
+    <button type="button" id="usePitch" hidden onclick="launch('automatic')">Analyser avec la détection IA</button>
   </div>
   <p class="muted" id="proposalStatus" role="status"></p>
   <p class="muted" id="need"></p>
   <div class="row">Instant : <input type="range" id="t" min="0" max="1000" value="0" style="flex:1">
     <span id="tlabel">00:00</span> <button onclick="loadFrame()">Charger l'image</button></div>
   <p class="muted" id="frameStatus" role="status"></p>
-  <div class="row" style="margin:8px 0">Repère à toucher :
-    <select id="lmName"></select>
-    <button onclick="undo()">Annuler le dernier point</button>
-    <button onclick="preview()">Vérifier les lignes</button>
-    <span id="err" class="pill" role="status"></span></div>
-  <div class="row">
-    <label style="color:#67e8f9"><input type="checkbox" id="showDetected" checked> Lignes détectées</label>
-    <label style="color:#facc15"><input type="checkbox" id="showContour" checked> Contour proposé</label>
-    <label style="color:#86efac"><input type="checkbox" id="showProjection" checked> Gabarit de mes repères</label>
+  <div class="tool-bar" id="toolBar">
+    <button type="button" id="toolPlace" class="active" onclick="setStageTool('place')">🎯 Placer / Glisser un point</button>
+    <button type="button" id="toolPan" onclick="setStageTool('pan')">✋ Naviguer (Glisser la vue)</button>
+    <button type="button" onclick="zoomBy(1.25)">🔍 +</button>
+    <button type="button" onclick="zoomBy(0.8)">🔍 −</button>
+    <button type="button" onclick="resetView()">100 %</button>
+    <span class="pill" id="zoomLabel">Zoom 1.0×</span>
+    <span class="muted" style="font-size:12px">Molette pour zoomer · Glisse un point jaune pour l’ajuster · Clic droit pour déplacer</span>
   </div>
+  <div class="row" style="margin:8px 0">Prochain repère à poser :
+    <select id="lmName"></select>
+    <button onclick="undo()">Annuler dernier</button>
+    <button onclick="preview()">Vérifier le gabarit</button>
+    <span id="err" class="pill" role="status"></span></div>
   <div class="grid2">
-    <div class="stage" id="stage"><img id="frame" alt=""><canvas id="over"></canvas></div>
+    <div>
+      <div class="stage-viewport" id="stageViewport">
+        <div class="stage stage-world" id="stage"><img id="frame" alt=""><canvas id="over"></canvas></div>
+      </div>
+      <div class="legend-box" aria-label="Légende des couleurs du terrain">
+        <div class="legend-items">
+          <span class="legend-item"><span class="swatch" style="background:#67e8f9"></span>Lignes détectées IA</span>
+          <span class="legend-item"><span class="swatch" style="background:#facc15"></span>Contour proposé / Points (#1..N)</span>
+          <span class="legend-item"><span class="swatch" style="background:#86efac"></span>Gabarit projeté OK (&lt;15 px)</span>
+          <span class="legend-item"><span class="swatch" style="background:#fb923c"></span>Point actif ou écart ≥15 px</span>
+          <span class="legend-item"><span class="swatch" style="background:#60a5fa"></span>Aire du match</span>
+        </div>
+        <div class="row" style="gap:14px">
+          <label style="color:#67e8f9"><input type="checkbox" id="showDetected" checked> Lignes détectées</label>
+          <label style="color:#facc15"><input type="checkbox" id="showContour" checked> Contour proposé</label>
+          <label style="color:#86efac"><input type="checkbox" id="showProjection" checked> Gabarit de mes repères</label>
+        </div>
+      </div>
+    </div>
     <div><canvas id="mini" width="300" height="460" style="width:100%;background:#14532d;border-radius:8px"></canvas>
-      <p class="muted">Le repère choisi clignote sur le schéma. Instants déjà posés :</p>
+      <p class="muted" style="margin:6px 0 2px">Légende des points posés sur cette image :</p>
+      <div id="pointList" class="pt-list"></div>
+      <p class="muted" style="margin:8px 0 4px">Instants déjà posés :</p>
       <div id="groups" class="muted"></div>
     <button type="button" id="cleanGroups" hidden onclick="cleanIncomplete()">Retirer les séries incomplètes</button></div>
   </div>
   <p class="muted" id="draftStatus" role="status"></p>
   <div class="row">
-    <button onclick="go(2)">Retour</button>
-    <button id="launch" onclick="launch('manual')">Analyser avec mes repères</button>
+    <button onclick="go(1)">← Étape 1</button>
+    <button onclick="go(2)">Dimensions &amp; Caméra</button>
+    <button class="primary" id="launch" onclick="launch('manual')">Valider et lancer l’analyse</button>
     <button id="indicative" onclick="launch('indicative')">Analyser sans mesures de terrain</button>
   </div>
   <p id="launchStatus" role="alert"></p>
@@ -124,10 +165,13 @@
 <script>
 "use strict";
 var info = null, venue = null, mode = null, zoneClicks = [], landmarks = [], frameMs = 0;
-var proposal = null, proposalVersion = 0, projection = null, previewVersion = 0;
+var proposal = null, proposalLandmarks = [], proposalVersion = 0, projection = null, previewVersion = 0;
 var step = 1, frameLoaded = false, launching = false, processing = false, draftWrite = Promise.resolve();
 var processingSince = null;
 var schemaSegments = [];
+var calibMode = "auto", stageTool = "place";
+var viewState = { zoom: 1, panX: 0, panY: 0 };
+var dragIdx = -1, hoverIdx = -1, panState = null, spaceHeld = false;
 function profile() { return document.querySelector("input[name=cap]:checked").value; }
 function area() { return document.querySelector("input[name=area]:checked").value; }
 function dimensionsValid() { return $("L").checkValidity() && $("W").checkValidity() && +$("L").value >= 10 && +$("W").value >= 5; }
@@ -173,6 +217,23 @@ var NAMES = { corner_nw: "coin nord-ouest", corner_ne: "coin nord-est", corner_s
 function label(k) { return NAMES[k] || k.replace("pitch_corner_", "coin du terrain loué n° "); }
 function $(id) { return document.getElementById(id); }
 
+function updateStepper(n) {
+  [1, 2, 3, 4].forEach(i => {
+    const btn = $("stepBtn" + i);
+    if (!btn) return;
+    btn.classList.toggle("active", i === n);
+    btn.classList.toggle("done", i < n && i !== 4);
+    if (i === 4) btn.disabled = !processing && n !== 4;
+  });
+}
+
+async function smartContinue() {
+  buildVenue();
+  if (!dimensionsValid()) { alert("Vérifie les dimensions du terrain."); return; }
+  if (area() === "rental" && !venueReady()) { await go(2); return; }
+  await go(3);
+}
+
 async function go(n) {
   resetPreflightHints();
   if (n === 2 || n === 3) {
@@ -194,6 +255,7 @@ async function go(n) {
   step = n;
   document.querySelectorAll(".step").forEach(function (s) { s.classList.remove("on"); });
   $("s" + n).classList.add("on");
+  updateStepper(n);
   if (n === 2) drawSchema();
   if (n === 3) enterLandmarks();
   if (n !== 4) saveDraft();
@@ -308,13 +370,16 @@ $("schema").addEventListener("click", function (ev) {
 function needCount() { return venue && venue.spot && profile() !== "overhead" ? 3 : 4; }
 
 const LANDMARK_ORDER = [
+  "corner_nw", "corner_ne", "corner_se", "corner_sw",
   "center", "circle_north", "circle_south", "circle_west", "circle_east",
   "mid_west", "mid_east", "penalty_north", "penalty_south",
-  "corner_nw", "corner_ne", "corner_se", "corner_sw",
 ];
-function enterLandmarks() {
-  var sel = $("lmName"); sel.innerHTML = "";
-  const keys = Object.keys(info.landmark_names).filter(k => area() === "rental" || !k.startsWith("pitch_corner_"));
+function filterLandmarkSelect() {
+  var sel = $("lmName"), prev = sel.value; sel.innerHTML = "";
+  const allKeys = Object.keys(info.landmark_names).filter(k => area() === "rental" || !k.startsWith("pitch_corner_"));
+  const keys = calibMode === "corners"
+    ? allKeys.filter(k => k.startsWith("corner_") || k.startsWith("pitch_corner_"))
+    : allKeys;
   keys.sort((a, b) => {
     const ia = LANDMARK_ORDER.indexOf(a), ib = LANDMARK_ORDER.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
@@ -322,14 +387,103 @@ function enterLandmarks() {
   keys.forEach(function (k) {
     var o = document.createElement("option"); o.value = k; o.textContent = label(k); sel.appendChild(o);
   });
-  $("need").textContent = "Il faut au moins " + needCount() + " repères par instant (" +
-    (venue.spot ? "poste de caméra connu" : "poste inconnu") + "), jamais 3 alignés. " +
-    info.profiles[profile()];
+  if (prev && keys.includes(prev)) sel.value = prev;
+  drawMini();
+}
+
+function setCalibMode(nextMode) {
+  calibMode = nextMode;
+  ["auto", "corners", "precise", "indicative"].forEach(m => {
+    const id = { auto: "modeAutoBtn", corners: "modeCornersBtn", precise: "modePreciseBtn", indicative: "modeIndicativeBtn" }[m];
+    if ($(id)) $(id).classList.toggle("active", m === nextMode);
+  });
+  filterLandmarkSelect();
+  if (nextMode === "indicative") {
+    $("need").textContent = "Mode suivi sans mesures de terrain : aucune ligne requise. Clique sur « Analyser sans mesures de terrain ». ";
+  } else {
+    $("need").textContent = "Il faut au moins " + needCount() + " repères par instant (" +
+      (venue.spot ? "poste caméra connu" : "poste inconnu") + "), jamais 3 alignés. Glisse un point jaune (#1..N) pour l’ajuster finement.";
+  }
+  if (nextMode === "auto" && !landmarks.length && proposalLandmarks.length) {
+    applyAiAsEditable(false);
+  }
+}
+
+function setStageTool(nextTool) {
+  stageTool = nextTool;
+  $("toolPlace").classList.toggle("active", nextTool === "place");
+  $("toolPan").classList.toggle("active", nextTool === "pan");
+  $("over").style.cursor = nextTool === "pan" ? "grab" : "crosshair";
+}
+
+function applyViewTransform() {
+  const vp = $("stageViewport"), world = $("stage");
+  if (!vp || !world) return;
+  const w = vp.clientWidth || 1, h = vp.clientHeight || 1;
+  if (viewState.zoom <= 1) {
+    viewState = { zoom: 1, panX: 0, panY: 0 };
+  } else {
+    viewState.panX = Math.min(0, Math.max(w * (1 - viewState.zoom), viewState.panX));
+    viewState.panY = Math.min(0, Math.max(h * (1 - viewState.zoom), viewState.panY));
+  }
+  world.style.transform = `translate(${viewState.panX}px, ${viewState.panY}px) scale(${viewState.zoom})`;
+  $("zoomLabel").textContent = `Zoom ${viewState.zoom.toFixed(1).replace(".", ",")}×`;
+  drawOverlay();
+}
+
+function zoomAt(nextZoom, anchorX, anchorY) {
+  const vp = $("stageViewport");
+  if (!vp) return;
+  const clamped = Math.min(6, Math.max(1, Math.round(nextZoom * 100) / 100));
+  if (clamped <= 1) { viewState = { zoom: 1, panX: 0, panY: 0 }; applyViewTransform(); return; }
+  const wx = (anchorX - viewState.panX) / viewState.zoom;
+  const wy = (anchorY - viewState.panY) / viewState.zoom;
+  viewState = { zoom: clamped, panX: anchorX - wx * clamped, panY: anchorY - wy * clamped };
+  applyViewTransform();
+}
+
+function zoomBy(factor) {
+  const vp = $("stageViewport");
+  if (!vp) return;
+  zoomAt(viewState.zoom * factor, vp.clientWidth / 2, vp.clientHeight / 2);
+}
+
+function resetView() {
+  viewState = { zoom: 1, panX: 0, panY: 0 };
+  applyViewTransform();
+}
+
+function applyAiAsEditable(jumpBest = true) {
+  if (!proposal?.length) return;
+  const accepted = proposal.filter(f => f.corners && f.corners.length === 4);
+  if (!accepted.length) return;
+  const best = [...accepted].sort((a, b) => b.confidence - a.confidence || b.segments.length - a.segments.length)[0];
+  const cornerKeys = ["corner_nw", "corner_ne", "corner_se", "corner_sw"];
+  const synth = (row) => {
+    const fromApi = proposalLandmarks.filter(l => l.t_ms === row.t_ms && info.landmark_names[l.name]);
+    if (fromApi.length >= 4) return fromApi.map(l => ({ frame: frameIndex(row.t_ms), t_ms: row.t_ms, name: l.name, image: [...l.image], ground: info.landmark_names[l.name] }));
+    return row.corners.map((pt, i) => {
+      const k = cornerKeys[i];
+      return info.landmark_names[k] ? { frame: frameIndex(row.t_ms), t_ms: row.t_ms, name: k, image: [pt[0], pt[1]], ground: info.landmark_names[k] } : null;
+    }).filter(Boolean);
+  };
+  const multi = ["broadcast", "handheld"].includes(profile()) && info.duration_ms > 1000 ? accepted.slice(0, 3) : [best];
+  const addedFrames = new Set(multi.map(r => frameIndex(r.t_ms)));
+  landmarks = landmarks.filter(l => !addedFrames.has(l.frame));
+  multi.forEach(r => landmarks.push(...synth(r)));
+  if (jumpBest && best.t_ms !== frameMs) showInstant(best.t_ms);
+  else { drawOverlay(); listGroups(); renderPointList(); void preview(true); }
+  saveDraft();
+}
+
+function enterLandmarks() {
+  filterLandmarkSelect();
+  setCalibMode(calibMode);
   $("t").max = Math.max(0, info.duration_ms - 50);
   if (!$("frame").getAttribute("src")) {
     $("t").value = frameMs;
     loadFrame();
-  } else { listGroups(); void preview(false); }
+  } else { listGroups(); renderPointList(); void preview(false); }
   drawMini();
   if (!proposal && !landmarks.length && $("marking").value !== "none") void proposePitch();
 }
@@ -337,11 +491,13 @@ function enterLandmarks() {
 async function proposePitch() {
   const version = ++proposalVersion;
   proposal = null;
+  proposalLandmarks = [];
   resetPreflightHints();
   $("usePitch").hidden = true;
+  $("applyAiBtn").hidden = true;
   $("showProposal").hidden = true;
   $("findPitch").disabled = true;
-  $("proposalStatus").textContent = "Recherche des marquages à plusieurs instants…";
+  $("proposalStatus").textContent = "Reconnaissance automatique des marquages sur la vidéo…";
   try {
     const response = await fetch("/api/pitch-proposal", { method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -350,21 +506,28 @@ async function proposePitch() {
     if (!response.ok) throw new Error(data.message);
     if (version !== proposalVersion) return;
     proposal = data.frames;
+    proposalLandmarks = data.landmarks || [];
     const accepted = proposal.filter(frame => frame.corners.length === 4);
     const required = ["broadcast", "handheld"].includes(profile()) && info.duration_ms > 1000 ? 2 : 1;
     const best = [...(accepted.length ? accepted : proposal)].sort((a, b) =>
       b.confidence - a.confidence || b.segments.length - a.segments.length)[0];
     $("usePitch").hidden = accepted.length < required;
-    $("proposalStatus").textContent = accepted.length >= required
-      ? `Contour proposé à ${accepted.length} instant(s). Concordance maximale des lignes ${Math.round(best.confidence * 100)} %. Vérifie le tracé avant de l’utiliser.`
-      : best?.segments.length
-        ? "Lignes visibles surlignées. Le contour complet reste incertain. Ajoute tes repères ou lance l’analyse sans mesures de terrain."
-        : "Les lignes sont trop peu visibles. Ajoute tes repères ou lance l’analyse sans mesures de terrain.";
-    if (best?.segments.length || best?.corners.length) {
-      $("showProposal").hidden = false;
-      $("showProposal").onclick = () => showInstant(best.t_ms);
-      if (!landmarks.length) showInstant(best.t_ms);
-      else drawOverlay();
+    $("applyAiBtn").hidden = !accepted.length;
+    if (accepted.length >= required && calibMode === "auto" && !landmarks.length) {
+      applyAiAsEditable(true);
+      $("proposalStatus").textContent = `IA : 4 coins détectés (${Math.round(best.confidence * 100)} %) et pré-placés (#1 à #4). Ajuste un coin à la souris si besoin ou clique sur « Valider et lancer l’analyse ».`;
+    } else {
+      $("proposalStatus").textContent = accepted.length >= required
+        ? `Contour proposé à ${accepted.length} instant(s). Concordance maximale ${Math.round(best.confidence * 100)} %. Clique sur « Pré-remplir les 4 coins IA » ou ajuste les repères.`
+        : best?.segments.length
+          ? "Lignes visibles surlignées en cyan. Le contour complet reste incertain : zoome pour poser 4 coins ou choisis « Sans mesures IA »."
+          : "Les lignes sont peu visibles : pose tes repères en zoomant ou choisis « Sans mesures IA ».";
+      if (best?.segments.length || best?.corners.length) {
+        $("showProposal").hidden = false;
+        $("showProposal").onclick = () => showInstant(best.t_ms);
+        if (!landmarks.length) showInstant(best.t_ms);
+        else drawOverlay();
+      }
     }
   } catch (error) {
     if (version === proposalVersion) $("proposalStatus").textContent = error.message || "Reconnaissance indisponible.";
@@ -394,7 +557,7 @@ function loadFrame() {
   $("frame").onload = function () {
     frameLoaded = true;
     $("frameStatus").textContent = "Image à " + StudioFmt(frameMs);
-    sizeOverlay(); drawOverlay(); listGroups(); void preview(false);
+    sizeOverlay(); drawOverlay(); listGroups(); renderPointList(); void preview(false);
   };
   $("frame").onerror = () => { $("frameStatus").textContent = "Image indisponible à cet instant. Choisis un autre instant."; };
   $("frame").src = "/api/frame.jpg?t_ms=" + frameMs + "&_=" + Date.now();
@@ -411,23 +574,146 @@ function resetPreflightHints() {
   $("reviewLostFrame").hidden = true;
 }
 
-$("over").addEventListener("click", function (ev) {
-  if (!frameLoaded || launching || !info.landmark_names[$("lmName").value]) return;
-  var cv = this, r = cv.getBoundingClientRect(), k = scale();
-  var u = (ev.clientX - r.left) * cv.width / r.width * k, v = (ev.clientY - r.top) * cv.height / r.height * k;
+function renderPointList() {
+  const box = $("pointList");
+  if (!box) return;
+  const cur = current();
+  box.replaceChildren();
+  if (!cur.length) {
+    box.innerHTML = '<span class="muted">Aucun point sur cette image. Touche un repère ou lance la détection IA.</span>';
+    return;
+  }
+  cur.forEach((l, idx) => {
+    const row = document.createElement("div");
+    row.className = "pt-chip" + (idx === hoverIdx || idx === dragIdx ? " active" : "");
+    const left = document.createElement("span");
+    left.className = "legend-item";
+    const badge = document.createElement("span");
+    badge.className = "num-badge";
+    badge.textContent = String(idx + 1);
+    const text = document.createElement("span");
+    text.textContent = label(l.name);
+    left.append(badge, text);
+    const del = document.createElement("button");
+    del.type = "button";
+    del.style.padding = "1px 6px";
+    del.title = "Retirer ce point";
+    del.textContent = "×";
+    del.onclick = () => {
+      landmarks = landmarks.filter(item => item !== l);
+      projection = null; hoverIdx = -1; dragIdx = -1;
+      resetPreflightHints(); drawOverlay(); listGroups(); renderPointList(); saveDraft(); void preview(false);
+    };
+    row.onmouseenter = () => { hoverIdx = idx; drawOverlay(); };
+    row.onmouseleave = () => { hoverIdx = -1; drawOverlay(); };
+    row.append(left, del);
+    box.append(row);
+  });
+}
+
+function clientToImageXY(ev) {
+  const cv = $("over"), r = cv.getBoundingClientRect(), k = scale();
+  const u = Math.max(0, Math.min(info.width, ((ev.clientX - r.left) * cv.width / Math.max(1, r.width)) * k));
+  const v = Math.max(0, Math.min(info.height, ((ev.clientY - r.top) * cv.height / Math.max(1, r.height)) * k));
+  return [u, v];
+}
+
+function hitHandleIndex(u, v) {
+  const cv = $("over"), k = scale();
+  const screenScale = cv.width / Math.max(1, cv.getBoundingClientRect().width);
+  const maxDist = 15 * screenScale * k;
+  const cur = current();
+  let best = -1, bestD = maxDist;
+  cur.forEach((l, i) => {
+    const d = Math.hypot(l.image[0] - u, l.image[1] - v);
+    if (d <= bestD) { bestD = d; best = i; }
+  });
+  return best;
+}
+
+window.addEventListener("keydown", e => { if (e.code === "Space" && step === 3 && document.activeElement?.tagName !== "INPUT") { spaceHeld = true; $("over").style.cursor = "grab"; } });
+window.addEventListener("keyup", e => { if (e.code === "Space") { spaceHeld = false; setStageTool(stageTool); } });
+
+$("stageViewport").addEventListener("wheel", function (ev) {
+  if (!frameLoaded) return;
+  ev.preventDefault();
+  const vr = this.getBoundingClientRect();
+  const factor = ev.deltaY < 0 ? 1.2 : 0.84;
+  zoomAt(viewState.zoom * factor, ev.clientX - vr.left, ev.clientY - vr.top);
+}, { passive: false });
+
+$("over").addEventListener("contextmenu", ev => ev.preventDefault());
+$("over").addEventListener("pointerdown", function (ev) {
+  if (!frameLoaded || launching) return;
+  this.setPointerCapture(ev.pointerId);
+  if (ev.button === 1 || ev.button === 2 || stageTool === "pan" || spaceHeld) {
+    panState = { startX: ev.clientX, startY: ev.clientY, origX: viewState.panX, origY: viewState.panY };
+    this.style.cursor = "grabbing";
+    return;
+  }
+  const [u, v] = clientToImageXY(ev);
+  const hit = hitHandleIndex(u, v);
+  if (hit >= 0) {
+    dragIdx = hit; hoverIdx = hit;
+    this.style.cursor = "grabbing";
+    drawOverlay(); renderPointList();
+    return;
+  }
+  panState = { startX: ev.clientX, startY: ev.clientY, placePending: true };
+});
+
+$("over").addEventListener("pointermove", function (ev) {
+  if (!frameLoaded) return;
+  if (panState && !panState.placePending) {
+    viewState.panX = panState.origX + (ev.clientX - panState.startX);
+    viewState.panY = panState.origY + (ev.clientY - panState.startY);
+    applyViewTransform();
+    return;
+  }
+  const [u, v] = clientToImageXY(ev);
+  if (dragIdx >= 0) {
+    const cur = current(), target = cur[dragIdx];
+    if (target) {
+      target.image = [Math.round(u * 10) / 10, Math.round(v * 10) / 10];
+      projection = null;
+      drawOverlay();
+    }
+    return;
+  }
+  const nextHover = hitHandleIndex(u, v);
+  if (nextHover !== hoverIdx) {
+    hoverIdx = nextHover;
+    this.style.cursor = hoverIdx >= 0 ? "grab" : (stageTool === "pan" || spaceHeld ? "grab" : "crosshair");
+    drawOverlay(); renderPointList();
+  }
+});
+
+$("over").addEventListener("pointerup", function (ev) {
+  if (panState && !panState.placePending) {
+    panState = null; setStageTool(stageTool); return;
+  }
+  if (dragIdx >= 0) {
+    dragIdx = -1; setStageTool(stageTool);
+    resetPreflightHints(); drawOverlay(); listGroups(); renderPointList(); saveDraft(); void preview(false);
+    return;
+  }
+  const moved = panState ? Math.hypot(ev.clientX - panState.startX, ev.clientY - panState.startY) : 999;
+  panState = null;
+  if (moved > 5 || !frameLoaded || launching || !info.landmark_names[$("lmName").value]) return;
+  const [u, v] = clientToImageXY(ev);
   var name = $("lmName").value, f = frameIndex(frameMs);
   landmarks = landmarks.filter(function (l) { return !(l.frame === f && l.name === name); });
   landmarks.push({ frame: f, t_ms: frameMs, name: name, image: [Math.round(u * 10) / 10, Math.round(v * 10) / 10],
                    ground: info.landmark_names[name] });
   var sel = $("lmName"); if (sel.selectedIndex < sel.options.length - 1) sel.selectedIndex += 1;
   projection = null; resetPreflightHints();
-  drawMini(); drawOverlay(); listGroups(); saveDraft(); void preview(false);
+  drawMini(); drawOverlay(); listGroups(); renderPointList(); saveDraft(); void preview(false);
 });
 
 function undo() { var f = frameIndex(frameMs), cur = current(); if (!cur.length) return;
   var last = cur[cur.length - 1]; landmarks = landmarks.filter(function (l) { return l !== last; });
-  projection = null; resetPreflightHints();
-  drawOverlay(); listGroups(); saveDraft(); void preview(false); }
+  projection = null; hoverIdx = -1; dragIdx = -1; resetPreflightHints();
+  drawOverlay(); listGroups(); renderPointList(); saveDraft(); void preview(false); }
 
 function drawOverlay() {
   var cv = $("over"), ctx = cv.getContext("2d"), k = scale();
@@ -454,13 +740,39 @@ function drawOverlay() {
       projection.zone.forEach(function (p, i) { if (i) ctx.lineTo(p[0] / k, p[1] / k); else ctx.moveTo(p[0] / k, p[1] / k); });
       ctx.closePath(); ctx.stroke(); }
   }
-  var z = cv.width / Math.max(1, cv.getBoundingClientRect().width);  // taille constante à l'écran
-  current().forEach(function (l) {
-    ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(l.image[0] / k, l.image[1] / k, 6 * z, 0, 7); ctx.fill();
-    ctx.font = "bold " + Math.round(14 * z) + "px system-ui"; ctx.lineWidth = 3 * z; ctx.strokeStyle = "#000";
-    ctx.strokeText(label(l.name), l.image[0] / k + 9 * z, l.image[1] / k - 9 * z);
-    ctx.fillText(label(l.name), l.image[0] / k + 9 * z, l.image[1] / k - 9 * z);
+  var z = Math.max(0.22, cv.width / Math.max(1, cv.getBoundingClientRect().width));
+  var cur = current();
+  cur.forEach(function (l, idx) {
+    var x = l.image[0] / k, y = l.image[1] / k;
+    var active = idx === dragIdx || idx === hoverIdx;
+    var rad = (active ? 11 : 9) * z;
+    ctx.fillStyle = active ? "#fb923c" : "#facc15";
+    ctx.strokeStyle = "#052e16";
+    ctx.lineWidth = 2.2 * z;
+    ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#111";
+    ctx.font = "bold " + Math.round(11 * z) + "px system-ui";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(idx + 1), x, y + 0.5 * z);
   });
+  var focused = cur[dragIdx >= 0 ? dragIdx : hoverIdx];
+  if (focused) {
+    var fx = focused.image[0] / k, fy = focused.image[1] / k;
+    var txt = `#${(dragIdx >= 0 ? dragIdx : hoverIdx) + 1} · ${label(focused.name)}`;
+    ctx.font = "bold " + Math.round(12 * z) + "px system-ui";
+    var tw = ctx.measureText(txt).width + 12 * z;
+    var bh = 20 * z;
+    var bx = Math.max(4 * z, Math.min(cv.width - tw - 4 * z, fx - tw / 2));
+    var by = Math.max(4 * z, fy - 18 * z - bh);
+    ctx.fillStyle = "rgba(11,18,16,0.92)";
+    ctx.fillRect(bx, by, tw, bh);
+    ctx.strokeStyle = "#facc15"; ctx.lineWidth = 1.5 * z;
+    ctx.strokeRect(bx, by, tw, bh);
+    ctx.fillStyle = "#fef08a";
+    ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillText(txt, bx + 6 * z, by + bh / 2);
+  }
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
 }
 
 function listGroups() {
@@ -488,8 +800,8 @@ function cleanIncomplete() {
   const counts = {};
   landmarks.forEach(l => { counts[l.frame] = (counts[l.frame] || 0) + 1; });
   landmarks = landmarks.filter(l => counts[l.frame] >= needCount());
-  projection = null; resetPreflightHints();
-  drawOverlay(); listGroups(); saveDraft(); void preview(false);
+  projection = null; hoverIdx = -1; dragIdx = -1; resetPreflightHints();
+  drawOverlay(); listGroups(); renderPointList(); saveDraft(); void preview(false);
 }
 
 async function preview(explicit = true) {

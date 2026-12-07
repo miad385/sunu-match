@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fmtTime } from '../lib/analysis'
+import { clampPan, findNearestHandle, zoomAroundAnchor, type ViewState } from '../lib/calibrationView'
 import {
   fitHomography, landmarkLabel, landmarkPoints, markingSegments, medianError, project, validInstants,
   type Homography, type Landmark, type Pt, type VenueGeometry,
@@ -42,11 +43,18 @@ export function LandmarkEditor({ matchId, recordingId, profileId, onSaved, onClo
 }) {
   const video = useRef<HTMLVideoElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
   const [venue, setVenue] = useState<VenueGeometry | null | undefined>(undefined)
   const [src, setSrc] = useState<string | null>(null)
   const [landmarks, setLandmarks] = useState<Landmark[]>([])
   const [instant, setInstant] = useState<number | null>(null)
   const [name, setName] = useState('')
+  const [quickFilter, setQuickFilter] = useState<'all' | 'corners'>('all')
+  const [tool, setTool] = useState<'place' | 'pan'>('place')
+  const [view, setView] = useState<ViewState>({ zoom: 1, panX: 0, panY: 0 })
+  const [hoverIdx, setHoverIdx] = useState(-1)
+  const [dragIdx, setDragIdx] = useState(-1)
+  const panRef = useRef<{ startX: number; startY: number; origX: number; origY: number; mode: 'pan' | 'click' } | null>(null)
   const [preview, setPreview] = useState<Homography | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -76,7 +84,13 @@ export function LandmarkEditor({ matchId, recordingId, profileId, onSaved, onClo
   }, [matchId, recordingId])
 
   const names = useMemo(() => (venue ? landmarkPoints(venue) : {}), [venue])
-  useEffect(() => { if (!name && Object.keys(names).length) setName(Object.keys(names)[0]) }, [names, name])
+  const visibleNameKeys = useMemo(() => {
+    const keys = Object.keys(names)
+    return quickFilter === 'corners' ? keys.filter((k) => k.startsWith('corner_') || k.startsWith('pitch_corner_')) : keys
+  }, [names, quickFilter])
+  useEffect(() => {
+    if (visibleNameKeys.length && (!name || !visibleNameKeys.includes(name))) setName(visibleNameKeys[0])
+  }, [visibleNameKeys, name])
   const current = landmarks.filter((l) => l.t_ms === instant)
   const instants = [...new Set(landmarks.map((l) => l.t_ms))].sort((a, b) => a - b)
 
@@ -91,7 +105,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, onSaved, onClo
     const ctx = cv.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, w, h)
-    const z = w / Math.max(1, cv.getBoundingClientRect().width)
+    const z = Math.max(0.22, w / Math.max(1, cv.getBoundingClientRect().width))
     if (preview) {
       ctx.strokeStyle = 'rgba(255,255,255,0.9)'
       ctx.lineWidth = 2 * z
@@ -110,15 +124,34 @@ export function LandmarkEditor({ matchId, recordingId, profileId, onSaved, onClo
         ctx.closePath(); ctx.stroke()
       }
     }
-    for (const lm of current) {
-      ctx.fillStyle = '#facc15'
-      ctx.beginPath(); ctx.arc(lm.image[0], lm.image[1], 6 * z, 0, 7); ctx.fill()
-      ctx.font = `bold ${Math.round(13 * z)}px system-ui`
-      ctx.lineWidth = 3 * z
-      ctx.strokeStyle = '#000'
-      ctx.strokeText(landmarkLabel(lm.name), lm.image[0] + 9 * z, lm.image[1] - 9 * z)
-      ctx.fillText(landmarkLabel(lm.name), lm.image[0] + 9 * z, lm.image[1] - 9 * z)
+    current.forEach((lm, idx) => {
+      const active = idx === dragIdx || idx === hoverIdx
+      ctx.fillStyle = active ? '#fb923c' : '#facc15'
+      ctx.strokeStyle = '#052e16'
+      ctx.lineWidth = 2 * z
+      ctx.beginPath(); ctx.arc(lm.image[0], lm.image[1], (active ? 11 : 9) * z, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = '#111'
+      ctx.font = `bold ${Math.round(11 * z)}px system-ui`
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(String(idx + 1), lm.image[0], lm.image[1] + 0.5 * z)
+    })
+    const focusIdx = dragIdx >= 0 ? dragIdx : hoverIdx
+    const focused = focusIdx >= 0 ? current[focusIdx] : null
+    if (focused) {
+      const txt = `#${focusIdx + 1} · ${landmarkLabel(focused.name)}`
+      ctx.font = `bold ${Math.round(12 * z)}px system-ui`
+      const tw = ctx.measureText(txt).width + 12 * z
+      const bh = 20 * z
+      const bx = Math.max(4 * z, Math.min(w - tw - 4 * z, focused.image[0] - tw / 2))
+      const by = Math.max(4 * z, focused.image[1] - 18 * z - bh)
+      ctx.fillStyle = 'rgba(11,18,16,0.92)'
+      ctx.fillRect(bx, by, tw, bh)
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.5 * z
+      ctx.strokeRect(bx, by, tw, bh)
+      ctx.fillStyle = '#fef08a'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillText(txt, bx + 6 * z, by + bh / 2)
     }
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'
   })
 
   if (venue === undefined) return <p className="text-sm text-white/60">Chargement des repères…</p>
@@ -142,24 +175,91 @@ export function LandmarkEditor({ matchId, recordingId, profileId, onSaved, onClo
     setMessage(null)
   }
 
-  const onTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (instant === null || !name || !names[name]) {
+  const pointerToImage = (e: React.PointerEvent<HTMLCanvasElement>): Pt => {
+    const cv = e.currentTarget
+    const r = cv.getBoundingClientRect()
+    return [
+      Math.max(0, Math.min(cv.width, Math.round((((e.clientX - r.left) * cv.width) / Math.max(1, r.width)) * 10) / 10)),
+      Math.max(0, Math.min(cv.height, Math.round((((e.clientY - r.top) * cv.height) / Math.max(1, r.height)) * 10) / 10)),
+    ]
+  }
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (instant === null) return
+    e.preventDefault()
+    const vp = viewportRef.current
+    if (!vp) return
+    const r = vp.getBoundingClientRect()
+    const factor = e.deltaY < 0 ? 1.2 : 0.84
+    setView((prev) => zoomAroundAnchor(prev, prev.zoom * factor, e.clientX - r.left, e.clientY - r.top, { width: r.width, height: r.height }))
+  }
+
+  const zoomStep = (factor: number) => {
+    const vp = viewportRef.current
+    if (!vp) return
+    const r = vp.getBoundingClientRect()
+    setView((prev) => zoomAroundAnchor(prev, prev.zoom * factor, r.width / 2, r.height / 2, { width: r.width, height: r.height }))
+  }
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (instant === null) {
       setMessage('Choisis d’abord une image avec « Poser des repères à cet instant ».')
       return
     }
-    const cv = e.currentTarget
-    const r = cv.getBoundingClientRect()
-    const image: Pt = [
-      Math.round(((e.clientX - r.left) * cv.width) / r.width * 10) / 10,
-      Math.round(((e.clientY - r.top) * cv.height) / r.height * 10) / 10,
-    ]
+    e.currentTarget.setPointerCapture(e.pointerId)
+    if (e.button === 1 || e.button === 2 || tool === 'pan') {
+      panRef.current = { startX: e.clientX, startY: e.clientY, origX: view.panX, origY: view.panY, mode: 'pan' }
+      return
+    }
+    const imgPt = pointerToImage(e)
+    const zScale = e.currentTarget.width / Math.max(1, e.currentTarget.getBoundingClientRect().width)
+    const hit = findNearestHandle(current.map((l) => l.image), imgPt, 15 * zScale)
+    if (hit >= 0) {
+      setDragIdx(hit); setHoverIdx(hit)
+      return
+    }
+    panRef.current = { startX: e.clientX, startY: e.clientY, origX: view.panX, origY: view.panY, mode: 'click' }
+  }
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (instant === null) return
+    const pan = panRef.current
+    if (pan?.mode === 'pan') {
+      const vp = viewportRef.current
+      const r = vp?.getBoundingClientRect()
+      if (r) {
+        const clamped = clampPan(pan.origX + (e.clientX - pan.startX), pan.origY + (e.clientY - pan.startY), r.width, r.height, view.zoom)
+        setView((prev) => ({ ...prev, ...clamped }))
+      }
+      return
+    }
+    const imgPt = pointerToImage(e)
+    if (dragIdx >= 0) {
+      const target = current[dragIdx]
+      if (target) {
+        setLandmarks((prev) => prev.map((l) => (l === target ? { ...l, image: imgPt } : l)))
+        setPreview(null)
+      }
+      return
+    }
+    const zScale = e.currentTarget.width / Math.max(1, e.currentTarget.getBoundingClientRect().width)
+    setHoverIdx(findNearestHandle(current.map((l) => l.image), imgPt, 15 * zScale))
+  }
+
+  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pan = panRef.current
+    panRef.current = null
+    if (dragIdx >= 0) { setDragIdx(-1); return }
+    if (pan?.mode === 'pan') return
+    if (pan && Math.hypot(e.clientX - pan.startX, e.clientY - pan.startY) > 5) return
+    if (instant === null || !name || !names[name]) return
+    const image = pointerToImage(e)
     setLandmarks([
       ...landmarks.filter((l) => !(l.t_ms === instant && l.name === name)),
       { name, image, ground: names[name], t_ms: instant },
     ])
     setPreview(null)
-    const keys = Object.keys(names)
-    const next = keys[keys.indexOf(name) + 1]
+    const next = visibleNameKeys[visibleNameKeys.indexOf(name) + 1]
     if (next) setName(next)
   }
 
@@ -204,29 +304,75 @@ export function LandmarkEditor({ matchId, recordingId, profileId, onSaved, onClo
         <button type="button" className="text-sm text-white/60 underline" onClick={onClose}>Fermer</button>
       </div>
       <p className="text-xs text-white/60">
-        1. Avance la vidéo sur une image où l’on voit bien les lignes, puis « Poser des repères à cet instant ».
-        2. Choisis un repère, touche-le sur l’image (4 par instant, jamais 3 alignés). 3. « Vérifier les lignes ».
-        Si la caméra bouge, recommence toutes les 20 à 30 secondes.
+        1. Avance sur une image lisible puis « Poser des repères ». 2. Zoome à la molette ou glisse les pastilles #1..N pour un placement précis.
+        3. « Vérifier les lignes ». Si la caméra bouge, pose des repères à 2 instants.
       </p>
-      <div className="relative overflow-hidden rounded-2xl border border-line bg-black">
-        {src ? <video ref={video} src={src} controls={instant === null} playsInline preload="metadata" className="block w-full" />
-          : <div className="aspect-video" />}
-        <canvas ref={overlay} onClick={onTap}
-          className={instant === null ? 'pointer-events-none absolute inset-0 h-full w-full' : 'absolute inset-0 h-full w-full cursor-crosshair'} />
+      {instant !== null && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-night/80 p-2 text-xs">
+          <button type="button" onClick={() => setTool('place')}
+            className={`rounded-lg px-2.5 py-1 font-medium ${tool === 'place' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+            Placer / Ajuster
+          </button>
+          <button type="button" onClick={() => setTool('pan')}
+            className={`rounded-lg px-2.5 py-1 font-medium ${tool === 'pan' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+            Naviguer
+          </button>
+          <button type="button" onClick={() => zoomStep(1.25)} className="rounded-lg border border-line px-2 py-1">+</button>
+          <button type="button" onClick={() => zoomStep(0.8)} className="rounded-lg border border-line px-2 py-1">−</button>
+          <button type="button" onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })} className="rounded-lg border border-line px-2 py-1">
+            {Math.round(view.zoom * 100)} %
+          </button>
+          <button type="button" onClick={() => setQuickFilter((f) => (f === 'all' ? 'corners' : 'all'))}
+            className="ml-auto rounded-lg border border-line px-2.5 py-1 text-white/80">
+            {quickFilter === 'corners' ? '4 Coins uniquement ✓' : 'Filtrer : 4 Coins'}
+          </button>
+        </div>
+      )}
+      <div ref={viewportRef} onWheel={handleWheel} className="relative overflow-hidden rounded-2xl border border-line bg-black touch-none select-none">
+        <div style={{ transform: `translate(${view.panX}px, ${view.panY}px) scale(${view.zoom})`, transformOrigin: '0 0' }} className="relative">
+          {src ? <video ref={video} src={src} controls={instant === null} playsInline preload="metadata" className="block w-full" />
+            : <div className="aspect-video" />}
+          <canvas ref={overlay}
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            className={instant === null
+              ? 'pointer-events-none absolute inset-0 h-full w-full'
+              : `absolute inset-0 h-full w-full ${hoverIdx >= 0 || tool === 'pan' ? 'cursor-grab' : 'cursor-crosshair'}`} />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-3 text-[11px] text-white/70">
+        <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-yellow-400" />Repères numérotés (#1..N)</span>
+        <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-white" />Lignes projetées</span>
+        <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-sky-400" />Aire du jeu</span>
       </div>
       <div className="flex flex-wrap gap-2">
         {instant === null
           ? <button type="button" className="btn-primary flex-1" onClick={useThisFrame}>Poser des repères à cet instant</button>
-          : <button type="button" className="btn-ghost flex-1" onClick={() => { setInstant(null); setPreview(null) }}>
+          : <button type="button" className="btn-ghost flex-1" onClick={() => { setInstant(null); setPreview(null); setView({ zoom: 1, panX: 0, panY: 0 }) }}>
               Changer d’instant ({fmtTime(instant)})
             </button>}
       </div>
       {instant !== null && (
         <div className="flex flex-wrap items-center gap-2">
           <select className="flex-1 rounded-lg bg-night px-2 py-2 text-sm" value={name} onChange={(e) => setName(e.target.value)}>
-            {Object.keys(names).map((k) => <option key={k} value={k}>{landmarkLabel(k)}</option>)}
+            {visibleNameKeys.map((k) => <option key={k} value={k}>{landmarkLabel(k)}</option>)}
           </select>
           <button type="button" className="btn-ghost" onClick={check}>Vérifier les lignes</button>
+        </div>
+      )}
+      {current.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {current.map((lm, idx) => (
+            <span key={`${lm.t_ms}-${lm.name}`} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-night px-2 py-1 text-xs">
+              <span className="inline-flex size-4 items-center justify-center rounded-full bg-yellow-400 text-[10px] font-bold text-black">{idx + 1}</span>
+              <span>{landmarkLabel(lm.name)}</span>
+              <button type="button" aria-label={`Retirer ${landmarkLabel(lm.name)}`}
+                onClick={() => { setLandmarks((p) => p.filter((x) => x !== lm)); setPreview(null) }}
+                className="text-white/50 hover:text-white">×</button>
+            </span>
+          ))}
         </div>
       )}
       {message && <p className="text-sm text-white/75">{message}</p>}
