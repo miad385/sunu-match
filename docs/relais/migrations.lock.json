@@ -23,11 +23,12 @@
     "0021_analysis_results.sql": "b3813f5a926cb950e6f9617d5690d8aa08a0d08ea78b22fdb7aba2e3609d21b3",
     "0022_runpod_queue.sql": "90795eb6ade1e9b127df951cc26eeccf1252febff49df45b639ebbb4a39ca9c4",
     "0023_admin_roles_r2_cleanup.sql": "0a818b03e13d9f549b8d44e25965cfa9b48e816c6033788c185b29c4fcc7b703",
-    "0024_notifications.sql": "78e08f866133467dfee5189e53f1b983ce492f5b05cb3c61321ae8e62eff4a2b"
+    "0024_notifications.sql": "78e08f866133467dfee5189e53f1b983ce492f5b05cb3c61321ae8e62eff4a2b",
+    "0025_alpha_security_hardening.sql": "03ba0b0ba01382ade0e8e51b93725f4d8df77ecbe868954f9957f54d5a74ea6f"
   },
   "tests": {
-    "tests/rls-roles.spec.ts": 26,
-    "tests/rls.spec.ts": 42,
+    "tests/rls-roles.spec.ts": 28,
+    "tests/rls.spec.ts": 49,
     "worker/tests/test_events.py": 11,
     "worker/tests/test_geometry.py": 12,
     "worker/tests/test_ingest.py": 7,
@@ -55,7 +56,7 @@
     "tests/studio-common.spec.ts": 6,
     "worker/tests/test_calibration.py": 12,
     "worker/tests/test_cli_args.py": 3,
-    "worker/tests/test_runpod_roi.py": 3,
+    "worker/tests/test_runpod_roi.py": 4,
     "worker/tests/test_runpod_soccertrack.py": 3,
     "worker/tests/test_studio.py": 11,
     "worker/tests/test_studio_main.py": 7,
@@ -65,7 +66,9 @@
     "worker/tests/test_web_results.py": 9,
     "worker/tests/test_studio_cloud.py": 1,
     "tests/calibration-view.spec.ts": 5,
-    "worker/tests/test_studio_protocol.py": 3
+    "worker/tests/test_studio_protocol.py": 3,
+    "tests/features.spec.ts": 4,
+    "tests/upload-multipart.spec.ts": 3
   },
-  "updated_at": "2026-12-07T14:02:48.124Z"
+  "updated_at": "2026-12-07T15:17:57.502Z"
 }

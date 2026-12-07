@@ -1,5 +1,25 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (nuit) — Audit SaaS & Lot 1 complet (1A Sécurité Supabase/Edge + 1B Isolation Netlify/Admin + 1C Multipart 4G & Purge Médias) (Antigravity)
+
+Suite sur `codex/alpha-terrain` (`0025_alpha_security_hardening.sql` appliquée, `presign-r2-upload` v19, `dispatch-runpod` v6, `signed-clip-url` v1 actives sur `vxhxqqcsumbnazxourqe`, `RUNPOD_WEBHOOK_SECRET` configuré).
+
+- **Sous-lot 1A · Durcissement Backend Supabase & Edge Functions :**
+  - Migration `0025_alpha_security_hardening.sql` : révocation `anon` sur les RPC métier (`credits_balance` avec contrôle d’appartenance, `disable_admin_mode` avec `auth.uid()`, `enqueue_job`, `propose_score`, `validate_score`, `soft_delete_*`, `accept_invitation`, fonctions internes/déclencheurs), fermeture de l’auto-déclaration `profile_guardians` via `guardian_invitations` signées (`create_guardian_invitation` / `accept_guardian_invitation`), masquage des mineurs dans `profiles_public`, restriction `GRANT UPDATE` par colonne sur `matches`, bucket `clips` privé + politique `"clips lecture autorisee"` (ADR-005), cohérence `blur_requests`, politiques `admin_all`/`support_select` sur tables `0018..0024` et verrou atomique `claim_runpod_dispatch`.
+  - `presign-r2-upload` (v19) : préfixe d’écriture strict `{matchId}/{recordingId}/`, limite `5 Go` et support **S3 Multipart R2** (`multipart-init`, `multipart-part`, `multipart-complete`, `multipart-abort`).
+  - `dispatch-runpod` (v6) : secret dédié `RUNPOD_WEBHOOK_SECRET`, verrou `claim_runpod_dispatch` anti-double facturation et défaut économique ADR-007 (`5 fps`, `tile_every: 3`, `batch_size: 4`, `tiles_require_roi: true`).
+  - `signed-clip-url` (v1) : signature courte des clips du bucket privé après évaluation RLS `clips_select`.
+- **Sous-lot 1B · Isolation PWA Netlify / Admin Local & CSP :**
+  - `src/lib/features.ts`, `src/hooks/useSuperAdmin.ts`, `netlify.toml` (`VITE_ENABLE_LOCAL_ADMIN=false` + `Content-Security-Policy` stricte), `App.tsx`, `Match.tsx`, `Login.tsx` (`sanitizeNextPath` anti-redirection ouverte), `PublicLanding.tsx` (`/demo`), `NotificationBell.tsx`, `NewMatch.tsx` : aucune console Admin ni référence interne RunPod/`sunu-studio://` dans le build public Netlify (`index-*.js` ramené de `521,60 Ko` à `450,26 Ko`).
+- **Sous-lot 1C · Upload 4G R2 Multipart & Optimisation bundle :**
+  - `src/lib/upload.ts` : S3 Multipart 8 Mo (≥ 16 Mo) avec persistance des parts ETag dans IndexedDB + backoff exponentiel (`5 s → 5 min`) sur coupure 4G.
+  - `src/landing/media.ts`, `Features.tsx`, `HowItWorks.tsx`, `LiveSection.tsx`, `AfricaSection.tsx`, `vite.config.ts` : purge d’environ `11 Mo` de MP4/JPG inutilisés de `dist/assets/` et `loading="lazy"` sur images hors écran.
+  - `worker/runpod/handler.py` : `allowed_source_url` accepte R2 privé ou URL signée Supabase Storage en entrée tout en gardant `signed_r2_url` strict en sortie.
+- **Suites vertes après toutes les modifications :**
+  - RLS + Edge Functions réelles : **81/81** (`tests/rls.spec.ts` `49` + `tests/rls-roles.spec.ts` `32`).
+  - Web local : `npm run lint`, `npm run typecheck`, `vite build` (`VITE_ENABLE_LOCAL_ADMIN=false`, zéro fuite dans `dist/`), **76/76** (`14` fichiers Vitest dont `features.spec.ts` et `upload-multipart.spec.ts`).
+  - Worker Python : **174/174** (`pytest worker -q -m "not gpu"`, `1` test `gpu` désélectionné).
+
 ## 07/12/2026 (soir) — Parité RunPod (`10 fps`, repères, panoramique, ballon), interpolation 60 FPS & plein écran avec calque (Antigravity)
 
 Suite sur `codex/alpha-terrain` (`dispatch-runpod` v5 déployée et active sur `vxhxqqcsumbnazxourqe`).
