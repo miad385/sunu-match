@@ -63,7 +63,9 @@
     "worker/tests/test_studio_publish.py": 3,
     "worker/tests/test_studio_server.py": 16,
     "worker/tests/test_web_results.py": 9,
-    "worker/tests/test_studio_cloud.py": 1
+    "worker/tests/test_studio_cloud.py": 1,
+    "tests/calibration-view.spec.ts": 4,
+    "worker/tests/test_studio_protocol.py": 3
   },
-  "updated_at": "2026-12-06T23:00:07.709Z"
+  "updated_at": "2026-12-07T09:35:41.088Z"
 }

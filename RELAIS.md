@@ -6,7 +6,7 @@
 
 ---
 
-**Relais actif du 06/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Quota R2 **5 Go** par défaut, navigation multi-matériel (`PageHeader`), notifications temps réel (`0024_notifications.sql`, `NotificationBell.tsx` + trigger `jobs`), synchronisation du Studio PC avec le même compte Supabase (`cloud.py`, connexion PWA + publication directe), suivi persistant RunPod Serverless (continue après fermeture de l’app) et sauvegarde immédiate du checkpoint à la pause/interruption livrés et vérifiés (**63** Vitest locaux, **169** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
+**Relais actif du 07/12/2026.** Alpha terrain sur `codex/alpha-terrain` (PR #12). Retour visuel immédiat de sélection vidéo (`Record.tsx`, `RealMatch.tsx`), orchestration réelle RunPod Serverless (`dispatch-runpod` + `studioLauncher.ts` + diagnostic secrets), lanceur Windows `sunu-studio://` (`installer-studio.ps1`, `app.py`, `home.html`), et refonte complète du calibrage/délimitation terrain IA-d'abord avec zoom `1×–6×`, pan, poignées glissables, pastilles numérotées non superposées et légendes (`setup.html`, `LandmarkEditor.tsx`, `PitchCalibration.tsx`, `calibrationView.ts`) livrés et vérifiés (**67** Vitest locaux, **172** pytest hors GPU). Voir [passation](docs/relais/PASSATION.md), [état du projet](docs/00-ETAT-DU-PROJET.md) et [recette Netlify / Studio / RunPod](docs/adr/008-alpha-terrain-netlify-runpod.md).
 
 ## 1. Qui fait quoi
 

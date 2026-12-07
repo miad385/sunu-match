@@ -1,5 +1,20 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (matin) — Retour fichier immédiat, orchestration RunPod réelle, protocole `sunu-studio://` & délimitation terrain IA avec zoom/pan (Antigravity)
+
+Suite sur `codex/alpha-terrain` (Edge Function `dispatch-runpod` déployée `v1` sur `vxhxqqcsumbnazxourqe`).
+
+- **Retour visuel immédiat de sélection fichier (`Record.tsx`, `RealMatch.tsx`).**
+  - `Record.tsx` (`importVideo`) fixe l’état `pickedFile` de manière synchrone dès la sélection (nom, taille en Ko/Mo/Go via `formatBytesFr`, étape `Lecture des métadonnées…` → `Mise en file…` → `Envoi Cloudflare R2 · X %` → `Envoyé sur Cloudflare R2 ✓`), avant la réinitialisation du champ natif.
+  - `RealMatch.tsx` affiche immédiatement le fichier choisi et l’état `Lecture des propriétés vidéo…` avant la fin du chargement `<video>`.
+- **Exécution réelle RunPod Serverless & lanceur Studio local (`dispatch-runpod`, `studioLauncher.ts`, `Match.tsx`, `Admin.tsx`, `installer-studio.ps1`, `app.py`, `home.html`).**
+  - Nouvelle Edge Function Deno `supabase/functions/dispatch-runpod/index.ts` (`dispatch` + `poll` vérifiant `is_super_admin` et `admin_mode_active`) : génère les URLs R2 GET/PUT signées, appelle l’API RunPod Serverless (`/v2/<ENDPOINT>/run`), enregistre `remote_id` dans `runpod_dispatch`, ou renvoie `HTTP 503` explicite si `RUNPOD_API_KEY` / `RUNPOD_ENDPOINT_ID` manquent dans Supabase Secrets.
+  - `studioLauncher.ts` (`launchAndTrackRunpod`, `pollRunpodJob`, `openLocalStudio`) remplace les liens statiques et faux messages optimistes dans `Match.tsx` et `Admin.tsx` : sonde `http://127.0.0.1:48763/api/instance` (avec en-têtes CORS + Private Network dans `app.py`) et bascule sur `sunu-studio://open?match=<id>` enregistré en base de registre utilisateur par `scripts/installer-studio.ps1`, avec présélection du match dans `home.html`.
+- **Délimitation terrain IA-d’abord, zoom/pan, poignées glissables & légendes (`setup.html`, `studio.css`, `calibrationView.ts`, `LandmarkEditor.tsx`, `PitchCalibration.tsx`).**
+  - `setup.html` : barre d’étapes dynamique avec accès direct à la reconnaissance IA (`smartContinue`), 4 modes de recalage (`IA Automatique` pré-plaçant les 4 coins détectés par `/api/pitch-proposal`, `4 Coins rapides`, `Repères précis`, `Sans mesures IA`), zoom molette/boutons `1×–6×`, navigation pan (`Naviguer` / clic droit / Espace), poignées glissables, pastilles numérotées `#1..N` sans chevauchement de texte (nom affiché au survol + liste numérotée et légende des couleurs).
+  - Web (`calibrationView.ts`, `LandmarkEditor.tsx`, `PitchCalibration.tsx`) : zoom/pan centrés curseur, déplacement des points à la souris, pastilles numérotées et bouton `Pré-placer 4 coins`.
+- **Suites vertes après les modifications.** Web : `npm run lint`, `npm run typecheck`, `tsc -b && vite build` et **67/67** (`npm run test:local` dont `tests/calibration-view.spec.ts`). Worker : **172 passed, 1 deselected** (`pytest worker -q -m "not gpu"` dont `worker/tests/test_studio_protocol.py`).
+
 ## 06/12/2026 (nuit · suite 2) — Notifications temps réel, RunPod persistant, sync compte Studio PC & checkpoint immédiat (Antigravity)
 
 Suite sur `codex/alpha-terrain` (`0024_notifications.sql` appliquée sur `vxhxqqcsumbnazxourqe`).
