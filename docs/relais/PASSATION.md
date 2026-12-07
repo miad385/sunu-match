@@ -1,5 +1,16 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (nuit) — Panoramique / Sans-Veo & Sous-lot 3A (Profil Joueur + Rôle & Console Arbitre) (Antigravity)
+
+- **Calibration panoramique / 180° et nettoyage concurrent (« Veo » retiré)** :
+  - `src/lib/landmarks.ts` : ajout de `CameraLensMode` (`auto` | `panoramic` | `standard`), `CalibrationModel`, `fitCalibrationModel`, `projectCalibration` et `subdivideSegment` (portage TS du modèle cylindrique panoramique de `worker/src/eav/calibration.py` pour projeter des lignes courbes sur vidéos 180° / grand angle dès 4+ repères).
+  - `src/components/LandmarkEditor.tsx` : sélecteur explicite de géométrie (`Auto`, `Panoramique / 180°`, `Normale / Trépied`), subdivision des segments blancs/bleus projetés en courbes fidèles, et dédoublonnage `pitch_corner_*` quand le polygone équivaut au rectangle complet.
+  - `src/landing/Hero.tsx`, `src/landing/HowItWorks.tsx`, `src/routes/Home.tsx`, `src/routes/NewMatch.tsx`, `src/routes/Record.tsx` : suppression de toute mention visible du concurrent « Veo » au profit de libellés multi-caméras (`SUNU Sync`, `Caméra tactique 180° / grand angle`, etc.).
+- **Sous-lot 3A — Profil Joueur (`/profil`) + Rôle & Console Arbitre** :
+  - `supabase/migrations/0027_profiles_and_referee.sql` : appliquée sur Supabase `vxhxqqcsumbnazxourqe` (ajout colonnes `bio`, `preferred_shirt_number`, `recruiter_opt_in`, `is_referee`, `referee_level`, `city` sur `profiles` ; `can_read_match` étendu à `match_staff` ; `my_role_level('match', ...)` permettant d'émettre `create_invitation('match', matchId, 'referee')` ; RPC `record_referee_event` et `referee_validate_match` restreintes `authenticated`).
+  - `src/services/profileService.ts`, `src/routes/Profile.tsx`, `src/components/RefereePanel.tsx`, `src/App.tsx`, `src/routes/Spaces.tsx`, `src/routes/Match.tsx` : route protégée `/profil` (fiche joueur, protection stricte des mineurs sur `recruiter_opt_in`, profil arbitre + niveau), console arbitrage match par match (`+ Inviter un arbitre` WhatsApp, saisie temps réel carton jaune/rouge/but/faute/penalty/mi-temps, validation officielle du score), et raccourcis depuis `/espaces` + barre de navigation.
+- **Vérification** : `eslint`, `tsc --noEmit`, `vite build` (`VITE_ENABLE_LOCAL_ADMIN=false`, zéro fuite admin dans `dist/assets/*.js`), `vitest` local (`18` fichiers / `90` tests), `tests/rls.spec.ts` (`51/51` dont `0027 · Profils & Arbitre`).
+
 ## 07/12/2026 (soir) — Sous-lot 2D : Diffusion TV stabilisée, Repères zoom/déplacement/terrain horizontal, Vue 2D RunPod & Exactitude Actions (Antigravity)
 - **Diffusion TV 16:9 stabilisée (`src/lib/videoExport.ts`, `AnalysisSection.tsx`)** : ciblage prédictif `selectLookaheadTarget` (±1 s avec rejet d'outlier ballon), zone morte centrale anti-tremblement, lissage temporel indépendant des FPS et vitesse panoramique bornée.
 - **Repères zoom/pan & terrain horizontal (`LandmarkEditor.tsx`)** : glisser-déplacer automatique dès `zoom > 1` même en mode *Placer*, flèches directionnelles quand zoomé, bouton `Agrandir / Plein écran`, **schéma horizontal interactif (But G ↔ But D)** avec libellés horizontaux clairs (`Coin Haut-Gauche`, `Médiane Haut`, etc.) + bascule `↺ Haut/Bas`, auto-enchaînement des points et aperçu immédiat dès 4 repères.
