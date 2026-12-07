@@ -9,6 +9,11 @@
 --    crédits. Lecture = super_admin ; écriture = super_admin + mode admin.
 -- =====================================================================
 
+-- NB : la base contient déjà admin_cancel_job(bigint, text), admin_grant_credits(uuid,
+-- numeric, text) et admin_platform_overview(), créées hors migration par une session
+-- interrompue et jamais appelées par le code. On ne les supprime pas : les fonctions
+-- du Lot 5A portent des noms distincts (admin_job_cancel, admin_credits_grant).
+
 -- ---------- 1. Droit de lancer un calcul en ligne ----------
 create or replace function public.can_launch_cloud_analysis(p_match uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
@@ -218,7 +223,7 @@ revoke all on function public.admin_list_jobs(int) from public, anon;
 grant execute on function public.admin_list_jobs(int) to authenticated;
 
 -- ---------- 6. Console : annuler une tâche ----------
-create or replace function public.admin_cancel_job(p_job_id bigint)
+create or replace function public.admin_job_cancel(p_job_id bigint)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if auth.uid() is null or not public.is_super_admin() or not public.admin_mode_active() then
@@ -234,8 +239,8 @@ begin
   insert into public.audit_log (actor, action, entity, entity_id, meta)
   values (auth.uid(), 'job.cancel', 'jobs', p_job_id::text, null);
 end $$;
-revoke all on function public.admin_cancel_job(bigint) from public, anon;
-grant execute on function public.admin_cancel_job(bigint) to authenticated;
+revoke all on function public.admin_job_cancel(bigint) from public, anon;
+grant execute on function public.admin_job_cancel(bigint) to authenticated;
 
 -- ---------- 7. Console : utilisateurs (email lu côté serveur uniquement) ----------
 create or replace function public.admin_list_users(p_search text default null, p_limit int default 60)
@@ -265,7 +270,7 @@ revoke all on function public.admin_list_users(text, int) from public, anon;
 grant execute on function public.admin_list_users(text, int) to authenticated;
 
 -- ---------- 8. Console : attribuer ou retirer des crédits ----------
-create or replace function public.admin_grant_credits(p_profile uuid, p_delta numeric, p_reason text)
+create or replace function public.admin_credits_grant(p_profile uuid, p_delta numeric, p_reason text)
 returns numeric language plpgsql security definer set search_path = '' as $$
 declare v_balance numeric;
 begin
@@ -289,5 +294,5 @@ begin
   select coalesce(sum(delta), 0) into v_balance from public.credits_ledger where owner_id = p_profile;
   return v_balance;
 end $$;
-revoke all on function public.admin_grant_credits(uuid, numeric, text) from public, anon;
-grant execute on function public.admin_grant_credits(uuid, numeric, text) to authenticated;
+revoke all on function public.admin_credits_grant(uuid, numeric, text) from public, anon;
+grant execute on function public.admin_credits_grant(uuid, numeric, text) to authenticated;

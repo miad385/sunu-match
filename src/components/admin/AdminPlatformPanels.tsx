@@ -149,7 +149,7 @@ export function GpuQueuePanel({ ensureAdminMode }: { ensureAdminMode: () => Prom
     setBusy(row.id)
     setMsg(null)
     if (await ensureAdminMode()) {
-      const { error } = await supabase.rpc('admin_cancel_job', { p_job_id: row.id })
+      const { error } = await supabase.rpc('admin_job_cancel', { p_job_id: row.id })
       setMsg(error ? error.message : `Tâche #${row.id} annulée.`)
     }
     setBusy(null)
@@ -260,7 +260,7 @@ export function UsersCreditsPanel({ ensureAdminMode }: { ensureAdminMode: () => 
     setBusy(true)
     setMsg(null)
     if (await ensureAdminMode()) {
-      const { data, error } = await supabase.rpc('admin_grant_credits', {
+      const { data, error } = await supabase.rpc('admin_credits_grant', {
         p_profile: selected.id, p_delta: amount, p_reason: reason,
       })
       if (error) setMsg(error.message)
