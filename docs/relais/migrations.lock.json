@@ -47,7 +47,7 @@
     "tests/capture-profile.spec.ts": 9,
     "worker/tests/test_capture.py": 21,
     "tests/venue-map.spec.ts": 5,
-    "tests/analysis.spec.ts": 5,
+    "tests/analysis.spec.ts": 6,
     "tests/field-upload.spec.ts": 3,
     "tests/landing-i18n.spec.ts": 3,
     "tests/landmarks.spec.ts": 4,
@@ -55,7 +55,7 @@
     "tests/studio-common.spec.ts": 6,
     "worker/tests/test_calibration.py": 12,
     "worker/tests/test_cli_args.py": 3,
-    "worker/tests/test_runpod_roi.py": 2,
+    "worker/tests/test_runpod_roi.py": 3,
     "worker/tests/test_runpod_soccertrack.py": 3,
     "worker/tests/test_studio.py": 11,
     "worker/tests/test_studio_main.py": 7,
@@ -67,5 +67,5 @@
     "tests/calibration-view.spec.ts": 5,
     "worker/tests/test_studio_protocol.py": 3
   },
-  "updated_at": "2026-12-07T13:04:23.519Z"
+  "updated_at": "2026-12-07T14:02:48.124Z"
 }

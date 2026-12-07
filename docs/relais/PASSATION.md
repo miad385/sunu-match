@@ -1,5 +1,18 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (soir) — Parité RunPod (`10 fps`, repères, panoramique, ballon), interpolation 60 FPS & plein écran avec calque (Antigravity)
+
+Suite sur `codex/alpha-terrain` (`dispatch-runpod` v5 déployée et active sur `vxhxqqcsumbnazxourqe`).
+
+- **Parité calibration & détection RunPod ↔ Studio PC (`dispatch-runpod`, `worker/runpod/engine.py`, `test_runpod_roi.py`, `studioLauncher.ts`, `Match.tsx`, `Admin.tsx`).**
+  - `dispatch-runpod` (v5) transmet désormais les `landmarks` (`recording_calibrations`) et `venue_map` (`venue_pitches`/`venue_fields` ou repli `pitch_profiles`), force les réglages qualité (`sampleFps` `10` par défaut avec choix `10 fps Précision RTX` / `5 fps Éco`, `batch_size: 8`, `tiles: true`, `tiles_require_roi: false`, `tile_every: 2`), et permet de relancer un enregistrement `done`/`failed` (`attempts += 1`).
+  - `BatchedDetector` (`worker/runpod/engine.py`) découpe désormais les flux panoramiques via `panoramic_strips`, convertit les `landmarks` sans numéro de frame via `landmarks_to_frames`, ignore les passes vides, et lance une passe ciblée basse confiance (`threshold = min(conf, 0.22)`) pour retrouver le ballon manqué par prédiction de vélocité ou quadrants/bandes.
+- **Suivi fluide 60 FPS & plein écran avec calque (`analysis.ts`, `AnalysisSection.tsx`, `player.html`).**
+  - Ajout de `interpolateTimelineRow` (PWA) et mise à jour de `interpolateStudioFrame` (Studio PC) pour interpoler linéairement les boîtes joueurs (`b`) et ballon (`o`) entre images analysées et supprimer l’effet d’avance/retard visuel.
+  - Refonte du plein écran (`stageRef` / `#playerStage` avec `controlsList="nofullscreen"` et bouton **Plein écran**) pour englober `<video>` + `<canvas>` et préserver l’alignement du suivi et du ballon en mode plein écran.
+- **Recalage universel (`LandmarkEditor.tsx`).** Repli automatique vers `matches.pitch_profile_id` (`pitch_profiles`) lorsque `venue_pitch_id` est `null` afin d’ouvrir **Poser des repères sur l’image** sur tout match.
+- **Suites vertes après les modifications.** Web : `npm run lint`, `npm run typecheck`, `tsc -b && vite build` et **69/69** (`npm run test:local`). Worker : **173/173** (`pytest worker -q -m "not gpu"`, `1` test GPU désélectionné).
+
 ## 07/12/2026 (après-midi · suite) — Lecture vidéo R2 directe & affichage complet d’analyse sur `Match` (Antigravity)
 
 Suite sur `codex/alpha-terrain` (`presign-r2-upload` v18 déployée sur `vxhxqqcsumbnazxourqe`).
