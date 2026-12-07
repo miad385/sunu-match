@@ -21,7 +21,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg'],
+      includeAssets: ['icon-192.png'],
       manifest: {
         name: 'SUNU MATCH',
         short_name: 'SUNU MATCH',
@@ -50,13 +50,6 @@ export default defineConfig({
         globIgnores: ['**/hls*.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api/, /\.(mp4|webm|m3u8|ts)$/],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: { cacheName: 'fonts', expiration: { maxEntries: 10 } },
-          },
-        ],
       },
     }),
   ],

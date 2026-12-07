@@ -49,7 +49,7 @@ function Still({ name, position = "center" }: { name: LandingMediaName; position
       src={LANDING_MEDIA[name].img}
       alt=""
       aria-hidden
-      loading="eager"
+      loading="lazy"
       width={960}
       height={540}
       className="absolute inset-0 size-full object-cover"

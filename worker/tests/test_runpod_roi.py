@@ -48,3 +48,23 @@ def test_panoramique_et_recuperation_ballon(monkeypatch):
     # 1 passe principale + 1 passe ballon à <= 0.22
     assert len(seen_calls) == 2
     assert seen_calls[1][1] <= 0.22
+
+
+def test_handler_source_url_autorise_r2_et_supabase(monkeypatch):
+    """handler accepte R2 ou Supabase Storage signé en lecture, mais exige R2 en écriture."""
+    import pytest
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "runpod"))
+    monkeypatch.setenv("SUNU_R2_HOST", "acct.r2.cloudflarestorage.com")
+    from handler import allowed_source_url, signed_r2_url
+
+    r2_url = "https://acct.r2.cloudflarestorage.com/bucket/a.mp4?X-Amz-Signature=deadbeef"
+    supa_url = "https://vxhx.supabase.co/storage/v1/object/sign/proxies/m/r/proxy.mp4?token=abc"
+    evil_url = "https://evil.example/video.mp4?token=abc"
+
+    assert allowed_source_url(r2_url) == r2_url
+    assert allowed_source_url(supa_url) == supa_url
+    with pytest.raises(ValueError):
+        allowed_source_url(evil_url)
+    with pytest.raises(ValueError):
+        signed_r2_url(supa_url)

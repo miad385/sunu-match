@@ -10,6 +10,7 @@
  */
 import * as tus from 'tus-js-client'
 import { supabase, resumableUploadUrl } from './supabase'
+import { FEATURES } from './features'
 import { r2UploadEnabled, uploadSizeError } from './upload-limit'
 import { canUpload, connection } from './uploadPolicy'
 import { syncQueuedMatch } from './fieldDraft'
@@ -18,6 +19,21 @@ import { readCapture } from './localCapture'
 const DB_NAME = 'sunu-match-uploads'
 const STORE = 'queue'
 const DB_VERSION = 1
+
+export const R2_PART_SIZE = 8 * 1024 * 1024
+export const R2_MULTIPART_MIN_BYTES = 16 * 1024 * 1024
+
+export interface R2MultipartPart {
+  partNumber: number
+  etag: string
+}
+
+export interface R2MultipartState {
+  key: string
+  uploadId: string
+  partSize: number
+  parts: R2MultipartPart[]
+}
 
 export type QueueStatus = 'pending' | 'uploading' | 'done' | 'error'
 
@@ -34,12 +50,38 @@ export interface QueueItem {
   durationMs: number
   status: QueueStatus
   attempts: number
+  nextRetryAt?: number
+  r2Upload?: R2MultipartState
   error?: string
   blob?: Blob
   kind?: 'sensors' | 'complete'
   ownerId?: string
   final?: boolean
   stored?: boolean
+}
+
+/** Calcule le délai d'attente exponentiel (5 s → 5 min) après une coupure réseau. */
+export function computeRetryDelayMs(attempts: number): number {
+  const step = Math.max(0, Math.min(6, attempts))
+  return Math.min(300_000, 5_000 * 2 ** step)
+}
+
+/** Découpe une taille totale en tranches 1-indexées de taille `partSize`. */
+export function buildPartRanges(
+  totalBytes: number,
+  partSize = R2_PART_SIZE,
+): Array<{ partNumber: number; start: number; end: number }> {
+  if (totalBytes <= 0 || partSize <= 0) return []
+  const ranges: Array<{ partNumber: number; start: number; end: number }> = []
+  let start = 0
+  let partNumber = 1
+  while (start < totalBytes) {
+    const end = Math.min(totalBytes, start + partSize)
+    ranges.push({ partNumber, start, end })
+    start = end
+    partNumber += 1
+  }
+  return ranges
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -117,9 +159,11 @@ export async function processQueue(opts?: {
   running = true
   try {
     const all = await tx<QueueItem[]>('readonly', (s) => s.getAll() as IDBRequest<QueueItem[]>)
+    const now = Date.now()
     const pending = all
       .filter((i) => !opts?.matchId || i.matchId === opts.matchId)
-      .filter((i) => (i.attempts < 10 || opts?.manual) && (i.blob || i.kind === 'complete'))
+      .filter((i) => opts?.manual || (i.attempts < 10 && (!i.nextRetryAt || i.nextRetryAt <= now)))
+      .filter((i) => i.blob || i.kind === 'complete')
       .sort((a, b) => a.idx - b.idx)
 
     const { data: session } = await supabase.auth.getSession()
@@ -193,10 +237,12 @@ export async function processQueue(opts?: {
         // Le fichier local n'est supprimé qu'après confirmation serveur.
         await removeItem(item.id)
       } catch (e) {
-        if (!canUpload(opts?.manual)) { await patchItem(item.id, { status: 'pending' }); break }
+        if (!canUpload(opts?.manual)) { await patchItem(item.id, { status: 'pending', nextRetryAt: undefined }); break }
+        const nextAttempts = item.attempts + 1
         await patchItem(item.id, {
           status: 'error',
-          attempts: item.attempts + 1,
+          attempts: nextAttempts,
+          nextRetryAt: Date.now() + computeRetryDelayMs(nextAttempts),
           error: (e as { message?: string }).message || 'L’envoi a échoué. Le segment est conservé ici.',
         })
       }
@@ -206,60 +252,185 @@ export async function processQueue(opts?: {
   }
 }
 
+async function invokePresign(body: Record<string, unknown>) {
+  const { data, error } = await supabase.functions.invoke('presign-r2-upload', { body })
+  if (error || !data) {
+    let detail = (data as { error?: string } | null)?.error
+    const ctx = (error as { context?: Response } | null)?.context
+    if (!detail && ctx && typeof ctx.json === 'function') {
+      try {
+        const parsed = (await ctx.clone().json()) as { error?: string }
+        detail = parsed?.error
+      } catch { /* ignore JSON parse fallback */ }
+    }
+    throw new Error(detail || error?.message || 'Service Cloudflare R2 indisponible.')
+  }
+  return data as Record<string, unknown>
+}
+
+function putBlobWithAbort(opts: {
+  url: string
+  body: Blob
+  contentType?: string
+  manual: boolean
+  onProgress?: (loaded: number, total: number) => void
+}): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const stopIfNeeded = () => { if (!canUpload(opts.manual)) xhr.abort() }
+    const cleanup = () => {
+      window.removeEventListener('offline', stopIfNeeded)
+      window.removeEventListener('sunu-upload-policy', stopIfNeeded)
+    }
+    window.addEventListener('offline', stopIfNeeded)
+    window.addEventListener('sunu-upload-policy', stopIfNeeded)
+    xhr.open('PUT', opts.url, true)
+    if (opts.contentType) xhr.setRequestHeader('Content-Type', opts.contentType)
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) opts.onProgress?.(ev.loaded, ev.total)
+    }
+    xhr.onload = () => {
+      cleanup()
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(xhr.getResponseHeader('ETag') ?? xhr.getResponseHeader('etag'))
+      } else {
+        reject(new Error(`Envoi R2 refusé (${xhr.status}).`))
+      }
+    }
+    xhr.onerror = () => {
+      cleanup()
+      reject(new Error('Connexion perdue pendant l’envoi R2.'))
+    }
+    xhr.onabort = () => {
+      cleanup()
+      reject(new Error('Envoi mis en pause.'))
+    }
+    xhr.send(opts.body)
+  })
+}
+
+async function uploadToR2Multipart(
+  item: QueueItem,
+  onProgress?: (p: UploadProgress) => void,
+  manual = false,
+): Promise<string> {
+  if (!item.blob) throw new Error('segment absent du stockage local')
+  const totalBytes = item.blob.size
+  let state = item.r2Upload
+
+  if (!state || !state.uploadId || !state.key) {
+    const init = await invokePresign({
+      action: 'multipart-init',
+      matchId: item.matchId,
+      recordingId: item.recordingId,
+      path: item.path,
+      contentType: item.mimeType || 'video/mp4',
+      bytes: totalBytes,
+    })
+    state = {
+      key: String(init.key ?? ''),
+      uploadId: String(init.uploadId ?? ''),
+      partSize: R2_PART_SIZE,
+      parts: [],
+    }
+    if (!state.key || !state.uploadId) throw new Error('Initialisation multipart R2 incomplète.')
+    item.r2Upload = state
+    await patchItem(item.id, { r2Upload: state })
+  }
+
+  const ranges = buildPartRanges(totalBytes, state.partSize || R2_PART_SIZE)
+  const doneMap = new Map<number, string>(state.parts.map((p) => [p.partNumber, p.etag]))
+  let uploadedBefore = 0
+  for (const r of ranges) {
+    if (doneMap.has(r.partNumber)) uploadedBefore += r.end - r.start
+  }
+
+  for (const r of ranges) {
+    if (doneMap.has(r.partNumber)) continue
+    if (!canUpload(manual)) throw new Error('Envoi mis en pause.')
+    const signed = await invokePresign({
+      action: 'multipart-part',
+      matchId: item.matchId,
+      recordingId: item.recordingId,
+      path: item.path,
+      uploadId: state.uploadId,
+      partNumber: r.partNumber,
+    })
+    const partUrl = String(signed.url ?? '')
+    if (!partUrl) throw new Error(`URL R2 manquante pour le morceau ${r.partNumber}.`)
+    const slice = item.blob.slice(r.start, r.end)
+    const rawEtag = await putBlobWithAbort({
+      url: partUrl,
+      body: slice,
+      manual,
+      onProgress: (loaded) => {
+        const sent = Math.min(totalBytes, uploadedBefore + loaded)
+        onProgress?.({ id: item.id, sent, total: totalBytes, percent: Math.round((sent / totalBytes) * 100) })
+      },
+    })
+    const cleanEtag = (rawEtag ?? '').replace(/["\s]/g, '')
+    if (!cleanEtag) {
+      throw new Error('ETag R2 absent en réponse navigateur (vérifie ExposeHeaders: ETag sur CORS R2).')
+    }
+    doneMap.set(r.partNumber, cleanEtag)
+    uploadedBefore += r.end - r.start
+    const updatedParts = [...doneMap.entries()]
+      .map(([partNumber, etag]) => ({ partNumber, etag }))
+      .sort((a, b) => a.partNumber - b.partNumber)
+    state = { ...state, parts: updatedParts }
+    item.r2Upload = state
+    await patchItem(item.id, { r2Upload: state })
+  }
+
+  const finalParts = [...doneMap.entries()]
+    .map(([partNumber, etag]) => ({ partNumber, etag }))
+    .sort((a, b) => a.partNumber - b.partNumber)
+
+  await invokePresign({
+    action: 'multipart-complete',
+    matchId: item.matchId,
+    recordingId: item.recordingId,
+    path: item.path,
+    uploadId: state.uploadId,
+    parts: finalParts,
+  })
+  await patchItem(item.id, { r2Upload: undefined })
+  return state.key
+}
+
 async function uploadToR2(
   item: QueueItem,
   onProgress?: (p: UploadProgress) => void,
   manual = false,
 ): Promise<string> {
   if (!item.blob) throw new Error('segment absent du stockage local')
-  const { data, error } = await supabase.functions.invoke('presign-r2-upload', {
-    body: { matchId: item.matchId, recordingId: item.recordingId, path: item.path },
-  })
-  if (error || !data?.url || !data?.key) {
-    let detail = (data as { error?: string } | null)?.error
-    const ctx = (error as { context?: Response } | null)?.context
-    if (!detail && ctx && typeof ctx.json === 'function') {
-      try {
-        const body = await ctx.clone().json() as { error?: string }
-        detail = body?.error
-      } catch { /* ignore JSON parse fallback */ }
-    }
-    throw new Error(detail || error?.message || 'URL Cloudflare R2 indisponible.')
+  let key: string
+  if (FEATURES.r2Multipart && item.blob.size >= R2_MULTIPART_MIN_BYTES) {
+    key = await uploadToR2Multipart(item, onProgress, manual)
+  } else {
+    const data = await invokePresign({
+      action: 'put',
+      matchId: item.matchId,
+      recordingId: item.recordingId,
+      path: item.path,
+      bytes: item.blob.size,
+    })
+    if (!data.url || !data.key) throw new Error('URL Cloudflare R2 indisponible.')
+    await putBlobWithAbort({
+      url: String(data.url),
+      body: item.blob,
+      contentType: item.mimeType || 'video/mp4',
+      manual,
+      onProgress: (sent, total) => {
+        onProgress?.({ id: item.id, sent, total, percent: total ? Math.round((sent / total) * 100) : 0 })
+      },
+    })
+    key = String(data.key)
   }
-  await new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest()
-    const stopIfNeeded = () => { if (!canUpload(manual)) xhr.abort() }
-    window.addEventListener('offline', stopIfNeeded)
-    window.addEventListener('sunu-upload-policy', stopIfNeeded)
-    xhr.open('PUT', String(data.url), true)
-    xhr.setRequestHeader('Content-Type', item.mimeType || 'video/mp4')
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable) {
-        onProgress?.({ id: item.id, sent: ev.loaded, total: ev.total, percent: Math.round((ev.loaded / ev.total) * 100) })
-      }
-    }
-    xhr.onload = () => {
-      window.removeEventListener('offline', stopIfNeeded)
-      window.removeEventListener('sunu-upload-policy', stopIfNeeded)
-      if (xhr.status >= 200 && xhr.status < 300) resolve()
-      else reject(new Error(`Envoi R2 refusé (${xhr.status}).`))
-    }
-    xhr.onerror = () => {
-      window.removeEventListener('offline', stopIfNeeded)
-      window.removeEventListener('sunu-upload-policy', stopIfNeeded)
-      reject(new Error('Connexion perdue pendant l’envoi R2.'))
-    }
-    xhr.onabort = () => {
-      window.removeEventListener('offline', stopIfNeeded)
-      window.removeEventListener('sunu-upload-policy', stopIfNeeded)
-      reject(new Error('Envoi mis en pause.'))
-    }
-    xhr.send(item.blob)
-  })
   if (item.final || item.idx === 0) {
-    await supabase.from('recordings').update({ raw_uri: `r2://${data.key}` }).eq('id', item.recordingId)
+    await supabase.from('recordings').update({ raw_uri: `r2://${key}` }).eq('id', item.recordingId)
   }
-  return String(data.key)
+  return key
 }
 
 function uploadOne(

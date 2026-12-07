@@ -35,7 +35,7 @@ export function AfricaSection() {
         <img
           src={communityImg}
           alt={t.africa.alt}
-          loading="eager"
+          loading="lazy"
           width={1400}
           height={1045}
           className="aspect-[1400/1045] w-full object-cover"

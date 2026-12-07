@@ -14,7 +14,7 @@ ARTIFACTS = ("summary.json", "tracks.parquet", "detections.parquet", "prediction
 
 
 def signed_r2_url(value: str) -> str:
-    """Limite le trafic sortant au seul endpoint S3 R2 configuré."""
+    """Limite les écritures sortantes au seul endpoint S3 R2 configuré."""
     url = urlsplit(value)
     expected = os.environ["SUNU_R2_HOST"]
     if (url.scheme != "https" or url.netloc != expected or url.fragment
@@ -24,13 +24,31 @@ def signed_r2_url(value: str) -> str:
     return value
 
 
+def allowed_source_url(value: str) -> str:
+    """Autorise soit une URL signée R2 privée, soit un aperçu signé Supabase Storage."""
+    url = urlsplit(value)
+    if url.scheme != "https" or url.fragment:
+        raise ValueError("URL source invalide")
+    expected_r2 = os.getenv("SUNU_R2_HOST", "")
+    if (expected_r2 and url.netloc == expected_r2
+            and expected_r2.endswith(".r2.cloudflarestorage.com")
+            and "X-Amz-Signature" in parse_qs(url.query)):
+        return value
+    expected_supa = os.getenv("SUNU_SUPABASE_HOST", "")
+    host_ok = (url.netloc == expected_supa) if expected_supa else url.netloc.endswith(".supabase.co")
+    if (host_ok and url.path.startswith("/storage/v1/object/sign/")
+            and "token" in parse_qs(url.query)):
+        return value
+    raise ValueError("URL source non autorisée")
+
+
 def handler(job: dict) -> dict:
     """Télécharge une vidéo, analyse et téléverse uniquement les sorties prévues."""
     payload = job["input"]
     if payload.get("version") != 1:
         return {"error": "Version du contrat inconnue"}
     try:
-        source_url = signed_r2_url(payload["source_url"])
+        source_url = allowed_source_url(payload["source_url"])
         urls = {name: signed_r2_url(url) for name, url in payload["put_urls"].items() if name in ARTIFACTS}
         options = payload.get("options", {})
         benchmark = options.get("annotated_frames") or options.get("precision") == "fp32"

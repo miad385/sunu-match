@@ -18,7 +18,7 @@ export function LiveSection() {
           <img
             src={liveImg}
             alt={t.live.alt}
-            loading="eager"
+            loading="lazy"
             width={1400}
             height={1045}
             className="aspect-[1400/1045] w-full object-cover"
