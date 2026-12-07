@@ -15,11 +15,14 @@
   <div id="banner" class="banner"></div>
   <div class="grid2">
     <div>
-      <div class="stage player-stage"><video id="video" controls playsinline preload="metadata"></video><canvas id="over" aria-hidden="true"></canvas></div>
+      <div class="stage player-stage" id="playerStage" style="display:flex;align-items:center;justify-content:center;background:#000">
+        <div id="playerInner" style="position:relative;width:100%"><video id="video" controls controlsList="nofullscreen" disablePictureInPicture playsinline preload="metadata" style="width:100%;height:100%;display:block"></video><canvas id="over" aria-hidden="true"></canvas></div>
+      </div>
       <div class="player-tools noprint">
         <div class="row">
           <button type="button" class="primary" id="play" aria-controls="video">Lire la vidéo</button>
           <button type="button" id="tracking" aria-pressed="true" aria-controls="over">Suivi des joueurs</button>
+          <button type="button" id="fullscreenBtn">Plein écran</button>
           <button type="button" id="tvToggle" aria-pressed="false">Diffusion TV 16:9</button>
           <button type="button" id="exportTv">Exporter TV (.mp4)</button>
         </div>
@@ -77,16 +80,32 @@ function interpolateStudioFrame(t) {
   var k = C.frameAt(D.timeline, t);
   if (k < 0) return null;
   var r0 = D.timeline[k];
-  if (t - r0.t_ms >= 400) return null;
+  if (t - r0.t_ms >= 450) return null;
   var r1 = D.timeline[k + 1];
-  if (!r1 || !r1.calibrated || r1.t_ms <= r0.t_ms || r1.t_ms - r0.t_ms > 1000) return r0;
+  if (!r1 || r1.t_ms <= r0.t_ms || r1.t_ms - r0.t_ms > 1000) return r0;
   var a = Math.max(0, Math.min(1, (t - r0.t_ms) / (r1.t_ms - r0.t_ms)));
-  var xy = {};
-  Object.keys(r0.xy || {}).forEach(function (tid) {
-    var p0 = r0.xy[tid], p1 = r1.xy && r1.xy[tid];
-    xy[tid] = p1 ? [p0[0] + (p1[0] - p0[0]) * a, p0[1] + (p1[1] - p0[1]) * a] : p0;
+  var nextBoxes = {};
+  (r1.boxes || []).forEach(function (b) { nextBoxes[b[0]] = b; });
+  var boxes = (r0.boxes || []).map(function (b0) {
+    var b1 = nextBoxes[b0[0]];
+    if (!b1) return b0;
+    return [b0[0], b0[1] + (b1[1] - b0[1]) * a, b0[2] + (b1[2] - b0[2]) * a,
+            b0[3] + (b1[3] - b0[3]) * a, b0[4] + (b1[4] - b0[4]) * a, b0[5]];
   });
-  var bm = r0.ball_m && r1.ball_m
+  var ball = r0.ball && r1.ball
+    ? [r0.ball[0] + (r1.ball[0] - r0.ball[0]) * a, r0.ball[1] + (r1.ball[1] - r0.ball[1]) * a,
+       r0.ball[2] + (r1.ball[2] - r0.ball[2]) * a, r0.ball[3] + (r1.ball[3] - r0.ball[3]) * a]
+    : r0.ball;
+  var xy = {};
+  if (r0.calibrated && r1.calibrated) {
+    Object.keys(r0.xy || {}).forEach(function (tid) {
+      var p0 = r0.xy[tid], p1 = r1.xy && r1.xy[tid];
+      xy[tid] = p1 ? [p0[0] + (p1[0] - p0[0]) * a, p0[1] + (p1[1] - p0[1]) * a] : p0;
+    });
+  } else {
+    xy = r0.xy || {};
+  }
+  var bm = r0.calibrated && r1.calibrated && r0.ball_m && r1.ball_m
     ? [r0.ball_m[0] + (r1.ball_m[0] - r0.ball_m[0]) * a, r0.ball_m[1] + (r1.ball_m[1] - r0.ball_m[1]) * a]
     : r0.ball_m;
   var trail = [];
@@ -94,20 +113,19 @@ function interpolateStudioFrame(t) {
     if (D.timeline[i] && D.timeline[i].ball_m) trail.push(D.timeline[i].ball_m);
   }
   if (bm) trail.push(bm);
-  return Object.assign({}, r0, { xy: xy, ball_m: bm, ball_trail: trail });
+  return Object.assign({}, r0, { boxes: boxes, ball: ball, xy: xy, ball_m: bm, ball_trail: trail });
 }
 
 function draw() {
-  var t = video.currentTime * 1000, k = C.frameAt(D.timeline, t);
+  var t = video.currentTime * 1000;
   var width = video.videoWidth || D.meta.width, height = video.videoHeight || D.meta.height;
   if (over.width !== width) over.width = width;
   if (over.height !== height) over.height = height;
   var sx = over.width / D.meta.width, sy = over.height / D.meta.height, ctx = over.getContext("2d");
   ctx.clearRect(0, 0, over.width, over.height);
-  var fr = k >= 0 ? D.timeline[k] : null;
-  if (fr && t - fr.t_ms >= 400) fr = null;
+  var fr = interpolateStudioFrame(t);
   if (tracking && fr) {
-    fr.boxes.forEach(function (b) {
+    (fr.boxes || []).forEach(function (b) {
       var lab = b[5]; if (lab === "hors" && !$("showOut").checked) return;
       var color = C.teamColor(lab);
       ctx.save();
@@ -122,7 +140,7 @@ function draw() {
       ctx.beginPath(); ctx.arc((b[0] + b[2]) / 2 * sx, (b[1] + b[3]) / 2 * sy, 9, 0, 7); ctx.stroke(); }
   }
   $("calib").textContent = fr?.calibrated ? "Image recalée sur le terrain" : "Terrain non recalé à cet instant (couleurs d’équipes indicatives en pointillés).";
-  drawPitch(interpolateStudioFrame(t));
+  drawPitch(fr);
   live(t);
 }
 
@@ -145,6 +163,24 @@ function updatePlayback() {
   nextFrame();
 }
 $("play").onclick = function () { if (video.paused) void play(); else video.pause(); };
+$("fullscreenBtn").onclick = function () {
+  var stage = $("playerStage");
+  if (document.fullscreenElement === stage) void document.exitFullscreen();
+  else if (stage.requestFullscreen) void stage.requestFullscreen();
+};
+document.addEventListener("fullscreenchange", function () {
+  var stage = $("playerStage"), inner = $("playerInner");
+  if (document.fullscreenElement === video && stage.requestFullscreen) {
+    void document.exitFullscreen().then(function () { return stage.requestFullscreen(); });
+    return;
+  }
+  var fs = document.fullscreenElement === stage;
+  $("fullscreenBtn").textContent = fs ? "Quitter plein écran" : "Plein écran";
+  inner.style.aspectRatio = fs ? (D.meta.width + " / " + D.meta.height) : "";
+  inner.style.maxHeight = fs ? "100vh" : "";
+  inner.style.width = fs ? "auto" : "100%";
+  draw();
+});
 $("tracking").onclick = function () {
   tracking = !tracking;
   $("tracking").setAttribute("aria-pressed", String(tracking));

@@ -13,8 +13,16 @@ import cv2
 import numpy as np
 
 from eav.calibration import VenueMap
-from eav.detect import Detection, Detector, scale_detection, sliding_windows, suppress_overlaps
-from eav.detect_worker import PitchSpec, run_detect
+from eav.detect import (
+    Detection,
+    Detector,
+    overlapping_quadrants,
+    panoramic_strips,
+    scale_detection,
+    sliding_windows,
+    suppress_overlaps,
+)
+from eav.detect_worker import PitchSpec, landmarks_to_frames, run_detect
 from eav.geometry import project_to_pitch
 from eav.ingest import probe
 from eav.track import bytetrack_available, tracks_to_table
@@ -61,6 +69,10 @@ class BatchedDetector(Detector):
         self.inference_wall_s = 0.0
         self.sample = set(options.get("annotated_frames", []))
         self.predictions = {}
+        self._last_ball_center: tuple[float, float] | None = None
+        self._last_ball_vel: tuple[float, float] = (0.0, 0.0)
+        self._last_ball_frame: int | None = None
+        self._missed_ball_streak = 0
 
     def load(self):
         """Réutilise les poids sur les invocations successives du même processus."""
@@ -90,21 +102,22 @@ class BatchedDetector(Detector):
         self.roi_fraction += (region[2] - region[0]) * (region[3] - region[1]) / (width * height)
         return region, polygon
 
-    def _predict(self, items):
+    def _predict(self, items, threshold=None):
         import torch
 
         for offset in range(0, len(items), self.batch_size):
-            yield from self._predict_chunk(items[offset:offset + self.batch_size], torch)
+            yield from self._predict_chunk(items[offset:offset + self.batch_size], torch, threshold=threshold)
 
-    def _predict_chunk(self, items, torch):
+    def _predict_chunk(self, items, torch, threshold=None):
         images = [np.ascontiguousarray(image[:, :, ::-1]) for _, image in items]
+        conf_threshold = self.conf if threshold is None else threshold
         start, finish = (torch.cuda.Event(enable_timing=True) for _ in range(2))
         wall = time.monotonic()
         start.record()
         try:
             with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16,
                                                       enabled=self.precision == "fp16"):
-                predictions = self._model.predict(images, threshold=self.conf, include_source_image=False)
+                predictions = self._model.predict(images, threshold=conf_threshold, include_source_image=False)
         except torch.cuda.OutOfMemoryError:
             if len(items) == 1:
                 raise
@@ -122,32 +135,41 @@ class BatchedDetector(Detector):
         self.inference_wall_s += time.monotonic() - wall
         torch.cuda.empty_cache()
         middle = len(items) // 2
-        yield from self._predict_chunk(items[:middle], torch)
-        yield from self._predict_chunk(items[middle:], torch)
+        yield from self._predict_chunk(items[:middle], torch, threshold=threshold)
+        yield from self._predict_chunk(items[middle:], torch, threshold=threshold)
 
     def infer_batch(self, frames, indices=None, start_index=0):
-        """Restaure les coordonnées d'origine et fusionne les tuiles par image et classe."""
+        """Restaure les coordonnées d'origine, découpe panoramiques et retrouve le ballon."""
         self.load()
         if indices is None:
             indices = range(start_index, start_index + len(frames))
-        first_pass, tiles, found = [], [], defaultdict(list)
+        first_pass, tiles, crops_meta, found = [], [], {}, defaultdict(list)
         for index, frame in zip(indices, frames, strict=True):
             (x0, y0, x1, y1), polygon = self._region(frame, index)
             crop = frame[y0:y1, x0:x1]
-            first_pass.append(((index, x0, y0), crop))
+            ch, cw = crop.shape[:2]
+            is_pano = cw >= 2.1 * max(1, ch)
+            crops_meta[index] = (crop, x0, y0, polygon, is_pano)
+            if is_pano:
+                for left, top, right, bottom in panoramic_strips(cw, ch):
+                    first_pass.append(((index, x0 + left, y0 + top), crop[top:bottom, left:right]))
+            else:
+                first_pass.append(((index, x0, y0), crop))
             if (self.enable_tiles and self.frames_seen % self.tile_every == 0
                     and (polygon is not None or not self.tiles_require_roi)):
                 tiles.append((index, crop, x0, y0, polygon))
             self.frames_seen += 1
-        for (index, x, y), d in self._predict(first_pass):
-            d.frame = index
-            found[index].append(scale_detection(d, 1, 1, x, y))
-        active = []
+        if first_pass:
+            for (index, x, y), d in self._predict(first_pass):
+                d.frame = index
+                found[index].append(scale_detection(d, 1, 1, x, y))
+        active, scheduled_tiles = [], set()
         for index, crop, x0, y0, polygon in tiles:
             first = found[index]
             sizes = [d.y2 - d.y1 for d in first if d.cls == "player"]
             if sizes and np.median(sizes) >= 40 and any(d.cls == "ball" for d in first):
                 continue
+            scheduled_tiles.add(index)
             for left, top, right, bottom in dict.fromkeys(sliding_windows(crop.shape[1], crop.shape[0])):
                 if (left, top, right, bottom) == (0, 0, crop.shape[1], crop.shape[0]):
                     continue
@@ -161,12 +183,55 @@ class BatchedDetector(Detector):
                         continue
                 active.append(((index, x0 + left, y0 + top), crop[top:bottom, left:right]))
         self.tiles_sent += len(active)
-        for (index, x, y), d in self._predict(active):
-            d.frame = index
-            found[index].append(scale_detection(d, 1, 1, x, y))
+        if active:
+            for (index, x, y), d in self._predict(active):
+                d.frame = index
+                found[index].append(scale_detection(d, 1, 1, x, y))
+        # Passe ciblée pour retrouver un ballon de petite taille lorsque les tuiles ne l'ont pas vu.
+        ball_recovery = []
+        for index in indices:
+            cur = found[index]
+            if any(d.cls == "ball" for d in cur):
+                continue
+            crop, x0, y0, polygon, is_pano = crops_meta[index]
+            if polygon is None and self.tiles_require_roi:
+                continue
+            ch, cw = crop.shape[:2]
+            if self._last_ball_center is not None and self._missed_ball_streak < 10:
+                df = max(1, index - self._last_ball_frame) if self._last_ball_frame is not None else 1
+                vx, vy = self._last_ball_vel
+                cx = self._last_ball_center[0] - x0 + max(-180.0, min(180.0, vx * df))
+                cy = self._last_ball_center[1] - y0 + max(-120.0, min(120.0, vy * df))
+                tw = max(320, round(cw / (2.6 if is_pano else 1.85)))
+                th = max(240, round(ch / (1.35 if is_pano else 1.85)))
+                left = max(0, min(cw - min(cw, tw), round(cx - tw / 2)))
+                top = max(0, min(ch - min(ch, th), round(cy - th / 2)))
+                ball_recovery.append(((index, x0 + left, y0 + top), crop[top:min(ch, top + th), left:min(cw, left + tw)]))
+            elif index not in scheduled_tiles and self._missed_ball_streak % 2 == 0:
+                for left, top, right, bottom in (panoramic_strips(cw, ch) if is_pano else overlapping_quadrants(cw, ch)):
+                    ball_recovery.append(((index, x0 + left, y0 + top), crop[top:bottom, left:right]))
+        if ball_recovery:
+            ball_conf = min(float(self.conf), 0.22)
+            for (index, x, y), d in self._predict(ball_recovery, threshold=ball_conf):
+                if d.cls == "ball":
+                    d.frame = index
+                    found[index].append(scale_detection(d, 1, 1, x, y))
         output = []
         for index in indices:
             detections = suppress_overlaps(found[index])
+            balls = [d for d in detections if d.cls == "ball"]
+            if balls:
+                best_ball = max(balls, key=lambda b: b.conf)
+                cx = (best_ball.x1 + best_ball.x2) / 2.0
+                cy = (best_ball.y1 + best_ball.y2) / 2.0
+                if self._last_ball_center is not None and self._last_ball_frame is not None and index > self._last_ball_frame:
+                    dt = index - self._last_ball_frame
+                    self._last_ball_vel = ((cx - self._last_ball_center[0]) / dt, (cy - self._last_ball_center[1]) / dt)
+                self._last_ball_center = (cx, cy)
+                self._last_ball_frame = index
+                self._missed_ball_streak = 0
+            else:
+                self._missed_ball_streak += 1
             if index in self.sample:
                 self.predictions[index] = [asdict(d) for d in detections]
             output.extend(detections)
@@ -246,9 +311,12 @@ def analyze(source: Path, output: Path, options: dict) -> dict:
     pitch = PitchSpec(strategy="polygon", polygon=polygon, reference_ms=options.get("reference_ms", 0),
                       fixed_camera=options.get("camera") == "fixed") if polygon else None
     venue_map = VenueMap.from_json(options["venue_map"]) if options.get("venue_map") else None
+    raw_landmarks = options.get("landmarks") or None
+    landmarks = (landmarks_to_frames(raw_landmarks, fps=fps, reference_ms=int(options.get("reference_ms") or 0))
+                 if raw_landmarks else None)
     result = run_detect(source, output, detector=detector, pitch=pitch,
                         step_fps=max(1, min(15, float(options.get("sample_fps", 5)))),
-                        venue_map=venue_map, landmarks=options.get("landmarks"),
+                        venue_map=venue_map, landmarks=landmarks,
                         match_format=options.get("match_format"))
     project_fixed(result, detector, options, info)
     if options.get("web_results"):

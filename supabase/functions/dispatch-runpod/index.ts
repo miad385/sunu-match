@@ -163,6 +163,7 @@ Deno.serve(async (req) => {
     const isWebhook = url.searchParams.get('action') === 'webhook'
     let action: 'dispatch' | 'poll' = 'dispatch'
     let jobId = 0
+    let requestedSampleFps: 5 | 10 = 10
 
     if (isWebhook) {
       jobId = Number(url.searchParams.get('jobId'))
@@ -191,6 +192,7 @@ Deno.serve(async (req) => {
       action = body?.action === 'poll' ? 'poll' : 'dispatch'
       jobId = Number(body?.jobId)
       if (!Number.isFinite(jobId) || jobId <= 0) return json({ error: 'jobId invalide' }, 400)
+      requestedSampleFps = body?.sampleFps === 5 ? 5 : 10
     }
 
     const apiKey = clean(Deno.env.get('RUNPOD_API_KEY'))
@@ -225,10 +227,12 @@ Deno.serve(async (req) => {
       .eq('job_id', jobId)
       .maybeSingle()
 
-    const attemptPrefix = `netlify/jobs/${job.id}/${job.attempts}/`
+    let attempt = Number(job.attempts || 0)
+    let attemptPrefix = `netlify/jobs/${job.id}/${attempt}/`
 
     if (action === 'dispatch') {
-      if (disp?.remote_id) {
+      const canRerun = job.status === 'done' || job.status === 'failed'
+      if (disp?.remote_id && !canRerun) {
         return json({
           ok: true,
           jobId: job.id,
@@ -237,6 +241,10 @@ Deno.serve(async (req) => {
           jobStatus: job.status,
           alreadyDispatched: true,
         })
+      }
+      if (canRerun) {
+        attempt += 1
+        attemptPrefix = `netlify/jobs/${job.id}/${attempt}/`
       }
 
       const { data: rec, error: recErr } = await serviceClient
@@ -270,29 +278,79 @@ Deno.serve(async (req) => {
         return json({ error: 'Aucune vidéo R2 ou proxy disponible pour cette tâche.' }, 400)
       }
 
-      const [{ data: match }, { data: cal }] = await Promise.all([
-        serviceClient.from('matches').select('format, pitch_profiles(length_m, width_m)').eq('id', job.match_id).maybeSingle(),
+      const [{ data: match }, { data: cal }, { data: recCal }] = await Promise.all([
+        serviceClient
+          .from('matches')
+          .select('format, venue_pitch_id, camera_spot_id, pitch_profiles(length_m, width_m, marking)')
+          .eq('id', job.match_id)
+          .maybeSingle(),
         serviceClient
           .from('pitch_calibrations')
           .select('strategy, polygon, reference_ms')
           .eq('recording_id', job.recording_id)
           .maybeSingle(),
+        serviceClient
+          .from('recording_calibrations')
+          .select('landmarks, reference_ms')
+          .eq('recording_id', job.recording_id)
+          .maybeSingle(),
       ])
+
+      const landmarks = Array.isArray(recCal?.landmarks) ? recCal.landmarks : []
+      let venueMap: Record<string, unknown> | null = null
+      const venuePitchId = (match as { venue_pitch_id?: string | null } | null)?.venue_pitch_id
+      if (venuePitchId) {
+        const { data: vp } = await serviceClient
+          .from('venue_pitches')
+          .select('field_id, polygon_m')
+          .eq('id', venuePitchId)
+          .maybeSingle()
+        const fieldId = (vp as { field_id?: string } | null)?.field_id
+        if (vp && fieldId) {
+          const { data: vf } = await serviceClient
+            .from('venue_fields')
+            .select('length_m, width_m, marking_template, custom_lines')
+            .eq('id', fieldId)
+            .maybeSingle()
+          if (vf) {
+            venueMap = {
+              length_m: Number((vf as { length_m: number }).length_m),
+              width_m: Number((vf as { width_m: number }).width_m),
+              marking_template: (vf as { marking_template?: string }).marking_template ?? 'full_11',
+              custom_lines: (vf as { custom_lines?: unknown }).custom_lines ?? [],
+              pitch_polygon_m: (vp as { polygon_m?: unknown }).polygon_m ?? [],
+            }
+          }
+        }
+      } else if (landmarks.length >= 4 && match?.pitch_profiles) {
+        const pp = match.pitch_profiles as { length_m?: number; width_m?: number; marking?: string }
+        const lm = Number(pp.length_m || 105)
+        const wm = Number(pp.width_m || 68)
+        venueMap = {
+          length_m: lm,
+          width_m: wm,
+          marking_template: pp.marking === 'half' ? 'half_pitch' : pp.marking === 'none' ? 'none' : 'full_11',
+          pitch_polygon_m: [[0, 0], [wm, 0], [wm, lm], [0, lm]],
+        }
+      }
 
       const fixed = rec.capture_profile === 'fixed_wide'
       const polygon = cal?.strategy === 'polygon' ? cal.polygon : null
+      const sampleFps = typeof requestedSampleFps === 'number' ? requestedSampleFps : 10
       const options = {
         precision: 'fp16',
-        sample_fps: 5,
+        sample_fps: sampleFps,
         web_results: true,
         camera: fixed ? 'fixed' : 'moving',
         polygon,
+        venue_map: venueMap,
+        landmarks: landmarks.length ? landmarks : null,
         roi: true,
-        tiles: fixed && Boolean(polygon),
-        tiles_require_roi: true,
-        tile_every: 3,
-        batch_size: 4,
-        reference_ms: cal?.reference_ms ?? 0,
+        tiles: true,
+        tiles_require_roi: false,
+        tile_every: 2,
+        batch_size: 8,
+        reference_ms: recCal?.reference_ms ?? cal?.reference_ms ?? 0,
         pitch: match?.pitch_profiles ?? {},
         match_format: match?.format ?? '11v11',
       }
@@ -349,8 +407,10 @@ Deno.serve(async (req) => {
         .update({
           status: 'running',
           provider: 'runpod',
+          attempts: attempt,
           error: null,
           started_at: new Date().toISOString(),
+          finished_at: null,
           locked_until: new Date(Date.now() + 4 * 3600_000).toISOString(),
         })
         .eq('id', job.id)

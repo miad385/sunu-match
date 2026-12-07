@@ -28,3 +28,23 @@ def test_tuiles_attendent_roi_stable(monkeypatch):
     detector.infer_batch([np.zeros((720, 1280, 3), dtype=np.uint8)], [0])
     assert detector.frames_seen == 1
     assert detector.tiles_sent == 0
+
+
+def test_panoramique_et_recuperation_ballon(monkeypatch):
+    """Un flux panoramique est découpé et le ballon déclenche une passe ciblée basse confiance."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "runpod"))
+    from engine import BatchedDetector
+
+    seen_calls = []
+    detector = BatchedDetector({"tiles": False, "tiles_require_roi": False}, Path("fixture"), 25)
+    monkeypatch.setattr(detector, "load", lambda: None)
+
+    def fake_predict(items, threshold=None):
+        seen_calls.append((len(items), threshold))
+        return iter(())
+
+    monkeypatch.setattr(detector, "_predict", fake_predict)
+    detector.infer_batch([np.zeros((720, 1920, 3), dtype=np.uint8)], [0])
+    # 1 passe principale + 1 passe ballon à <= 0.22
+    assert len(seen_calls) == 2
+    assert seen_calls[1][1] <= 0.22
