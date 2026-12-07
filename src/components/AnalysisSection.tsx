@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { downloadFresh } from '../lib/freshStorage'
 import {
   calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, metaCoverage, parseSlice, sliceFile, statsAt, teamColor,
   type AnalysisMeta, type Side, type TimelineRow,
@@ -592,7 +593,7 @@ export function AnalysisSection({
       const prefix = `${matchId}/${recordingId}/analyse`
       for (let i = 0; i < Math.min(3, meta.timeline.files.length); i++) {
         const file = meta.timeline.files[i] || sliceFile(i)
-        const { data } = await supabase.storage.from('proxies').download(`${prefix}/${file}`)
+        const data = await downloadFresh('proxies', `${prefix}/${file}`)
         if (!data) continue
         const parsed = parseSlice(JSON.parse(await data.text()))
         const found = parsed.find((r) => r.b?.some((b) => b[0] === trackId))

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { supabase } from './supabase'
+import { downloadFresh } from './freshStorage'
 import { parseMeta, parseSlice, sliceFile, sliceIndexFor, type AnalysisMeta, type TimelineRow } from './analysis'
 
 export type AnalysisState = 'loading' | 'absent' | 'ready'
@@ -23,9 +23,9 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
     pending.current = new Set()
     void (async () => {
       try {
-        const { data, error } = await supabase.storage.from('proxies').download(`${prefix}/meta.json`)
+        const data = await downloadFresh('proxies', `${prefix}/meta.json`)
         if (!active) return
-        if (error || !data) { setState('absent'); return }
+        if (!data) { setState('absent'); return }
         const parsed = parseMeta(JSON.parse(await data.text()))
         if (!active) return
         setMeta(parsed)
@@ -42,7 +42,7 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
     if (!meta.timeline.files.includes(sliceFile(index))) return
     pending.current.add(index)
     try {
-      const { data } = await supabase.storage.from('proxies').download(`${prefix}/${sliceFile(index)}`)
+      const data = await downloadFresh('proxies', `${prefix}/${sliceFile(index)}`)
       slices.current.set(index, data ? parseSlice(JSON.parse(await data.text())) : [])
     } catch {
       slices.current.set(index, [])

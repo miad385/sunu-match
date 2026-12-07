@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { downloadFresh } from '../lib/freshStorage'
 import { startDetection } from '../lib/cloudDispatch'
 import { deleteDraft } from '../lib/fieldDraft'
 import { isValidFarLine, isValidPolygon, type CalibrationStrategy } from '../lib/pitchPolygon'
@@ -174,7 +175,7 @@ export async function fetchRecordingProgress(recordingId: string, matchId: strin
 /** Télécharge le résumé JSON léger produit par la détection. */
 export async function fetchDetectSummary(matchId: string, recordingId: string): Promise<DetectSummary | null> {
   try {
-    const { data } = await supabase.storage.from('proxies').download(`${matchId}/${recordingId}/summary.json`)
+    const data = await downloadFresh('proxies', `${matchId}/${recordingId}/summary.json`)
     if (!data) return null
     return parseDetectSummary(JSON.parse(await data.text()))
   } catch {
