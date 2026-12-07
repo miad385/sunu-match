@@ -1,5 +1,11 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**07/12/2026 (nuit+) — Calibration panoramique en 1 étape & Sous-lot 3B (Clubs, Stades Domicile & Recruteurs B2B).**
+- **Calibration panoramique / fixe en 1 étape** (`c8629b3`) : `PitchCalibration.tsx` masque `Début / Milieu / Fin` sur caméra fixe / 180°, `LandmarkEditor.tsx` calcule et sauvegarde automatiquement `pitch_calibrations` + `recording_calibrations` en 1 clic (`deriveNormalizedPitchPolygon`), et `worker/src/eav/calibration.py` verrouille les repères uniques dès la frame `0` (`_static_locked`) sans dérive optique.
+- **Sous-lot 3B (Clubs, Stades & Recruteurs)** : migration `0028_clubs_venues_scout.sql` appliquée en base (`update_org_club_settings`, `scout_players` opt-in adultes stricts, `my_club_match_presets`), gestion stade domicile/couleurs dans `Spaces.tsx`, pré-remplissage Club/Domicile/Extérieur dans `NewMatch.tsx` + `fieldDraft.ts`, et annuaire `/recruteurs` (`Recruiters.tsx`).
+- **Tests vérifiés** : `eslint` + `tsc --noEmit` + `vite build` (`VITE_ENABLE_LOCAL_ADMIN=false`, zéro fuite) + `vitest` local (`19` fichiers / `91` tests) + RLS live (`tests/rls.spec.ts`, `52/52` verts).
+- **Prochaine étape** : Prêt pour la suite Phase 3 (Live Streaming Cloudflare Stream & Monétisation B2B / Crédits) ou recette terrain alpha.
+
 **07/12/2026 (nuit) — Calibration panoramique / Sans-Veo & Sous-lot 3A (Profil Joueur + Rôle Arbitre).**
 - **Panoramique & multi-caméras** : `src/lib/landmarks.ts` + `src/components/LandmarkEditor.tsx` supportent désormais les caméras fixes standard **et** les caméras panoramiques 180° / grand angle (projection cylindrique courbe + sélecteur `Auto` / `Panoramique / 180°` / `Normale`), sans aucune mention du concurrent « Veo » dans l'interface publique ou privée.
 - **Sous-lot 3A (Profils & Arbitrage)** : migration `0027_profiles_and_referee.sql` appliquée en base (`record_referee_event`, `referee_validate_match`, `can_read_match` + `match_staff`, `my_role_level` pour invitations arbitre), page `/profil` (`src/routes/Profile.tsx`), intégration `/espaces` (`src/routes/Spaces.tsx`), et `RefereePanel` (`src/components/RefereePanel.tsx`) sur `Match.tsx`.

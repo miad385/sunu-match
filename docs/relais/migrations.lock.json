@@ -26,11 +26,12 @@
     "0024_notifications.sql": "78e08f866133467dfee5189e53f1b983ce492f5b05cb3c61321ae8e62eff4a2b",
     "0025_alpha_security_hardening.sql": "03ba0b0ba01382ade0e8e51b93725f4d8df77ecbe868954f9957f54d5a74ea6f",
     "0026_player_tags_claim.sql": "22ca624f501ea08f42b1c3d0d2f2019d37196c3d7f0be7e84594b1084c01a2af",
-    "0027_profiles_and_referee.sql": "d4c6938d9dad489788c000f5cb72dcccc743ec3da616119841517e6db0f740f4"
+    "0027_profiles_and_referee.sql": "d4c6938d9dad489788c000f5cb72dcccc743ec3da616119841517e6db0f740f4",
+    "0028_clubs_venues_scout.sql": "93c4267f908d420720d8a74400304d781fd5446c81d987b9cffbd083ed0ea5f5"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 28,
-    "tests/rls.spec.ts": 51,
+    "tests/rls.spec.ts": 52,
     "worker/tests/test_events.py": 12,
     "worker/tests/test_geometry.py": 12,
     "worker/tests/test_ingest.py": 7,
@@ -74,7 +75,8 @@
     "tests/match-stepper.spec.ts": 4,
     "tests/player-tag.spec.ts": 4,
     "tests/video-export.spec.ts": 3,
-    "tests/profile-referee.spec.ts": 2
+    "tests/profile-referee.spec.ts": 2,
+    "tests/club-scout.spec.ts": 1
   },
-  "updated_at": "2026-12-07T17:02:20.914Z"
+  "updated_at": "2026-12-07T17:23:43.483Z"
 }

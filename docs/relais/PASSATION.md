@@ -1,5 +1,15 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (nuit+) — Calibration panoramique en 1 étape & Sous-lot 3B (Clubs, Stades Domicile & Recruteurs B2B) (Antigravity)
+
+- **Calibration panoramique 180° / fixe en 1 étape** (`c8629b3`) :
+  - `src/lib/landmarks.ts`, `src/components/PitchCalibration.tsx`, `src/components/LandmarkEditor.tsx`, `src/routes/Match.tsx` : suppression de la saisie redondante (`Début / Milieu / Fin` masqués automatiquement sur caméra panoramique / fixe ; ouverture directe en mode 180° et sauvegarde **tout-en-un** dérivant `pitch_calibrations` depuis les 4 repères 2D via `deriveNormalizedPitchPolygon`).
+  - `worker/src/eav/calibration.py` : ancrage statique verrouillé dès la frame `0` lorsqu’une caméra panoramique / fixe reçoit 1 jeu de repères manuels (`_static_locked`), sans dérive du flux optique.
+- **Sous-lot 3B — Clubs, Stades Domicile/Extérieur & Annuaire Recruteurs B2B opt-in** :
+  - `supabase/migrations/0028_clubs_venues_scout.sql` : appliquée sur Supabase `vxhxqqcsumbnazxourqe` (colonnes `home_venue_id`, `home_pitch_id`, `primary_color`, `secondary_color` sur `organizations` ; RPC `update_org_club_settings`, `scout_players` excluant strictement tout mineur et tout profil sans `recruiter_opt_in = true`, et `my_club_match_presets`).
+  - `src/services/clubScoutService.ts`, `src/routes/Recruiters.tsx`, `src/routes/Spaces.tsx`, `src/routes/NewMatch.tsx`, `src/lib/fieldDraft.ts`, `src/App.tsx` : gestion club & stade domicile dans `/espaces`, pré-remplissage Club / Domicile / Extérieur / Compétition / Stade dans `/match/nouveau`, et route protégée `/recruteurs`.
+- **Vérification** : `eslint`, `tsc --noEmit`, `vite build` (`VITE_ENABLE_LOCAL_ADMIN=false`, zéro fuite admin dans `dist/assets/*.js`), `vitest` local (`19` fichiers / `91` tests dont `tests/club-scout.spec.ts`), `tests/rls.spec.ts` (`52/52` dont `0028 · Clubs, Stades & Recruteurs`).
+
 ## 07/12/2026 (nuit) — Panoramique / Sans-Veo & Sous-lot 3A (Profil Joueur + Rôle & Console Arbitre) (Antigravity)
 
 - **Calibration panoramique / 180° et nettoyage concurrent (« Veo » retiré)** :
