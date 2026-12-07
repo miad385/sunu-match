@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import {
-  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, frameAt, metaCoverage, statsAt, teamColor,
+  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, metaCoverage, statsAt, teamColor,
   type AnalysisMeta, type Side, type TimelineRow,
 } from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
@@ -61,28 +61,6 @@ function drawOverlay(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: Timelin
 type HeatSelection = '' | 'AB' | Side
 type TeamFilter = 'all' | Side
 
-/** Interpole linéairement les positions joueurs et ballon entre deux instants de la timeline (60 FPS). */
-function interpolateRow(rows: TimelineRow[], tMs: number): TimelineRow | null {
-  const k = frameAt(rows, tMs)
-  if (k < 0) return null
-  const r0 = rows[k]
-  if (tMs - r0.t >= 600) return null
-  const r1 = rows[k + 1]
-  if (!r1 || !r1.c || r1.t <= r0.t || r1.t - r0.t > 1000) return r0
-  const alpha = Math.max(0, Math.min(1, (tMs - r0.t) / (r1.t - r0.t)))
-  const p: Record<string, [number, number]> = {}
-  for (const [tid, pos0] of Object.entries(r0.p ?? {})) {
-    const pos1 = r1.p?.[tid]
-    p[tid] = pos1
-      ? [pos0[0] + (pos1[0] - pos0[0]) * alpha, pos0[1] + (pos1[1] - pos0[1]) * alpha]
-      : pos0
-  }
-  const om: [number, number] | undefined = r0.om && r1.om
-    ? [r0.om[0] + (r1.om[0] - r0.om[0]) * alpha, r0.om[1] + (r1.om[1] - r0.om[1]) * alpha]
-    : r0.om
-  return { ...r0, p, om }
-}
-
 function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineRow | null,
   heat: HeatSelection, team2d: TeamFilter, groundMetrics: boolean, ballTrail: [number, number][] = []) {
   const ctx = canvas.getContext('2d')
@@ -138,10 +116,12 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWri
 }) {
   const [reload, setReload] = useState(0)
   const { state, meta, rowsAt } = useAnalysis(matchId, recordingId, `${String(version)}:${reload}`)
+  const stageRef = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
   const radar = useRef<HTMLCanvasElement>(null)
   const [src, setSrc] = useState<string | null>(null)
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [nowS, setNowS] = useState(0)
   const [showTracking, setShowTracking] = useState(true)
   const [showOut, setShowOut] = useState(false)
@@ -180,14 +160,13 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWri
       const t = (video.current?.currentTime ?? 0) * 1000
       const rows = rowsAt(t)
       const k = frameAt(rows, t)
-      const rawRow = k >= 0 && t - rows[k].t < 600 ? rows[k] : null
-      const smoothRow = interpolateRow(rows, t)
+      const smoothRow = interpolateTimelineRow(rows, t)
       const trail: [number, number][] = []
       for (let i = Math.max(0, k - 5); i <= k; i++) {
         if (rows[i]?.om) trail.push(rows[i].om as [number, number])
       }
       if (smoothRow?.om) trail.push(smoothRow.om)
-      if (overlay.current) drawOverlay(overlay.current, meta, rawRow, showOut)
+      if (overlay.current) drawOverlay(overlay.current, meta, smoothRow, showOut)
       if (radar.current) drawRadar(radar.current, meta, smoothRow, heat, team2d, cov.groundMetrics, trail)
       const s = Math.floor(t / 1000)
       if (s !== lastS) { lastS = s; setNowS(s) }
@@ -196,6 +175,31 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWri
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   }, [meta, rowsAt, showOut, heat, team2d])
+
+  useEffect(() => {
+    const onFsChange = () => {
+      // Si l'utilisateur déclenche le plein écran natif du <video>, on bascule sur le conteneur avec overlay.
+      if (document.fullscreenElement && document.fullscreenElement === video.current && stageRef.current) {
+        void document.exitFullscreen().then(() => stageRef.current?.requestFullscreen()).catch(() => undefined)
+        return
+      }
+      setIsFullscreen(document.fullscreenElement === stageRef.current)
+    }
+    document.addEventListener('fullscreenchange', onFsChange)
+    return () => document.removeEventListener('fullscreenchange', onFsChange)
+  }, [])
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement === stageRef.current) {
+        await document.exitFullscreen()
+      } else if (stageRef.current?.requestFullscreen) {
+        await stageRef.current.requestFullscreen()
+      }
+    } catch {
+      // Ignorer si l'API plein écran est bloquée par le navigateur.
+    }
+  }
 
   if (state === 'loading') return <p className="text-sm text-white/60">Chargement de l’analyse…</p>
   if (state === 'absent' || !meta) return <>{fallback}</>
@@ -266,18 +270,38 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWri
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start lg:gap-5">
         <div className="space-y-3">
-          <div className="relative overflow-hidden rounded-2xl border border-line bg-black">
+          <div
+            ref={stageRef}
+            className="relative flex items-center justify-center overflow-hidden rounded-2xl border border-line bg-black"
+          >
             {src
-              ? <video ref={video} src={src} controls playsInline preload="metadata" className="block w-full"
-                  onError={() => setVideoError(true)} />
-              : <p className="grid aspect-video place-items-center px-3 text-center text-sm text-white/70">
+              ? <div
+                  className="relative w-full max-h-full"
+                  style={isFullscreen ? { aspectRatio: `${meta.meta.width} / ${meta.meta.height}`, maxWidth: '100%', maxHeight: '100vh', width: 'auto' } : undefined}
+                >
+                  <video
+                    ref={video}
+                    src={src}
+                    controls
+                    controlsList="nofullscreen"
+                    disablePictureInPicture
+                    playsInline
+                    preload="metadata"
+                    className="block h-full w-full"
+                    onError={() => setVideoError(true)}
+                  />
+                  {showTracking && <canvas ref={overlay} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />}
+                </div>
+              : <p className="grid aspect-video w-full place-items-center px-3 text-center text-sm text-white/70">
                   {videoError ? 'Aperçu vidéo indisponible.' : 'Chargement de l’aperçu vidéo…'}
                 </p>}
-            {showTracking && <canvas ref={overlay} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />}
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className="btn-ghost" aria-pressed={showTracking}
               onClick={() => setShowTracking((visible) => !visible)}>Suivi des joueurs</button>
+            <button type="button" className="btn-ghost" onClick={() => { void toggleFullscreen() }}>
+              {isFullscreen ? 'Quitter plein écran' : 'Plein écran'}
+            </button>
             {showTracking && <label className="flex items-center gap-2 text-sm text-white/70">
               <input type="checkbox" checked={showOut} onChange={(e) => setShowOut(e.target.checked)} />
               Personnes hors du match

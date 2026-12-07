@@ -245,3 +245,51 @@ export function calibLabel(m: string | null | undefined): string {
 export const EVENT_NAMES: Record<string, string> = {
   pass: 'Passe', pass_failed: 'Passe perdue', shot: 'Tir', goal: 'But', pic_sonore: 'Pic sonore',
 }
+
+/**
+ * Interpole linéairement les boîtes vidéo (joueurs + ballon) et les coordonnées 2D
+ * entre deux images analysées afin de garder le suivi calé sur la vidéo à 60 FPS.
+ */
+export function interpolateTimelineRow(rows: TimelineRow[], tMs: number): TimelineRow | null {
+  const k = frameAt(rows, tMs)
+  if (k < 0) return null
+  const r0 = rows[k]
+  if (tMs - r0.t >= 450) return null
+  const r1 = rows[k + 1]
+  if (!r1 || r1.t <= r0.t || r1.t - r0.t > 1000) return r0
+  const alpha = Math.max(0, Math.min(1, (tMs - r0.t) / (r1.t - r0.t)))
+  const nextById = new Map<number, [number, number, number, number, number, string]>()
+  for (const box of r1.b ?? []) nextById.set(box[0], box)
+  const b: TimelineRow['b'] = (r0.b ?? []).map((box0) => {
+    const box1 = nextById.get(box0[0])
+    if (!box1) return box0
+    return [
+      box0[0],
+      box0[1] + (box1[1] - box0[1]) * alpha,
+      box0[2] + (box1[2] - box0[2]) * alpha,
+      box0[3] + (box1[3] - box0[3]) * alpha,
+      box0[4] + (box1[4] - box0[4]) * alpha,
+      box0[5],
+    ]
+  })
+  const o: [number, number, number, number] | undefined = r0.o && r1.o
+    ? [
+        r0.o[0] + (r1.o[0] - r0.o[0]) * alpha,
+        r0.o[1] + (r1.o[1] - r0.o[1]) * alpha,
+        r0.o[2] + (r1.o[2] - r0.o[2]) * alpha,
+        r0.o[3] + (r1.o[3] - r0.o[3]) * alpha,
+      ]
+    : r0.o
+  if (!r0.c || !r1.c) return { ...r0, b, o }
+  const p: Record<string, [number, number]> = {}
+  for (const [tid, pos0] of Object.entries(r0.p ?? {})) {
+    const pos1 = r1.p?.[tid]
+    p[tid] = pos1
+      ? [pos0[0] + (pos1[0] - pos0[0]) * alpha, pos0[1] + (pos1[1] - pos0[1]) * alpha]
+      : pos0
+  }
+  const om: [number, number] | undefined = r0.om && r1.om
+    ? [r0.om[0] + (r1.om[0] - r0.om[0]) * alpha, r0.om[1] + (r1.om[1] - r0.om[1]) * alpha]
+    : r0.om
+  return { ...r0, b, o, p, om }
+}

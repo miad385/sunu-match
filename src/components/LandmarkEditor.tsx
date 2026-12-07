@@ -11,22 +11,43 @@ import {
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const isPt = (v: unknown): v is Pt => Array.isArray(v) && v.length === 2 && num(v[0]) && num(v[1])
 
-/** Lit la carte du complexe rattachée au match (ADR-006) ; null s'il n'y en a pas. */
+/** Lit la carte du complexe rattachée au match, ou repli sur le profil du terrain (pitch_profiles). */
 async function loadVenue(matchId: string): Promise<VenueGeometry | null> {
-  const { data: m } = await supabase.from('matches').select('venue_pitch_id').eq('id', matchId).maybeSingle()
-  const pitchId = (m as { venue_pitch_id?: string | null } | null)?.venue_pitch_id
-  if (!pitchId) return null
-  const { data: pitch } = await supabase.from('venue_pitches').select('field_id, polygon_m').eq('id', pitchId).maybeSingle()
-  if (!pitch) return null
-  const { data: field } = await supabase.from('venue_fields').select('length_m, width_m, marking_template')
-    .eq('id', (pitch as { field_id: string }).field_id).maybeSingle()
-  if (!field) return null
-  const f = field as { length_m: number; width_m: number; marking_template: string | null }
-  const polygon = (pitch as { polygon_m: unknown }).polygon_m
-  return {
-    length_m: Number(f.length_m), width_m: Number(f.width_m), marking_template: f.marking_template ?? 'full_11',
-    pitch_polygon_m: Array.isArray(polygon) ? polygon.filter(isPt) : [],
+  const { data: m } = await supabase.from('matches').select('venue_pitch_id, pitch_profile_id').eq('id', matchId).maybeSingle()
+  const row = m as { venue_pitch_id?: string | null; pitch_profile_id?: string | null } | null
+  const pitchId = row?.venue_pitch_id
+  if (pitchId) {
+    const { data: pitch } = await supabase.from('venue_pitches').select('field_id, polygon_m').eq('id', pitchId).maybeSingle()
+    if (pitch) {
+      const { data: field } = await supabase.from('venue_fields').select('length_m, width_m, marking_template')
+        .eq('id', (pitch as { field_id: string }).field_id).maybeSingle()
+      if (field) {
+        const f = field as { length_m: number; width_m: number; marking_template: string | null }
+        const polygon = (pitch as { polygon_m: unknown }).polygon_m
+        return {
+          length_m: Number(f.length_m), width_m: Number(f.width_m), marking_template: f.marking_template ?? 'full_11',
+          pitch_polygon_m: Array.isArray(polygon) ? polygon.filter(isPt) : [],
+        }
+      }
+    }
   }
+  const profileId = row?.pitch_profile_id
+  if (profileId) {
+    const { data: pp } = await supabase.from('pitch_profiles').select('length_m, width_m, marking').eq('id', profileId).maybeSingle()
+    if (pp) {
+      const p = pp as { length_m: number; width_m: number; marking: string | null }
+      const lm = Number(p.length_m) || 105
+      const wm = Number(p.width_m) || 68
+      const markingTemplate = p.marking === 'half' ? 'half_pitch' : p.marking === 'none' ? 'none' : 'full_11'
+      return {
+        length_m: lm,
+        width_m: wm,
+        marking_template: markingTemplate,
+        pitch_polygon_m: [[0, 0], [wm, 0], [wm, lm], [0, lm]],
+      }
+    }
+  }
+  return null
 }
 
 /**

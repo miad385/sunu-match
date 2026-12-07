@@ -58,6 +58,7 @@ async function extractEdgeError(error: unknown): Promise<{ message: string; need
 /** Met en file Postgres puis soumet réellement le calcul à l'API RunPod Serverless via Edge Function. */
 export async function launchAndTrackRunpod(opts: {
   recordingId: string
+  sampleFps?: 5 | 10
   ensureAdmin: () => Promise<boolean>
 }): Promise<RunpodLaunchResult> {
   const ok = await opts.ensureAdmin()
@@ -71,8 +72,9 @@ export async function launchAndTrackRunpod(opts: {
     return { ok: false, message: `Erreur file RunPod : ${queueErr?.message ?? 'inconnue'}` }
   }
   const jobId = Number(jobData)
+  const sampleFps = opts.sampleFps === 5 ? 5 : 10
   const { data: dispData, error: dispErr } = await supabase.functions.invoke('dispatch-runpod', {
-    body: { action: 'dispatch', jobId },
+    body: { action: 'dispatch', jobId, sampleFps },
   })
   if (dispErr) {
     const parsed = await extractEdgeError(dispErr)

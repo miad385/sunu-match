@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  calibLabel, fmtPercent, fmtTime, fmtValue, frameAt, metaCoverage, parseMeta, parseSlice, sliceFile, sliceIndexFor, statsAt, teamColor,
+  calibLabel, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, metaCoverage, parseMeta, parseSlice, sliceFile, sliceIndexFor, statsAt, teamColor,
   type AnalysisEvent, type PossessionSegment,
 } from '../src/lib/analysis'
 
@@ -87,5 +87,31 @@ describe('fichiers web (worker → fiche du match)', () => {
   it('tranche abîmée : liste vide', () => {
     expect(parseSlice('x')).toEqual([])
     expect(parseSlice({ frames: [{ t: 1, c: 1 }, { nope: true }] })).toEqual([{ t: 1, c: 1 }])
+  })
+
+  it('interpole boîtes joueurs, ballon et positions 2D entre deux frames', () => {
+    const rows = [
+      {
+        t: 0,
+        c: 1 as const,
+        b: [[7, 100, 200, 120, 240, 'A'] as [number, number, number, number, number, string]],
+        o: [300, 400, 320, 420] as [number, number, number, number],
+        p: { '7': [10, 20] as [number, number] },
+        om: [30, 15] as [number, number],
+      },
+      {
+        t: 200,
+        c: 1 as const,
+        b: [[7, 140, 220, 160, 260, 'A'] as [number, number, number, number, number, string]],
+        o: [340, 440, 360, 460] as [number, number, number, number],
+        p: { '7': [14, 24] as [number, number] },
+        om: [34, 19] as [number, number],
+      },
+    ]
+    const mid = interpolateTimelineRow(rows, 100)
+    expect(mid?.b?.[0]).toEqual([7, 120, 210, 140, 250, 'A'])
+    expect(mid?.o).toEqual([320, 420, 340, 440])
+    expect(mid?.p?.['7']).toEqual([12, 22])
+    expect(mid?.om).toEqual([32, 17])
   })
 })

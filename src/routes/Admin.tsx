@@ -264,6 +264,7 @@ export default function Admin() {
     try {
       const res = await launchAndTrackRunpod({
         recordingId: recId.trim(),
+        sampleFps: 10,
         ensureAdmin: ensureAdminMode,
       })
       setDispatchMsg(res.message)

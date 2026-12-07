@@ -65,6 +65,7 @@ export default function MatchPage() {
   const [isSuperAdmin, setIsSuperAdmin] = useState(false)
   const [adminActive, setAdminActive] = useState(false)
   const [superExecMode, setSuperExecMode] = useState<'local' | 'runpod'>('local')
+  const [runpodFps, setRunpodFps] = useState<5 | 10>(10)
   const [runpodStatus, setRunpodStatus] = useState<{ ok: boolean; text: string; jobId?: number } | null>(null)
   const [localStudioMsg, setLocalStudioMsg] = useState<string | null>(null)
   const [runpodBusy, setRunpodBusy] = useState(false)
@@ -539,6 +540,16 @@ export default function MatchPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>Calcul GPU en ligne facturable pour l’enregistrement {recording.id.slice(0, 8)}.</span>
                   <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Cadence d’analyse RunPod"
+                      className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-white"
+                      value={runpodFps}
+                      disabled={runpodBusy}
+                      onChange={(e) => setRunpodFps(e.target.value === '5' ? 5 : 10)}
+                    >
+                      <option value={10}>Précision RTX (10 fps)</option>
+                      <option value={5}>Éco rapide (5 fps)</option>
+                    </select>
                     {(runpodStatus?.jobId || (detectJob?.id && detectJob.provider?.startsWith('runpod'))) && (
                       <button
                         type="button"
@@ -562,6 +573,7 @@ export default function MatchPage() {
                         setRunpodStatus(null)
                         void launchAndTrackRunpod({
                           recordingId: recording.id,
+                          sampleFps: runpodFps,
                           ensureAdmin: async () => {
                             if (adminActive) return true
                             const { error: adminErr } = await supabase.rpc('enable_admin_mode', { p_kind: 'admin' })
