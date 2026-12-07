@@ -1,5 +1,15 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (nuit+++++) — Lot 5B partie 2 : Compétitions Phase 3 (Claude)
+
+- **`0031_competition_fixtures.sql` — APPLIQUÉE sur `vxhxqqcsumbnazxourqe`** : colonne `matches.competition_round` ; `can_manage_competition` (organizer/admin ou super admin) ; `competition_generate_fixtures(comp, aller_retour, 1er_coup_d_envoi, jours_entre)` — championnat par méthode du cercle (exempt si impair, alternance domicile/extérieur, retour inversé) pour ligue/tournoi/navétanes/série ; coupe = 1er tour tiré au sort ; refuse si un calendrier existe ; audit ; `competition_reset_fixtures` (suppression logique tant qu'aucun match n'a commencé ni de vidéo) ; `competition_insert_fixture` interne (aucun GRANT).
+- **Preuve serveur** (bloc DO terminé par une exception = rien de persisté) : 5 équipes aller-retour → 20 matchs, 10 paires jouées 2 fois avec domicile inversé, 4 réceptions par équipe, aucun doublon ni auto-match, 10 journées ; 6 équipes → 30 matchs, 5 réceptions chacune.
+- **Front** : `src/services/competitionService.ts`, `src/components/CompetitionSpace.tsx` (remplace `CompetitionDashboard` dans `/espaces`) : inscription d'une de ses équipes ou création + inscription, confirmation/retrait par l'organisateur, génération et effacement du calendrier, calendrier par journée avec noms d'équipes, classement trié (points, diff, BP).
+- **Bug corrigé** : créer une équipe depuis `/espaces` échouait (`p_subkind 'club'` invalide pour `team_kind_t` = fixed/adhoc) → `'fixed'`.
+- **Vérification** : `tsc`, `eslint`, `vite build`, vitest local **22 fichiers / 101 tests** (+`tests/competition-fixtures.spec.ts`).
+- **Déclaré non vérifié** : tests RLS 0030/0031 à écrire et lancer depuis le PC (`npx vitest run tests/rls.spec.ts`) ; parcours Phase 3 non testé dans le navigateur avec un vrai compte organisateur.
+- **Reste** : déployer terrain-alpha ; tests RLS 0030/0031 ; phases suivantes de coupe (tours 2+), saisie du score par l'arbitre qui alimente le classement (déjà via `propose_score`/`referee_validate_match`).
+
 ## 07/12/2026 (nuit++++) — Correctif « recalé 0 % » (cache Storage) + Lot 5B partie vitrine (Claude)
 
 - **#628 relancé sur RunPod** via le nouveau front : rejoué comme #596 tentative 1 (#628 et l'ingestion #595 annulées comme doublons), terminé 23:18 UTC.

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
-import { loadMySpaces, spaceLabel, type SpaceOption } from '../lib/roles'
+import { CompetitionSpace } from '../components/CompetitionSpace'
+import { loadMySpaces, type SpaceOption } from '../lib/roles'
 import {
   fetchMyProfile,
   loadMyRefereeMatches,
@@ -82,7 +83,7 @@ export default function Spaces() {
       const { data: createdId, error } = await supabase.rpc('create_space', {
         p_kind: newKind,
         p_name: newName.trim(),
-        p_subkind: newKind === 'org' ? newSubkind : newKind === 'competition' ? newSubkind : 'club',
+        p_subkind: newKind === 'org' ? newSubkind : newKind === 'competition' ? newSubkind : 'fixed',
         p_city: newKind === 'org' ? newCity.trim() || undefined : undefined,
         p_org_id: newKind !== 'org' && newOrgId ? newOrgId : undefined,
         p_format: newKind === 'competition' ? newFormat : undefined,
@@ -269,7 +270,7 @@ export default function Spaces() {
       ) : current.type === 'org' ? (
         <OrgDashboard id={current.id!} />
       ) : (
-        <CompetitionDashboard id={current.id!} />
+        <CompetitionSpace id={current.id!} />
       )}
     </div>
   )
@@ -644,106 +645,3 @@ function OrgDashboard({ id }: { id: string }) {
   )
 }
 
-/* ---------- Espace compétition ---------- */
-function CompetitionDashboard({ id }: { id: string }) {
-  const [comp, setComp] = useState<Dict | null>(null)
-  const [teams, setTeams] = useState<Dict[]>([])
-  const [teamNames, setTeamNames] = useState<Map<string, string>>(new Map())
-  const [matches, setMatches] = useState<Dict[]>([])
-  const [standings, setStandings] = useState<Dict[]>([])
-
-  useEffect(() => {
-    void (async () => {
-      const { data: c } = await supabase.from('competitions').select('*').eq('id', id).single()
-      setComp(c as Dict)
-      const { data: ct } = await supabase
-        .from('competition_teams')
-        .select('team_id, status')
-        .eq('competition_id', id)
-      setTeams((ct ?? []) as Dict[])
-      const teamIds = [...new Set((ct ?? []).map((t) => (t as Dict).team_id as string).filter(Boolean))]
-      if (teamIds.length) {
-        const { data: teamRows } = await supabase.from('teams').select('id, name').in('id', teamIds)
-        setTeamNames(new Map((teamRows ?? []).map((tr) => [tr.id, tr.name])))
-      } else {
-        setTeamNames(new Map())
-      }
-      const { data: m } = await supabase
-        .from('matches')
-        .select('id, kickoff_at, status, score_a, score_b')
-        .eq('competition_id', id)
-        .is('deleted_at', null)
-        .order('kickoff_at', { ascending: true })
-      setMatches((m ?? []) as Dict[])
-      const { data: s } = await supabase.from('standings').select('*').eq('competition_id', id)
-      const rows = ((s ?? []) as Dict[]).sort(
-        (a, b) => (b.points as number) - (a.points as number) || (b.goal_diff as number) - (a.goal_diff as number)
-      )
-      setStandings(rows)
-    })()
-  }, [id])
-
-  const teamName = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const t of teams) {
-      const tid = t.team_id as string
-      map.set(tid, teamNames.get(tid) ?? tid.slice(0, 8) + '…')
-    }
-    return map
-  }, [teams, teamNames])
-
-  return (
-    <>
-      <Section title={comp ? `Compétition — ${comp.name as string}` : 'Compétition'}>
-        <p className="text-sm text-white/60">
-          {comp ? `${spaceLabel('competition')} · ${(comp.kind as string) ?? ''} · ${teams.length} équipe(s) inscrite(s)` : ''}
-        </p>
-      </Section>
-
-      <Section title="Classement">
-        {standings.length === 0 ? (
-          <Empty>Pas encore de match comptabilisé. Les matchs annulés ne comptent pas.</Empty>
-        ) : (
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-white/40">
-              <tr>
-                <th className="py-1">Équipe</th><th>J</th><th>G</th><th>N</th><th>P</th>
-                <th>BP</th><th>BC</th><th>Diff</th><th>Pts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {standings.map((s) => (
-                <tr key={s.team_id as string} className="border-t border-line/50">
-                  <td className="py-1.5">{teamName.get(s.team_id as string) ?? (s.team_label as string)}</td>
-                  <td>{s.played as number}</td><td>{s.won as number}</td><td>{s.drawn as number}</td>
-                  <td>{s.lost as number}</td><td>{s.goals_for as number}</td><td>{s.goals_against as number}</td>
-                  <td>{s.goal_diff as number}</td><td className="font-bold">{s.points as number}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Section>
-
-      <Section title="Calendrier">
-        {matches.length === 0 ? <Empty>Aucun match au calendrier.</Empty> : (
-          <ul className="space-y-1 text-sm">
-            {matches.map((m) => (
-              <li key={m.id as string}>
-                <Link to={`/match/${m.id}`} className="flex items-center justify-between rounded border border-line px-3 py-2">
-                  <span>
-                    {(m.kickoff_at as string)
-                      ? new Date(m.kickoff_at as string).toLocaleString('fr-FR')
-                      : 'À programmer'}{' '}
-                    · {m.score_a as number} – {m.score_b as number}
-                  </span>
-                  <span className="text-xs text-white/50">{STATUS_LABEL[m.status as string] ?? (m.status as string)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-    </>
-  )
-}
