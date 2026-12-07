@@ -10,6 +10,13 @@ import {
   type MyProfile,
   type RefereeMatchSummary,
 } from '../services/profileService'
+import {
+  loadClubContext,
+  normalizeHexColor,
+  updateOrgClubSettings,
+  type ClubMatchRow,
+  type VenueOption,
+} from '../services/clubScoutService'
 
 /* Libellés français des rôles (docs/09). */
 const ROLE_LABEL: Record<string, string> = {
@@ -123,6 +130,9 @@ export default function Spaces() {
         <div className="flex flex-wrap items-center gap-2">
           <Link to="/profil" className="btn-ghost min-h-[42px] px-4 text-sm">
             Mon profil
+          </Link>
+          <Link to="/recruteurs" className="btn-ghost min-h-[42px] px-4 text-sm">
+            Recruteurs
           </Link>
           <button
             type="button"
@@ -477,36 +487,82 @@ function TeamDashboard({ id }: { id: string }) {
   )
 }
 
-/* ---------- Espace organisation ---------- */
+/* ---------- Espace organisation (Club, Stade domicile & Recrutement) ---------- */
 function OrgDashboard({ id }: { id: string }) {
   const [org, setOrg] = useState<Dict | null>(null)
   const [members, setMembers] = useState<{ profile_id: string; role: string; name: string }[]>([])
   const [teams, setTeams] = useState<Dict[]>([])
+  const [venues, setVenues] = useState<VenueOption[]>([])
+  const [clubMatches, setClubMatches] = useState<ClubMatchRow[]>([])
   const [credits, setCredits] = useState<number | null>(null)
+  const [cityDraft, setCityDraft] = useState('')
+  const [homeVenueDraft, setHomeVenueDraft] = useState('')
+  const [primaryDraft, setPrimaryDraft] = useState('#16a34a')
+  const [secondaryDraft, setSecondaryDraft] = useState('#ffffff')
+  const [savingClub, setSavingClub] = useState(false)
+  const [clubMsg, setClubMsg] = useState<string | null>(null)
 
   useEffect(() => {
     void (async () => {
       const { data: o } = await supabase.from('organizations').select('*').eq('id', id).single()
-      setOrg(o as Dict)
-      const { data: m } = await supabase.from('org_members').select('profile_id, role').eq('org_id', id)
+      const orgObj = o as Dict | null
+      setOrg(orgObj)
+      const hvId = typeof orgObj?.home_venue_id === 'string' ? orgObj.home_venue_id : null
+      setCityDraft(typeof orgObj?.city === 'string' ? orgObj.city : '')
+      setHomeVenueDraft(hvId ?? '')
+      setPrimaryDraft(normalizeHexColor(typeof orgObj?.primary_color === 'string' ? orgObj.primary_color : null, '#16a34a'))
+      setSecondaryDraft(normalizeHexColor(typeof orgObj?.secondary_color === 'string' ? orgObj.secondary_color : null, '#ffffff'))
+
+      const [{ data: m }, { data: t }, { data: bal }, ctx] = await Promise.all([
+        supabase.from('org_members').select('profile_id, role').eq('org_id', id),
+        supabase.from('teams').select('id, name, kind').eq('org_id', id),
+        supabase.rpc('credits_balance', { p_org: id }),
+        loadClubContext(id, hvId),
+      ])
       const memberships = m ?? []
       const { data: profiles } = memberships.length
         ? await supabase.from('profiles_public').select('id, display_name').in('id', memberships.map((member) => member.profile_id))
         : { data: [] }
       const names = new Map((profiles ?? []).map((profile) => [profile.id, profile.display_name]))
       setMembers(memberships.map((member) => ({ ...member, name: names.get(member.profile_id) ?? 'Membre' })))
-      const { data: t } = await supabase.from('teams').select('id, name, kind').eq('org_id', id)
       setTeams((t ?? []) as Dict[])
-      const { data: bal } = await supabase.rpc('credits_balance', { p_org: id })
       if (typeof bal === 'number') setCredits(bal)
+      setVenues(ctx.venues)
+      setClubMatches(ctx.matches)
     })()
   }, [id])
+
+  async function onSaveClub(e: React.FormEvent) {
+    e.preventDefault()
+    setSavingClub(true)
+    setClubMsg(null)
+    const res = await updateOrgClubSettings({
+      orgId: id,
+      city: cityDraft,
+      homeVenueId: homeVenueDraft || null,
+      homePitchId: null,
+      primaryColor: primaryDraft,
+      secondaryColor: secondaryDraft,
+    })
+    setSavingClub(false)
+    setClubMsg(res.error ? res.error : 'Paramètres club et stade domicile enregistrés.')
+  }
 
   return (
     <>
       <Section
         title={org ? `Organisation — ${org.name as string}` : 'Organisation'}
-        action={credits !== null ? <span className="text-sm text-white/60">{Math.round(credits)} min d'analyse</span> : undefined}
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            {credits !== null && <span className="text-sm text-white/60">{Math.round(credits)} min d'analyse</span>}
+            <Link to="/recruteurs" className="rounded bg-pitch/20 px-3 py-1.5 text-xs font-semibold text-pitch">
+              Annuaire Recruteurs
+            </Link>
+            <Link to="/match/nouveau" className="rounded bg-white/10 px-3 py-1.5 text-xs text-white/85 hover:bg-white/20">
+              + Nouveau match
+            </Link>
+          </div>
+        }
       >
         <p className="text-sm text-white/60">{members.length} membre(s)</p>
         <ul className="space-y-1 text-sm">
@@ -518,6 +574,60 @@ function OrgDashboard({ id }: { id: string }) {
           ))}
         </ul>
       </Section>
+
+      <Section title="Stade domicile & couleurs du club">
+        <form onSubmit={(e) => void onSaveClub(e)} className="grid gap-3 sm:grid-cols-2">
+          <label className="label">
+            Ville du club
+            <input className="input mt-1" placeholder="Ex. Dakar, Thiès" value={cityDraft} onChange={(e) => setCityDraft(e.target.value)} />
+          </label>
+          <label className="label">
+            Stade / Complexe domicile par défaut
+            <select className="input mt-1" value={homeVenueDraft} onChange={(e) => setHomeVenueDraft(e.target.value)}>
+              <option value="">Aucun stade domicile fixé</option>
+              {venues.map((v) => (
+                <option key={v.id} value={v.id}>{v.name}{v.city ? ` (${v.city})` : ''}</option>
+              ))}
+            </select>
+          </label>
+          <label className="label">
+            Couleur principale maillot
+            <input type="color" className="mt-1 h-11 w-20 rounded-lg bg-night" value={primaryDraft} onChange={(e) => setPrimaryDraft(e.target.value)} />
+          </label>
+          <label className="label">
+            Couleur secondaire maillot
+            <input type="color" className="mt-1 h-11 w-20 rounded-lg bg-night" value={secondaryDraft} onChange={(e) => setSecondaryDraft(e.target.value)} />
+          </label>
+          <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
+            <button type="submit" disabled={savingClub} className="btn-primary px-4 text-sm">
+              {savingClub ? 'Enregistrement…' : 'Enregistrer stade & couleurs'}
+            </button>
+            {clubMsg && <span className="text-xs text-emerald-200">{clubMsg}</span>}
+          </div>
+        </form>
+      </Section>
+
+      <Section title="Matchs du club (Domicile / Extérieur)">
+        {clubMatches.length === 0 ? <Empty>Aucun match rattaché à ce club pour le moment.</Empty> : (
+          <ul className="space-y-1 text-sm">
+            {clubMatches.map((m) => (
+              <li key={m.id}>
+                <Link to={`/match/${m.id}`} className="flex items-center justify-between rounded border border-line px-3 py-2">
+                  <span>
+                    <span className="font-semibold">{m.home_label}</span> – {m.away_label}{' '}
+                    <span className="text-white/60">({m.score_a} – {m.score_b})</span>
+                    {homeVenueDraft && m.venue_id === homeVenueDraft && (
+                      <span className="ml-2 rounded-full bg-pitch/20 px-2 py-0.5 text-[10px] text-pitch">Domicile</span>
+                    )}
+                  </span>
+                  <span className="text-xs text-white/50">{STATUS_LABEL[m.status] ?? m.status}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
       <Section
         title="Équipes"
         action={<Link to="/inviter" className="min-h-[36px] rounded bg-pitch/20 px-3 py-1.5 text-sm text-pitch">Inviter</Link>}

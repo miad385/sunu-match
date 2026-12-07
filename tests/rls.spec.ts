@@ -795,3 +795,49 @@ describe('0027 · Profils & Arbitre (3A)', () => {
     expect(refValidate.data).toBe(true)
   }, T)
 })
+
+describe('0028 · Clubs, Stades & Recruteurs (3B)', () => {
+  test('paramètres club réservés au staff org et annuaire recruteurs protégé contre les mineurs', async () => {
+    const anonScout = await anonC.rpc('scout_players', { p_search: RUN })
+    expect(anonScout.error).not.toBeNull()
+
+    const outsiderClub = await outsiderC.rpc('update_org_club_settings', {
+      p_org_id: ids.org,
+      p_city: 'Intrusion',
+      p_home_venue_id: null,
+      p_home_pitch_id: null,
+      p_primary_color: '#111111',
+      p_secondary_color: '#ffffff',
+    })
+    expect(outsiderClub.error).not.toBeNull()
+
+    const ownerClub = await ownerC.rpc('update_org_club_settings', {
+      p_org_id: ids.org,
+      p_city: 'Dakar',
+      p_home_venue_id: null,
+      p_home_pitch_id: null,
+      p_primary_color: '#15803d',
+      p_secondary_color: '#ffffff',
+    })
+    expect(ownerClub.error).toBeNull()
+    expect(ownerClub.data).toBe(true)
+
+    // Protection stricte des mineurs même si recruiter_opt_in était forcé en base.
+    await admin.from('profiles').update({ recruiter_opt_in: true }).eq('id', ids.minor)
+    await admin.from('profiles').update({ birth_year: 1998, recruiter_opt_in: false }).eq('id', ids.player)
+
+    const hiddenRes = await outsiderC.rpc('scout_players', { p_search: null })
+    expect(hiddenRes.error).toBeNull()
+    const hiddenIds = ((hiddenRes.data as Array<{ profile_id: string }>) ?? []).map((r) => r.profile_id)
+    expect(hiddenIds).not.toContain(ids.minor)
+    expect(hiddenIds).not.toContain(ids.player)
+
+    // Joueur adulte opt-in : apparaît dans scout_players
+    await playerC.from('profiles').update({ recruiter_opt_in: true, city: 'Thiès' }).eq('id', ids.player)
+    const visibleRes = await outsiderC.rpc('scout_players', { p_city: 'Thiès' })
+    expect(visibleRes.error).toBeNull()
+    const visibleIds = ((visibleRes.data as Array<{ profile_id: string }>) ?? []).map((r) => r.profile_id)
+    expect(visibleIds).toContain(ids.player)
+    expect(visibleIds).not.toContain(ids.minor)
+  }, T)
+})

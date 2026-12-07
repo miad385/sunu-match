@@ -5,6 +5,7 @@ import { VenueSelect, type MatchMap } from '../components/VenueSelect'
 import { draftError, newDraft, readDraft, saveDraft, syncDraft, type FieldDraft, type DraftTeam } from '../lib/fieldDraft'
 import { FORMAT_PRESETS, MARKINGS, SURFACES, presetFor } from '../lib/formats'
 import { useApp } from '../store'
+import { loadMatchPresets, normalizeHexColor, type MatchPresetsBundle } from '../services/clubScoutService'
 
 const stages = ['Équipes & Matériel', 'Terrain', 'Finalisation'] as const
 
@@ -33,10 +34,20 @@ export default function NewMatch() {
   })
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [presets, setPresets] = useState<MatchPresetsBundle>({ orgs: [], teams: [], competitions: [] })
   const step = draft.step
   const patch = (values: Partial<FieldDraft>) => setDraft((d) => ({ ...d, ...values }))
   const changeMap = useCallback((map: MatchMap) => setDraft((d) => ({ ...d, map })), [])
   const online = navigator.onLine
+
+  useEffect(() => {
+    if (!online) return
+    let active = true
+    void loadMatchPresets().then((res) => {
+      if (active) setPresets(res)
+    })
+    return () => { active = false }
+  }, [online])
 
   useEffect(() => {
     if (owner && !draft.ownerId) {
@@ -144,6 +155,117 @@ export default function NewMatch() {
 
         <section className="card space-y-4" aria-labelledby="teams-title">
           <h2 className="font-semibold" id="teams-title">Équipes et composition</h2>
+          {(presets.orgs.length > 0 || presets.teams.length > 0 || presets.competitions.length > 0) && (
+            <div className="grid gap-2 rounded-xl border border-pitch/30 bg-night/70 p-3 sm:grid-cols-2">
+              {presets.orgs.length > 0 && (
+                <label className="label">
+                  Club / Organisation organisatrice
+                  <select
+                    className="input mt-1"
+                    value={draft.ownerOrgId ?? ''}
+                    onChange={(e) => {
+                      const orgId = e.target.value || null
+                      const org = presets.orgs.find((o) => o.id === orgId)
+                      setDraft((d) => {
+                        const teams = [...d.teams] as FieldDraft['teams']
+                        if (org) {
+                          teams[0] = { ...teams[0], color: normalizeHexColor(org.primary_color, teams[0].color) }
+                        }
+                        return {
+                          ...d,
+                          ownerOrgId: orgId,
+                          teams,
+                          map: org?.home_venue_id && !d.map.venue_id
+                            ? { venue_id: org.home_venue_id, venue_pitch_id: org.home_pitch_id ?? null, camera_spot_id: null }
+                            : d.map,
+                        }
+                      })
+                    }}
+                  >
+                    <option value="">Match personnel (sans club)</option>
+                    {presets.orgs.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}{o.city ? ` (${o.city})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {presets.competitions.length > 0 && (
+                <label className="label">
+                  Compétition / Tournoi (facultatif)
+                  <select
+                    className="input mt-1"
+                    value={draft.competitionId ?? ''}
+                    onChange={(e) => patch({ competitionId: e.target.value || null })}
+                  >
+                    <option value="">Hors compétition (amical)</option>
+                    {presets.competitions.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {presets.teams.length > 0 && (
+                <>
+                  <label className="label">
+                    Pré-remplir Équipe A (Domicile)
+                    <select
+                      className="input mt-1"
+                      value={draft.homeTeamId ?? ''}
+                      onChange={(e) => {
+                        const tid = e.target.value || null
+                        const t = presets.teams.find((x) => x.id === tid)
+                        setDraft((d) => {
+                          const teams = [...d.teams] as FieldDraft['teams']
+                          if (t) {
+                            teams[0] = {
+                              ...teams[0],
+                              label: t.name,
+                              color: normalizeHexColor(t.colors?.primary, teams[0].color),
+                            }
+                          }
+                          return { ...d, homeTeamId: tid, ownerOrgId: d.ownerOrgId ?? t?.org_id ?? null, teams }
+                        })
+                      }}
+                    >
+                      <option value="">Saisie libre</option>
+                      {presets.teams.map((t) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="label">
+                    Pré-remplir Équipe B (Extérieur)
+                    <select
+                      className="input mt-1"
+                      value={draft.awayTeamId ?? ''}
+                      onChange={(e) => {
+                        const tid = e.target.value || null
+                        const t = presets.teams.find((x) => x.id === tid)
+                        setDraft((d) => {
+                          const teams = [...d.teams] as FieldDraft['teams']
+                          if (t) {
+                            teams[1] = {
+                              ...teams[1],
+                              label: t.name,
+                              color: normalizeHexColor(t.colors?.primary, teams[1].color),
+                            }
+                          }
+                          return { ...d, awayTeamId: tid, teams }
+                        })
+                      }}
+                    >
+                      <option value="">Saisie libre</option>
+                      {presets.teams.map((t) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
+            </div>
+          )}
           {draft.teams.map((team, i) => {
             const side = i === 0 ? 'A' : 'B'
             return <fieldset key={side} className="min-w-0 space-y-2">

@@ -25,6 +25,10 @@ export interface FieldDraft {
   source: RecSource
   position: RecPosition
   camera: CaptureProfile
+  ownerOrgId?: string | null
+  competitionId?: string | null
+  homeTeamId?: string | null
+  awayTeamId?: string | null
   saved: boolean
 }
 
@@ -111,6 +115,8 @@ export async function syncDraft(draft: FieldDraft) {
   if (realPitchErr) throw realPitchErr
   const { error: matchError } = await supabase.from('matches').insert({
     id: draft.id, format: draft.format, pitch_profile_id: draft.pitchId, ...draft.map,
+    owner_org_id: draft.ownerOrgId ?? null,
+    competition_id: draft.competitionId ?? null,
     kickoff_at: new Date(draft.kickoff).toISOString(), halves: draft.halves, half_minutes: draft.minutes,
     owner_id: ownerId, visibility: draft.visibility, status: 'draft',
   })
@@ -118,7 +124,11 @@ export async function syncDraft(draft: FieldDraft) {
   if (realMatchErr) throw realMatchErr
   const { error: teamsError } = await supabase.from('match_teams').insert(
     draft.teams.map((team, index) => ({
-      match_id: draft.id, side: index === 0 ? 'A' : 'B', label: team.label.trim(), color: team.color,
+      match_id: draft.id,
+      side: index === 0 ? 'A' : 'B',
+      team_id: index === 0 ? (draft.homeTeamId ?? null) : (draft.awayTeamId ?? null),
+      label: team.label.trim(),
+      color: team.color,
     })),
   )
   const realTeamsErr = ignoreDuplicate(teamsError)

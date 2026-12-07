@@ -18,6 +18,7 @@ const MatchReport = lazy(() => import('./routes/MatchReport'))
 const Join = lazy(() => import('./routes/Join'))
 const Spaces = lazy(() => import('./routes/Spaces'))
 const Profile = lazy(() => import('./routes/Profile'))
+const Recruiters = lazy(() => import('./routes/Recruiters'))
 const Invite = lazy(() => import('./routes/Invite'))
 const AcceptInvite = lazy(() => import('./routes/AcceptInvite'))
 const AdminBanner = ENABLE_LOCAL_ADMIN ? lazy(() => import('./components/AdminBanner')) : null
@@ -55,6 +56,7 @@ function Shell({ children }: { children: React.ReactNode }) {
               <span>+ Nouveau</span>
             </Link>
             <Link to="/espaces" className={`hidden sm:inline-flex ${navClass('/espaces')}`}>Espaces</Link>
+            <Link to="/recruteurs" className={`hidden lg:inline-flex ${navClass('/recruteurs')}`}>Recruteurs</Link>
             <Link to="/profil" className={`hidden sm:inline-flex ${navClass('/profil')}`}>Profil</Link>
             <Link to="/demo" className={`hidden md:inline-flex ${navClass('/demo')}`}>Démo IA</Link>
             <Link to="/inviter" className={`hidden lg:inline-flex ${navClass('/inviter')}`}>Inviter</Link>
@@ -175,6 +177,7 @@ export default function App() {
         <Route path="/match/:id/filmer" element={<Protected offline><Record /></Protected>} />
         <Route path="/rejoindre" element={<Join />} />
         <Route path="/espaces" element={<Protected><Spaces /></Protected>} />
+        <Route path="/recruteurs" element={<Protected><Recruiters /></Protected>} />
         <Route path="/profil" element={<Protected><Profile /></Protected>} />
         <Route path="/inviter" element={<Protected><Invite /></Protected>} />
         <Route path="/inviter/:token" element={<AcceptInvite />} />
