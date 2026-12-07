@@ -839,7 +839,18 @@ class Calibrator:
         groups: dict[int, list[dict]] = {}
         for lm in self.landmarks:
             groups.setdefault(int(lm.get("frame", 0) or 0), []).append(lm)
-        self._anchors: list[tuple[int, list[dict]]] = sorted(groups.items())
+        is_fixed_wide = capture_profile in ("panoramic", "fixed_wide") or (
+            height > 0 and width >= 2.05 * height
+        )
+        single_manual = (
+            len(groups) == 1
+            and not all(mark.get("source") == "auto" for mark in next(iter(groups.values())))
+        )
+        self._static_locked = bool(is_fixed_wide and single_manual)
+        if self._static_locked:
+            self._anchors: list[tuple[int, list[dict]]] = [(0, next(iter(groups.values())))]
+        else:
+            self._anchors = sorted(groups.items())
         self.sensors = sensors
         self._tmpl_segs = marking_segments(vm)
         self._tmpl_pts = list(zip(_resample(self._tmpl_segs), self._tmpl_segs))
@@ -1260,26 +1271,25 @@ class Calibrator:
 
         has_prediction = False
         if (self._projection() is not None and self._prev_gray is not None
-                and not just_inited_with_landmarks):
+                and not just_inited_with_landmarks and not self._static_locked):
             motion = self._motion_homography(gray, person_boxes)
             gyro = None
             if self.sensors and prev_ms is not None:
                 gyro = gyro_delta(self.sensors, prev_ms, t_ms)
             has_prediction = self._predict_pose(motion, gyro)
         elif self._projection() is not None:
-            has_prediction = True  # première image : la pose vient d'être prouvée
+            has_prediction = True  # première image ou caméra fixe verrouillée : la pose vient d'être prouvée
 
         score: ChamferScore | None = None
         if self._projection() is not None:
             mask = white_mask(frame_bgr)
             if float(np.mean(mask > 0)) >= 0.002:
                 dist = _distance_to_white(mask)
-                if not just_inited_with_landmarks:
+                if not just_inited_with_landmarks and not self._static_locked:
                     score = self._correct_on_lines(dist)
                 else:
-                    # Repères manuels à cette image : la pose qu'ils fixent
-                    # est la preuve la plus forte — le chanfrein (dont le
-                    # plateau de glissement) ne doit pas la déplacer.
+                    # Repères manuels ou caméra fixe 180° : la pose qu'ils fixent
+                    # est la preuve la plus forte — le chanfrein ne doit pas la déplacer.
                     score = self._chamfer_of(self._projection(), dist)
             # Repli adaptatif : si le masque strict échoue (lignes fines ou
             # ombragées en vidéo réelle compressée), retenter avec top-hat.
@@ -1289,7 +1299,7 @@ class Calibrator:
                 relaxed_mask = white_mask(frame_bgr, relaxed=True)
                 if float(np.mean(relaxed_mask > 0)) >= 0.002:
                     dist_rel = _distance_to_white(relaxed_mask)
-                    if not just_inited_with_landmarks:
+                    if not just_inited_with_landmarks and not self._static_locked:
                         score_rel = self._correct_on_lines(dist_rel)
                     else:
                         score_rel = self._chamfer_of(self._projection(), dist_rel)
@@ -1316,15 +1326,16 @@ class Calibrator:
                     self._save_homography_keyframe(index, gray, person_boxes)
         # Ancre de repères (C10) : les points touchés par l'utilisateur sont
         # la preuve la plus forte. Même si peu de lignes sont visibles à cet
-        # instant, l'image est calibrée ; la prédiction repart de là.
-        if just_inited_with_landmarks and manual_anchor and not calibrated:
-            calibrated, conf, source = True, ANCHOR_CONF, "reperes"
-            self._last_solid, self._last_conf = index, ANCHOR_CONF
+        # instant, l'image est calibrée ; en mode caméra fixe / 180° verrouillée,
+        # la pose reste active sur tout le match sans ré-initialisation ni perte.
+        if ((just_inited_with_landmarks and manual_anchor) or self._static_locked) and not calibrated and self._projection() is not None:
+            calibrated, conf, source = True, max(conf, ANCHOR_CONF), "reperes"
+            self._last_solid, self._last_conf = index, conf
         # Perte de confiance immédiate : la pose existe mais ne recouvre plus
         # les lignes alors que l'image en contient (coupure, reprise brutale
         # après une occultation) → ré-initialisation autour du dernier état,
         # SANS laisser la prédiction tenir une pose prouvée fausse.
-        if (not calibrated and self._projection() is not None
+        if (not calibrated and not self._static_locked and self._projection() is not None
                 and score is not None and math.isfinite(score.error_px)
                 and (score.coverage < COVERAGE_MIN
                      or score.error_px > 2 * ERROR_MAX_PX)):
@@ -1341,7 +1352,7 @@ class Calibrator:
         # Perte durable : on oublie l'état, la prochaine image tentera une
         # ré-initialisation autour du dernier état connu ; si elle échoue,
         # les images suivantes repartent sur la recherche complète.
-        if (not calibrated and self._projection() is not None
+        if (not calibrated and not self._static_locked and self._projection() is not None
                 and self._prev_gray is not None
                 and (index - self._last_solid) / self.fps > PREDICTED_MAX_SECONDS):
             last_pose = self._pose

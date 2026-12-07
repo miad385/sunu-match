@@ -4,7 +4,9 @@ import { fmtTime } from '../lib/analysis'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { clampPan, findNearestHandle, zoomAroundAnchor, type ViewState } from '../lib/calibrationView'
 import {
+  deriveNormalizedPitchPolygon,
   fitCalibrationModel,
+  isFixedWideCamera,
   landmarkLabel,
   landmarkPoints,
   markingSegments,
@@ -103,12 +105,15 @@ const DEFAULT_HORIZONTAL_ORDER = [
  * glisser-déplacer fluide lorsque zoomé, mode Agrandir/Plein écran et aperçu
  * immédiat des lignes dès 4 points.
  */
-export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawUri, onSaved, onClose }: {
+export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawUri, captureProfile, source, hasPitchCalibration, onSaved, onClose }: {
   matchId: string
   recordingId: string
   profileId: string | undefined
   proxyUri?: string | null
   rawUri?: string | null
+  captureProfile?: string | null
+  source?: string | null
+  hasPitchCalibration?: boolean
   onSaved: () => void
   onClose: () => void
 }) {
@@ -119,6 +124,9 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
   const [src, setSrc] = useState<string | null>(null)
   const [landmarks, setLandmarks] = useState<Landmark[]>([])
   const [instant, setInstant] = useState<number | null>(null)
+  const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null)
+  const [forceMultiInstants, setForceMultiInstants] = useState(false)
+  const [syncPitchBoundary, setSyncPitchBoundary] = useState(!hasPitchCalibration || isFixedWideCamera({ captureProfile, source }))
   const [name, setName] = useState('')
   const [quickFilter, setQuickFilter] = useState<'all' | 'corners'>('all')
   const [tool, setTool] = useState<'place' | 'pan'>('place')
@@ -185,11 +193,41 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     if (visibleNameKeys.length && (!name || !visibleNameKeys.includes(name))) setName(visibleNameKeys[0])
   }, [visibleNameKeys, name])
 
+  const isStaticCam = isFixedWideCamera({
+    captureProfile,
+    source,
+    width: videoSize?.width,
+    height: videoSize?.height,
+  })
+  const allowMultiInstants = !isStaticCam || forceMultiInstants
+
   const current = useMemo(
     () => landmarks.filter((l) => l.t_ms === instant),
     [landmarks, instant],
   )
   const instants = [...new Set(landmarks.map((l) => l.t_ms))].sort((a, b) => a - b)
+
+  const handleVideoLoadedData = () => {
+    const v = video.current
+    if (!v) return
+    if (v.videoWidth > 0 && v.videoHeight > 0) {
+      setVideoSize({ width: v.videoWidth, height: v.videoHeight })
+    }
+    const wideNow = isFixedWideCamera({
+      captureProfile,
+      source,
+      width: v.videoWidth,
+      height: v.videoHeight,
+    })
+    if (instant === null && landmarks.length > 0) {
+      const firstT = landmarks[0].t_ms
+      v.currentTime = firstT / 1000
+      setInstant(firstT)
+    } else if (instant === null && wideNow) {
+      v.pause()
+      setInstant(0)
+    }
+  }
 
   // Vérification automatique dès que 4 repères sont placés (avec prise en charge panoramique / 180°).
   useEffect(() => {
@@ -449,6 +487,37 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       setMessage('Enregistrement refusé : seuls les responsables du match peuvent poser des repères.')
       return
     }
+    if (syncPitchBoundary && venue) {
+      const v = video.current
+      const vw = v?.videoWidth || videoSize?.width || 1280
+      const vh = v?.videoHeight || videoSize?.height || 720
+      const firstT = valid[0].t_ms
+      const firstGroup = valid.filter((l) => l.t_ms === firstT)
+      const model = fitCalibrationModel(
+        firstGroup.map((l) => l.ground),
+        firstGroup.map((l) => l.image),
+        vw,
+        vh,
+        lensMode,
+      )
+      const derivedPoly = model ? deriveNormalizedPitchPolygon(model, venue, vw, vh) : null
+      if (derivedPoly) {
+        await supabase.from('pitch_calibrations').upsert(
+          {
+            recording_id: recordingId,
+            strategy: 'polygon',
+            polygon: derivedPoly,
+            far_line: null,
+            side_lines: null,
+            match_side: 'below',
+            snap: true,
+            reference_ms: firstT,
+            proposed_by: 'user',
+          },
+          { onConflict: 'recording_id' },
+        )
+      }
+    }
     const { data: active } = await supabase.from('jobs').select('id').eq('recording_id', recordingId)
       .eq('type', 'detect').in('status', ['queued', 'running']).limit(1)
     if (!active?.length) {
@@ -456,7 +525,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     }
     setSaving(false)
     setIsExpanded(false)
-    setMessage(problems.length ? `Enregistré. Ignorés : ${problems.join(' ')}` : 'Enregistré : l’analyse repart avec ces repères.')
+    setMessage(problems.length ? `Enregistré. Ignorés : ${problems.join(' ')}` : 'Enregistré : délimitation et calibration appliquées sur tout le match.')
     onSaved()
   }
 
@@ -495,8 +564,21 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       </div>
 
       <p className="text-xs text-white/60">
-        1. Choisis une image claire puis « Poser des repères ». 2. Sélectionne le point sur le <b>terrain horizontal</b> ci-dessous et clique sur la vidéo. 3. Zoome et glisse sur l’image pour ajuster avec précision.
+        {isStaticCam
+          ? 'Caméra panoramique / fixe : un seul jeu de 4 repères suffit pour tout le match (délimitation + vue 2D en 1 étape). Clique sur un point du schéma puis sur la vidéo.'
+          : '1. Choisis une image claire puis « Poser des repères ». 2. Sélectionne le point sur le terrain horizontal ci-dessous et clique sur la vidéo. 3. Zoome et glisse sur l’image pour ajuster avec précision.'}
       </p>
+
+      {isStaticCam && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+          <span>Mode caméra panoramique / 180° fixe : aucun découpage Début / Milieu / Fin nécessaire.</span>
+          {!allowMultiInstants && (
+            <button type="button" onClick={() => setForceMultiInstants(true)} className="text-white/70 underline hover:text-white">
+              La caméra bouge ? (plusieurs instants)
+            </button>
+          )}
+        </div>
+      )}
 
       {instant !== null && (
         <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-night/80 p-2 text-xs">
@@ -540,7 +622,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
 
       <div ref={viewportRef} onWheel={handleWheel} className="relative overflow-hidden rounded-2xl border border-line bg-black touch-none select-none">
         <div style={{ transform: `translate(${view.panX}px, ${view.panY}px) scale(${view.zoom})`, transformOrigin: '0 0' }} className="relative">
-          {src ? <video ref={video} src={src} controls={instant === null} playsInline preload="metadata" className="block w-full" />
+          {src ? <video ref={video} src={src} controls={instant === null} playsInline preload="metadata" onLoadedData={handleVideoLoadedData} className="block w-full" />
             : <div className="aspect-video" />}
           <canvas ref={overlay}
             onContextMenu={(e) => e.preventDefault()}
@@ -628,9 +710,20 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
         {instant === null
           ? <button type="button" className="btn-primary flex-1" onClick={useThisFrame}>Poser des repères à cet instant</button>
           : <button type="button" className="btn-ghost flex-1" onClick={() => { setInstant(null); setPreview(null); setView({ zoom: 1, panX: 0, panY: 0 }) }}>
-              Changer d’instant ({fmtTime(instant)})
+              {allowMultiInstants ? `Changer d’instant (${fmtTime(instant)})` : `Choisir une autre image (${fmtTime(instant)})`}
             </button>}
       </div>
+
+      {venue && (
+        <label className="flex items-center gap-2 rounded-xl border border-line bg-night/60 px-3 py-2 text-xs text-white/80">
+          <input
+            type="checkbox"
+            checked={syncPitchBoundary}
+            onChange={(e) => setSyncPitchBoundary(e.target.checked)}
+          />
+          <span>Enregistrer aussi l’aire de jeu automatiquement (tout-en-un : évite de délimiter 2 fois)</span>
+        </label>
+      )}
 
       {current.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

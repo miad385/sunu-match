@@ -323,3 +323,49 @@ export function validInstants(lms: Landmark[]): { valid: Landmark[]; problems: s
   if (valid.length > 64) problems.push('64 repères au plus : retire quelques instants.')
   return { valid: valid.slice(0, 64), problems }
 }
+
+/** Détermine si l'enregistrement vient d'une caméra fixe ou panoramique 180° (1 seule délimitation suffit). */
+export function isFixedWideCamera(params: {
+  captureProfile?: string | null
+  source?: string | null
+  width?: number
+  height?: number
+}): boolean {
+  if (params.captureProfile === 'fixed_wide') return true
+  if (params.source === 'panoramic' || params.source === 'veo') return true
+  if (params.width && params.height && params.height > 0 && params.width >= 2.0 * params.height) return true
+  return false
+}
+
+/**
+ * Calcule automatiquement le polygone normalisé `[0, 1]` de l'aire de jeu à partir
+ * du modèle calibré (4+ repères), pour éviter à l'utilisateur de tracer le terrain 2 fois.
+ */
+export function deriveNormalizedPitchPolygon(
+  model: CalibrationModel,
+  venue: VenueGeometry,
+  width: number,
+  height: number,
+): Pt[] | null {
+  if (width <= 0 || height <= 0) return null
+  const basePoly: Pt[] = venue.pitch_polygon_m.length >= 3
+    ? venue.pitch_polygon_m
+    : [[0, 0], [venue.width_m, 0], [venue.width_m, venue.length_m], [0, venue.length_m]]
+  const steps = model.kind === 'panoramic' ? 6 : 1
+  const rawPts: Pt[] = []
+  for (let i = 0; i < basePoly.length; i++) {
+    const a = basePoly[i]
+    const b = basePoly[(i + 1) % basePoly.length]
+    const sub = subdivideSegment(a, b, steps)
+    // On évite de dupliquer le dernier sommet sauf s'il manque un segment.
+    for (let s = 0; s < sub.length - 1; s++) {
+      const px = projectCalibration(model, sub[s])
+      if (!px) continue
+      rawPts.push([
+        Math.round(Math.max(0, Math.min(1, px[0] / width)) * 1000) / 1000,
+        Math.round(Math.max(0, Math.min(1, px[1] / height)) * 1000) / 1000,
+      ])
+    }
+  }
+  return rawPts.length >= 4 ? rawPts : null
+}

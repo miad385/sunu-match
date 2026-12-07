@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ENABLE_LOCAL_ADMIN } from '../lib/features'
+import { isFixedWideCamera } from '../lib/landmarks'
 import { useSuperAdmin } from '../hooks/useSuperAdmin'
 import { useMatchData } from '../hooks/useMatchData'
 import {
@@ -522,12 +523,23 @@ export default function MatchPage() {
             )}
           </div>
         )}
-        {hasVideo && canWrite && !showCalibrator && (
-          <button type="button" className="btn-primary w-full" onClick={() => setShowCalibrator(true)}>
-            {calibration ? 'Modifier la délimitation du terrain' : 'Délimiter le terrain'}
+        {hasVideo && canWrite && !showCalibrator && !showLandmarks && isFixedWideCamera({ captureProfile: recording?.capture_profile, source: recording?.source }) && (
+          <button type="button" className="btn-primary w-full" onClick={openLandmarksEditor}>
+            {calibration || landmarksCount >= 4
+              ? 'Modifier repères & délimitation 180° (1 étape)'
+              : 'Délimiter & calibrer le terrain 180° (1 étape)'}
           </button>
         )}
-        {hasVideo && canWrite && !showLandmarks && (
+        {hasVideo && canWrite && !showCalibrator && (
+          <button
+            type="button"
+            className={isFixedWideCamera({ captureProfile: recording?.capture_profile, source: recording?.source }) ? 'btn-ghost w-full' : 'btn-primary w-full'}
+            onClick={() => setShowCalibrator(true)}
+          >
+            {calibration ? 'Modifier la délimitation du terrain' : 'Délimiter uniquement le contour'}
+          </button>
+        )}
+        {hasVideo && canWrite && !showLandmarks && !isFixedWideCamera({ captureProfile: recording?.capture_profile, source: recording?.source }) && (
           <button type="button" className="btn-ghost w-full" onClick={openLandmarksEditor}>
             Poser des repères sur l’image (recalage précis)
           </button>
@@ -535,6 +547,9 @@ export default function MatchPage() {
         {hasVideo && recording && canWrite && showLandmarks && (
           <LandmarkEditor matchId={match.id} recordingId={recording.id} profileId={profileId}
             proxyUri={recording.proxy_uri} rawUri={recording.raw_uri}
+            captureProfile={recording.capture_profile}
+            source={recording.source}
+            hasPitchCalibration={Boolean(calibration)}
             onClose={() => setShowLandmarks(false)}
             onSaved={() => {
               setLandmarksCount((n) => Math.max(n, 4))
@@ -548,8 +563,14 @@ export default function MatchPage() {
             recordingId={recording.id}
             proxyUri={recording.proxy_uri}
             rawUri={recording.raw_uri}
+            captureProfile={recording.capture_profile}
+            source={recording.source}
             initial={calibration ?? undefined}
             proposedStrategy={calibration || proposedIgnored ? null : proposed}
+            onSwitchToLandmarks={() => {
+              setShowCalibrator(false)
+              openLandmarksEditor()
+            }}
             onSaved={(value) => {
               setCalibration({
                 strategy: value.strategy, polygon: value.polygon, farLine: value.farLine,

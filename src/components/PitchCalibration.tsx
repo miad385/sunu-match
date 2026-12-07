@@ -22,6 +22,7 @@ import {
   MIN_LINE_POINTS, MIN_POLYGON_POINTS,
   type CalibrationStrategy, type NormPoint,
 } from '../lib/pitchPolygon'
+import { isFixedWideCamera } from '../lib/landmarks'
 
 /** Instants proposés pour l'image de référence (fraction de la durée). */
 const REF_FRACTIONS = [
@@ -57,20 +58,25 @@ const STRATEGY_CHOICES: { value: CalibrationStrategy; label: string }[] = [
   { value: 'none', label: 'Rien à délimiter' },
 ]
 
-export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, initial, proposedStrategy, onSaved, onCancel }: {
+export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captureProfile, source, initial, proposedStrategy, onSaved, onCancel, onSwitchToLandmarks }: {
   matchId: string
   recordingId: string
   proxyUri?: string | null
   rawUri?: string | null
+  captureProfile?: string | null
+  source?: string | null
   initial?: CalibrationInitial | null
   /** Stratégie proposée par le moteur (D-25) : pré-sélectionnée, modifiable. */
   proposedStrategy?: CalibrationStrategy | null
   onSaved: (value: CalibrationSaved) => void
   onCancel: () => void
+  onSwitchToLandmarks?: () => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const [frameUrl, setFrameUrl] = useState<string | null>(null)
+  const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null)
+  const [forceMultiInstants, setForceMultiInstants] = useState(false)
   const [tool, setTool] = useState<'place' | 'pan'>('place')
   const [view, setView] = useState<ViewState>({ zoom: 1, panX: 0, panY: 0 })
   const [dragIdx, setDragIdx] = useState(-1)
@@ -125,6 +131,9 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, initi
       video.addEventListener('loadedmetadata', async () => {
         if (!active) return
         setDurationMs(Math.round((video.duration || 0) * 1000))
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          setVideoSize({ width: video.videoWidth, height: video.videoHeight })
+        }
         await captureAt(REF_FRACTIONS[0].fraction)
         if (active) setLoading(false)
       })
@@ -281,13 +290,32 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, initi
     })
   }
 
+  const isFixedCam = isFixedWideCamera({
+    captureProfile,
+    source,
+    width: videoSize?.width,
+    height: videoSize?.height,
+  })
+  const showMultiInstants = !isFixedCam || forceMultiInstants
+
   // Points affichés : ordre corrigé pour le dessin (E-042 / D-23), les
   // marqueurs restent sur les points effectivement touchés.
   const drawn = strategy === 'polygon' ? orderPolygonPoints(points) : orderLinePoints(points)
 
   return (
     <section className="card space-y-3">
-      <h2 className="font-semibold">Délimiter le terrain</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Délimiter le terrain</h2>
+        {onSwitchToLandmarks && (
+          <button
+            type="button"
+            onClick={onSwitchToLandmarks}
+            className="rounded-lg border border-pitch/45 bg-pitch/15 px-2.5 py-1 text-xs font-medium text-pitch hover:bg-pitch/25"
+          >
+            Ou calibrer + délimiter en 1 fois (4 repères)
+          </button>
+        )}
+      </div>
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="Façon de délimiter">
         {STRATEGY_CHOICES.map(({ value, label }) => (
@@ -327,18 +355,31 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, initi
       {/* Vidéo cachée : sert uniquement à extraire l'image de référence. */}
       <video ref={videoRef} muted playsInline preload="auto" crossOrigin="anonymous" className="hidden" />
 
-      <div className="flex gap-2">
-        {REF_FRACTIONS.map(({ label, fraction }) => (
+      {showMultiInstants ? (
+        <div className="flex gap-2">
+          {REF_FRACTIONS.map(({ label, fraction }) => (
+            <button
+              key={label} type="button" disabled={loading || saving}
+              onClick={() => { void captureAt(fraction) }}
+              className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
+            >
+              {label}
+              {durationMs > 0 && referenceMs === Math.round((durationMs * fraction)) ? ' ✓' : ''}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+          <span>Caméra panoramique / fixe détectée : 1 seule délimitation suffit pour tout le match.</span>
           <button
-            key={label} type="button" disabled={loading || saving}
-            onClick={() => { void captureAt(fraction) }}
-            className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
+            type="button"
+            onClick={() => setForceMultiInstants(true)}
+            className="text-white/70 underline hover:text-white"
           >
-            {label}
-            {durationMs > 0 && referenceMs === Math.round((durationMs * fraction)) ? ' ✓' : ''}
+            La caméra bouge ? (Début / Milieu / Fin)
           </button>
-        ))}
-      </div>
+        </div>
+      )}
 
       {error && <p className="text-sm text-red-300">{error}</p>}
       {loading && <p className="text-sm text-white/50">Chargement de l’image de référence…</p>}

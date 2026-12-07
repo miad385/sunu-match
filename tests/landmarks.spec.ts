@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  deriveNormalizedPitchPolygon,
   fitCalibrationModel,
-  fitHomography, hasCollinearTriple, landmarkLabel, landmarkPoints, markingSegments, medianError, project,
+  fitHomography, hasCollinearTriple, isFixedWideCamera, landmarkLabel, landmarkPoints, markingSegments, medianError, project,
   projectCalibration, subdivideSegment, validInstants, type Landmark, type Pt, type VenueGeometry,
 } from '../src/lib/landmarks'
 
@@ -93,5 +94,18 @@ describe('repères en ligne (C12 J4)', () => {
     expect(seg).toHaveLength(9)
     const pMid = projectCalibration(model!, seg[4])
     expect(pMid).not.toBeNull()
+
+    const poly = deriveNormalizedPitchPolygon(model!, {
+      length_m: 105,
+      width_m: 68,
+      marking_template: 'full_11',
+      pitch_polygon_m: [[0, 0], [68, 0], [68, 105], [0, 105]],
+    }, w, h)
+    expect(poly).not.toBeNull()
+    expect(poly!.length).toBeGreaterThanOrEqual(4)
+    expect(poly!.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1)).toBe(true)
+    expect(isFixedWideCamera({ width: w, height: h })).toBe(true)
+    expect(isFixedWideCamera({ source: 'panoramic' })).toBe(true)
+    expect(isFixedWideCamera({ captureProfile: 'handheld', source: 'phone_upload', width: 1920, height: 1080 })).toBe(false)
   })
 })
