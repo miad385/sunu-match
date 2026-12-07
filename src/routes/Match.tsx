@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
+import { launchAndTrackRunpod, openLocalStudio, pollRunpodJob } from '../lib/studioLauncher'
 import { supabase } from '../lib/supabase'
 import { deleteDraft } from '../lib/fieldDraft'
 import { useApp } from '../store'
@@ -52,7 +53,7 @@ export default function MatchPage() {
   const [canWrite, setCanWrite] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
-  const [detectJob, setDetectJob] = useState<{ status: string; error: string | null } | null>(null)
+  const [detectJob, setDetectJob] = useState<{ id?: number; status: string; error: string | null; provider?: string | null } | null>(null)
   const [calibration, setCalibration] = useState<(CalibrationInitial & { reference_ms: number }) | null>(null)
   const [showCalibrator, setShowCalibrator] = useState(false)
   const [showLandmarks, setShowLandmarks] = useState(false)
@@ -63,7 +64,8 @@ export default function MatchPage() {
   const [isSuperAdmin, setIsSuperAdmin] = useState(false)
   const [adminActive, setAdminActive] = useState(false)
   const [superExecMode, setSuperExecMode] = useState<'local' | 'runpod'>('local')
-  const [runpodStatus, setRunpodStatus] = useState<string | null>(null)
+  const [runpodStatus, setRunpodStatus] = useState<{ ok: boolean; text: string; jobId?: number } | null>(null)
+  const [localStudioMsg, setLocalStudioMsg] = useState<string | null>(null)
   const [runpodBusy, setRunpodBusy] = useState(false)
   const [analysisMeta, setAnalysisMeta] = useState<AnalysisMeta | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -229,7 +231,7 @@ export default function MatchPage() {
         setIngestJob(null)
         // C7 / E-034 : la détection a sa propre vie. On suit son dernier job
         // pour afficher « détection interrompue » sans cacher l'aperçu.
-        const { data: djob } = await supabase.from('jobs').select('status, error')
+        const { data: djob } = await supabase.from('jobs').select('id, status, error, provider')
           .eq('recording_id', recordingId).eq('type', 'detect')
           .order('id', { ascending: false }).limit(1).maybeSingle()
         if (!active) return
@@ -240,11 +242,17 @@ export default function MatchPage() {
         return
       }
       if (current?.status === 'uploaded' || current?.status === 'ingesting' || current?.status === 'failed') {
-        const { data: job } = await supabase.from('jobs').select('status, error')
-          .eq('recording_id', recordingId).eq('type', 'ingest').order('id', { ascending: false })
-          .limit(1).maybeSingle()
+        const [{ data: job }, { data: djob }] = await Promise.all([
+          supabase.from('jobs').select('status, error')
+            .eq('recording_id', recordingId).eq('type', 'ingest').order('id', { ascending: false })
+            .limit(1).maybeSingle(),
+          supabase.from('jobs').select('id, status, error, provider')
+            .eq('recording_id', recordingId).eq('type', 'detect').order('id', { ascending: false })
+            .limit(1).maybeSingle(),
+        ])
         if (!active) return
         setIngestJob(job)
+        setDetectJob(djob)
       }
       if (current?.status !== 'failed') timer = window.setTimeout(() => { void refresh() }, 5_000)
     }
@@ -489,39 +497,78 @@ export default function MatchPage() {
               </div>
             </div>
             {superExecMode === 'local' ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-white/70">
-                <span>Analyse gratuite sur la carte graphique du PC (Studio local).</span>
-                <a className="btn-ghost py-1 text-xs" href="http://127.0.0.1:48763/" target="_blank" rel="noreferrer">
-                  Ouvrir le Studio local
-                </a>
+              <div className="space-y-1.5 text-white/70">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>Analyse gratuite sur la carte graphique du PC (Studio local).</span>
+                  <button
+                    type="button"
+                    className="btn-primary py-1 text-xs"
+                    onClick={() => {
+                      void openLocalStudio(match.id).then((res) => setLocalStudioMsg(res.message))
+                    }}
+                  >
+                    Ouvrir le Studio local
+                  </button>
+                </div>
+                {localStudioMsg && <p role="status" className="text-sky-300">{localStudioMsg}</p>}
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-white/70">
-                <span>Calcul GPU en ligne facturable pour l’enregistrement {recording.id.slice(0, 8)}.</span>
-                <button type="button" className="btn-primary py-1 text-xs" disabled={runpodBusy}
-                  onClick={() => {
-                    setRunpodBusy(true)
-                    setRunpodStatus(null)
-                    void (async () => {
-                      try {
-                        if (!adminActive) {
-                          const { error: adminErr } = await supabase.rpc('enable_admin_mode', { p_kind: 'admin' })
-                          if (adminErr) throw adminErr
-                        }
-                        const { data, error } = await supabase.rpc('queue_runpod_analysis', { p_recording_id: recording.id })
-                        setRunpodStatus(error?.message ?? `Tâche RunPod lancée (#${data}).`)
-                      } catch (err) {
-                        setRunpodStatus((err as { message?: string }).message ?? 'Impossible de joindre la file RunPod.')
-                      } finally {
-                        setRunpodBusy(false)
-                      }
-                    })()
-                  }}>
-                  {runpodBusy ? 'Envoi…' : 'Lancer sur RunPod'}
-                </button>
+              <div className="space-y-2 text-white/70">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>Calcul GPU en ligne facturable pour l’enregistrement {recording.id.slice(0, 8)}.</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(runpodStatus?.jobId || (detectJob?.id && detectJob.provider?.startsWith('runpod'))) && (
+                      <button
+                        type="button"
+                        className="btn-ghost py-1 text-xs"
+                        disabled={runpodBusy}
+                        onClick={() => {
+                          const targetJob = runpodStatus?.jobId ?? detectJob?.id
+                          if (!targetJob) return
+                          setRunpodBusy(true)
+                          void pollRunpodJob(targetJob).then((res) => {
+                            setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
+                          }).finally(() => setRunpodBusy(false))
+                        }}
+                      >
+                        Actualiser RunPod
+                      </button>
+                    )}
+                    <button type="button" className="btn-primary py-1 text-xs" disabled={runpodBusy}
+                      onClick={() => {
+                        setRunpodBusy(true)
+                        setRunpodStatus(null)
+                        void launchAndTrackRunpod({
+                          recordingId: recording.id,
+                          ensureAdmin: async () => {
+                            if (adminActive) return true
+                            const { error: adminErr } = await supabase.rpc('enable_admin_mode', { p_kind: 'admin' })
+                            if (adminErr) return false
+                            setAdminActive(true)
+                            return true
+                          },
+                        }).then((res) => {
+                          setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
+                        }).catch((err) => {
+                          setRunpodStatus({
+                            ok: false,
+                            text: (err as { message?: string }).message ?? 'Impossible de joindre la file RunPod.',
+                          })
+                        }).finally(() => {
+                          setRunpodBusy(false)
+                        })
+                      }}>
+                      {runpodBusy ? 'Envoi…' : 'Lancer sur RunPod'}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
-            {runpodStatus && <p role="status" className="text-emerald-300">{runpodStatus}</p>}
+            {runpodStatus && (
+              <p role="status" className={runpodStatus.ok ? 'text-emerald-300' : 'text-amber-300'}>
+                {runpodStatus.text}
+              </p>
+            )}
           </div>
         )}
         {match.status === 'draft' && (

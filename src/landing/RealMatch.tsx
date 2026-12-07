@@ -275,9 +275,11 @@ export function RealMatch() {
   const [testFile, setTestFile] = useState<{
     name: string;
     durationSec: number | null;
+    loading: boolean;
     url: string;
     error: string | null;
   } | null>(null);
+  const testUrlRef = useRef<string | null>(null);
 
   const primaryVideoRef = useRef<HTMLVideoElement>(null);
   const splitRawRef = useRef<HTMLVideoElement>(null);
@@ -370,9 +372,9 @@ export function RealMatch() {
 
   useEffect(() => {
     return () => {
-      if (testFile?.url) URL.revokeObjectURL(testFile.url);
+      if (testUrlRef.current) URL.revokeObjectURL(testUrlRef.current);
     };
-  }, [testFile]);
+  }, []);
 
   const togglePlay = () => {
     const next = !playing;
@@ -388,8 +390,11 @@ export function RealMatch() {
   const handleClipPick = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (testFile?.url) URL.revokeObjectURL(testFile.url);
+    if (testUrlRef.current) URL.revokeObjectURL(testUrlRef.current);
     const url = URL.createObjectURL(file);
+    testUrlRef.current = url;
+    // Affiche immédiatement le fichier choisi avant la lecture des métadonnées.
+    setTestFile({ name: file.name, durationSec: null, loading: true, url, error: null });
     const probe = document.createElement("video");
     probe.preload = "metadata";
     probe.onloadedmetadata = () => {
@@ -397,12 +402,13 @@ export function RealMatch() {
       setTestFile({
         name: file.name,
         durationSec: Number.isFinite(sec) ? sec : null,
+        loading: false,
         url,
         error: sec > 300 ? c.testTooLong : null,
       });
     };
     probe.onerror = () => {
-      setTestFile({ name: file.name, durationSec: null, url, error: c.testError });
+      setTestFile({ name: file.name, durationSec: null, loading: false, url, error: c.testError });
     };
     probe.src = url;
   };
@@ -808,12 +814,14 @@ export function RealMatch() {
                 </label>
 
                 {testFile && (
-                  <div className="rounded-xl border border-white/15 bg-black/40 p-4 text-xs">
+                  <div role="status" className="rounded-xl border border-white/15 bg-black/40 p-4 text-xs">
                     <p className="font-semibold text-white">
                       {testFile.name}{" "}
                       {testFile.durationSec !== null ? `· ${testFile.durationSec} s` : ""}
                     </p>
-                    {testFile.error ? (
+                    {testFile.loading ? (
+                      <p className="mt-1 font-medium text-sky-300">Lecture des propriétés vidéo…</p>
+                    ) : testFile.error ? (
                       <p className="mt-1 font-medium text-amber-300">{testFile.error}</p>
                     ) : (
                       <p className="mt-1 font-medium text-emerald-400">{c.testReady}</p>

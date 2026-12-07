@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import RolePreview, { type PreviewCustomRole } from '../components/RolePreview'
 import { deleteDraft } from '../lib/fieldDraft'
+import { launchAndTrackRunpod, openLocalStudio } from '../lib/studioLauncher'
 import { supabase } from '../lib/supabase'
 import { r2UploadEnabled } from '../lib/upload-limit'
 import { useApp } from '../store'
@@ -261,10 +262,11 @@ export default function Admin() {
     setBusyId(recId)
     setDispatchMsg(null)
     try {
-      const ok = await ensureAdminMode()
-      if (!ok) return
-      const { data, error } = await supabase.rpc('queue_runpod_analysis', { p_recording_id: recId.trim() })
-      setDispatchMsg(error ? `Erreur RunPod : ${error.message}` : `Analyse RunPod mise en file (#${data}). Traitement cloud prêt à démarrer.`)
+      const res = await launchAndTrackRunpod({
+        recordingId: recId.trim(),
+        ensureAdmin: ensureAdminMode,
+      })
+      setDispatchMsg(res.message)
       if (session) await loadAll(session.user.id)
     } catch {
       setDispatchMsg('Impossible de joindre la file RunPod. Vérifie ta connexion.')
@@ -511,9 +513,15 @@ export default function Admin() {
                     ? 'Analyse gratuite sur la carte graphique locale avec sauvegarde automatique toutes les 100 images (reprise après interruption).'
                     : 'Disponible sur Windows via le raccourci SUNU MATCH Studio (http://127.0.0.1:48763/).'}
                 </p>
-                <a className="btn-primary inline-flex text-xs" href="http://127.0.0.1:48763/" target="_blank" rel="noreferrer">
+                <button
+                  type="button"
+                  className="btn-primary inline-flex text-xs"
+                  onClick={() => {
+                    void openLocalStudio().then((res) => setDispatchMsg(res.message))
+                  }}
+                >
                   Ouvrir le Studio local
-                </a>
+                </button>
               </div>
 
               <div className={`space-y-2 rounded-xl border p-3.5 ${execMode === 'runpod' ? 'border-pitch bg-pitch/10' : 'border-line'}`}>

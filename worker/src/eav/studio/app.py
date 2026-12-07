@@ -9,6 +9,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -18,7 +19,7 @@ from datetime import datetime
 from http.server import ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 from uuid import UUID
 
 from .__main__ import _prepare_proxy, run_analysis
@@ -570,13 +571,31 @@ class StudioApp:
                 app.last_activity = time.monotonic()
                 return True
 
+            def do_OPTIONS(self) -> None:
+                if urlsplit(self.path).path == "/api/instance":
+                    self.send_response(204)
+                    self.send_header("Access-Control-Allow-Origin", "*")
+                    self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+                    self.send_header("Access-Control-Allow-Private-Network", "true")
+                    self.end_headers()
+                    return
+                self.send_error(403)
+
             def do_GET(self) -> None:
                 if not self.local_request():
                     return
                 path = urlsplit(self.path).path
                 try:
                     if path == "/api/instance":
-                        self._json({"app": APP_ID})
+                        payload = json.dumps({"app": APP_ID}, ensure_ascii=False).encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json; charset=utf-8")
+                        self.send_header("Access-Control-Allow-Origin", "*")
+                        self.send_header("Access-Control-Allow-Private-Network", "true")
+                        self.send_header("Content-Length", str(len(payload)))
+                        self.end_headers()
+                        self.wfile.write(payload)
+                        return
                     elif path == "/api/cloud/status":
                         self._json(app.cloud.status())
                     elif path == "/api/cloud/matches":
@@ -671,9 +690,28 @@ class StudioApp:
         return Handler
 
 
+def parse_studio_launch_arg(argv: list[str] | None = None) -> str:
+    """Convertit un lien `sunu-studio://open?match=...` en URL locale sûre."""
+    base = f"http://{HOST}:{PORT}/"
+    args = list(sys.argv[1:] if argv is None else argv)
+    for raw in args:
+        text = (raw or "").strip()
+        if not text:
+            continue
+        if text.lower().startswith("sunu-studio://"):
+            qs = parse_qs(urlsplit(text).query)
+            candidate = (qs.get("match") or [""])[0].strip()
+            if candidate:
+                try:
+                    return f"{base}?match={quote(str(UUID(candidate)))}"
+                except ValueError:
+                    return base
+    return base
+
+
 def main() -> int:
     """Lance ou retrouve l’instance unique, puis surveille son inactivité."""
-    url = f"http://{HOST}:{PORT}/"
+    url = parse_studio_launch_arg()
     root = Path.home() / "Documents" / APP_ID
     root.mkdir(parents=True, exist_ok=True)
     log = RotatingFileHandler(root / "studio.log", maxBytes=2_500_000, backupCount=1, encoding="utf-8")

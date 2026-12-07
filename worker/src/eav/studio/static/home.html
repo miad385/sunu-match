@@ -101,6 +101,8 @@ function showError(error) {
   el("status").textContent = error.message || "Le Studio local ne répond pas.";
 }
 
+const requestedMatchId = new URLSearchParams(location.search).get("match") || "";
+
 async function refreshCloud() {
   try {
     const st = await request("cloud/status");
@@ -111,8 +113,10 @@ async function refreshCloud() {
       ? "Synchronisation cloud indisponible (.env Supabase manquant)."
       : signed
         ? "Connecté avec le même compte que la PWA : " + (st.user.email || st.user.name || st.user.id)
-        : "Connecte-toi avec ton compte SUNU MATCH pour synchroniser tes matchs et recevoir les notifications.";
-    const sel = el("accountMatch"), prev = sel.value;
+        : requestedMatchId
+          ? "Match présélectionné depuis la PWA : connecte-toi ci-dessous avec ton compte SUNU MATCH."
+          : "Connecte-toi avec ton compte SUNU MATCH pour synchroniser tes matchs et recevoir les notifications.";
+    const sel = el("accountMatch"), prev = sel.value || requestedMatchId;
     sel.replaceChildren(new Option("Analyse locale uniquement", ""));
     if (signed) {
       const cloudData = await request("cloud/matches");
@@ -120,7 +124,7 @@ async function refreshCloud() {
         const teams = (m.match_teams || []).sort((a, b) => a.side.localeCompare(b.side)).map(t => t.label).join(" – ") || "Match";
         sel.add(new Option(`${teams} · ${m.format} (${m.status})`, m.id));
       }
-      if (prev) sel.value = prev;
+      if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
     }
   } catch (err) {
     el("cloudStatus").textContent = err.message || "Session cloud indisponible.";

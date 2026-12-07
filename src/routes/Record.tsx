@@ -13,6 +13,21 @@ import { r2UploadEnabled } from '../lib/upload-limit'
 import { canUpload, readUploadMode, setUploadMode, type UploadMode } from '../lib/uploadPolicy'
 import { useApp } from '../store'
 
+/** Formate une taille de fichier en octets en chaîne lisible en français. */
+export function formatBytesFr(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 Ko'
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2).replace('.', ',')} Go`
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`
+  return `${Math.max(1, Math.round(bytes / 1024))} Ko`
+}
+
+export interface PickedVideoState {
+  name: string
+  sizeText: string
+  stage: 'reading' | 'queuing' | 'uploading' | 'done' | 'error'
+  detail?: string
+}
+
 const modeLabels: Record<UploadMode, string> = {
   wifi: 'Wi-Fi uniquement',
   mobile: 'Wi-Fi et données mobiles',
@@ -43,6 +58,7 @@ export default function Record() {
   const [elapsed, setElapsed] = useState(() => Math.floor((capture?.durationMs ?? 0) / 1000))
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [progress, setProgress] = useState<number | null>(null)
+  const [pickedFile, setPickedFile] = useState<PickedVideoState | null>(null)
   const [online, setOnline] = useState(navigator.onLine)
   const [sharing, setSharing] = useState<{ code: string; url: string; qr: string } | null>(null)
   const [viewMode, setViewMode] = useState<'import' | 'live'>(() =>
@@ -208,8 +224,16 @@ export default function Record() {
 
   async function importVideo(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
-    event.target.value = ''
     if (!file || working) return
+    const sizeText = formatBytesFr(file.size)
+    // Affiche immédiatement le fichier sélectionné avant la lecture des métadonnées ou l'envoi.
+    setPickedFile({
+      name: file.name,
+      sizeText,
+      stage: 'reading',
+      detail: 'Lecture des métadonnées vidéo…',
+    })
+    event.target.value = ''
     setWorking(true)
     setError('')
     try {
@@ -233,7 +257,9 @@ export default function Record() {
         probe.src = url
       })
       if (isDemoLimit && meta.durationMs > 300_000) {
-        setError('En mode démo, l’extrait est limité à 5 minutes maximum.')
+        const msg = 'En mode démo, l’extrait est limité à 5 minutes maximum.'
+        setError(msg)
+        setPickedFile({ name: file.name, sizeText, stage: 'error', detail: msg })
         return
       }
       const details = blank(draft?.source ?? 'phone_upload')
@@ -243,11 +269,28 @@ export default function Record() {
         details.camera = 'fixed_wide'
       }
       remember(details)
+      const dims = meta.width > 0 && meta.height > 0 ? `${meta.width}×${meta.height}` : ''
+      const dur = meta.durationMs > 0 ? `${Math.round(meta.durationMs / 1000)} s` : ''
+      const infoParts = [dims, dur].filter(Boolean).join(' · ')
+      setPickedFile({
+        name: file.name,
+        sizeText,
+        stage: 'queuing',
+        detail: infoParts ? `${infoParts} — Préparation pour Cloudflare R2…` : 'Préparation pour Cloudflare R2…',
+      })
       const ext = file.name.split('.').pop()?.toLowerCase().match(/^(mp4|webm|mov|m4v|mkv)$/)?.[0] ?? 'mp4'
       await saveVideoPart(details, file, Date.now(), meta.durationMs, ext)
       if (current.current) await finish(current.current)
+      setPickedFile({
+        name: file.name,
+        sizeText,
+        stage: 'uploading',
+        detail: infoParts ? `${infoParts} — Fichier sélectionné et mis en file d’envoi` : 'Fichier sélectionné et mis en file d’envoi',
+      })
     } catch (err) {
-      setError(`Impossible d’enregistrer la copie sur cet appareil. ${(err as Error).message}`)
+      const msg = `Impossible d’enregistrer la copie sur cet appareil. ${(err as Error).message}`
+      setError(msg)
+      setPickedFile({ name: file.name, sizeText, stage: 'error', detail: msg })
     } finally { setWorking(false) }
   }
 
@@ -359,6 +402,35 @@ export default function Record() {
           {platform.isIOS && <label className="label">Ouvrir la caméra iPhone
             <input type="file" accept="video/*" capture="environment" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
           </label>}
+          {pickedFile && (
+            <div role="status" aria-live="polite" className="rounded-xl border border-pitch/45 bg-night/90 p-3 text-xs space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="truncate font-semibold text-white">{pickedFile.name}</span>
+                <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white/85">
+                  {pickedFile.sizeText}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={
+                  pickedFile.stage === 'error'
+                    ? 'text-alert font-medium'
+                    : (pickedFile.stage === 'uploading' && !hasWork) || pickedFile.stage === 'done'
+                      ? 'text-emerald-400 font-medium'
+                      : 'text-pitch font-medium'
+                }>
+                  {pickedFile.stage === 'reading' && 'Analyse des métadonnées…'}
+                  {pickedFile.stage === 'queuing' && 'Préparation et mise en file…'}
+                  {pickedFile.stage === 'uploading' && hasWork && (progress !== null ? `Envoi Cloudflare R2 · ${progress} %` : 'Fichier sélectionné · envoi en file')}
+                  {((pickedFile.stage === 'uploading' && !hasWork) || pickedFile.stage === 'done') && 'Envoyé sur Cloudflare R2 ✓'}
+                  {pickedFile.stage === 'error' && 'Sélection bloquée'}
+                </span>
+                {pickedFile.detail && <span className="text-white/60">{pickedFile.detail}</span>}
+              </div>
+              {activeUpload && (
+                <progress max={100} value={progress ?? undefined} className="h-1.5 w-full overflow-hidden rounded-full accent-pitch" />
+              )}
+            </div>
+          )}
         </section>
       )}
 
