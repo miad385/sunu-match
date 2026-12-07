@@ -6,6 +6,7 @@ import {
   type AnalysisMeta, type Side, type TimelineRow,
 } from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
+import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
 
 /** Bandeau QUALITÉ, toujours en tête (principe n° 1 : dire ce qu'on sait). */
@@ -125,10 +126,11 @@ function drawRadar(canvas: HTMLCanvasElement, meta: AnalysisMeta, row: TimelineR
  * surimpressions, statistiques en direct, radar 2D, frise et correction des
  * équipes. Sans résultats publiés, la fiche garde l'aperçu simple (`fallback`).
  */
-export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, version, fallback, onMeta }: {
+export function AnalysisSection({ matchId, recordingId, proxyUri, rawUri, canWrite, version, fallback, onMeta }: {
   matchId: string
   recordingId: string
   proxyUri: string
+  rawUri?: string | null
   canWrite: boolean
   version: unknown
   fallback: ReactNode
@@ -159,16 +161,15 @@ export function AnalysisSection({ matchId, recordingId, proxyUri, canWrite, vers
     setSrc(null)
     setVideoError(false)
     let active = true
-    const prefix = `${matchId}/${recordingId}`
-    if (proxyUri !== `proxies/${prefix}/proxy.mp4`) return
-    void supabase.storage.from('proxies').createSignedUrl(`${prefix}/proxy.mp4`, 3_600)
-      .then(({ data }) => {
+    void resolveRecordingVideoUrl({ matchId, recordingId, proxyUri, rawUri })
+      .then((signedUrl) => {
         if (!active) return
-        if (data?.signedUrl) setSrc(data.signedUrl)
+        if (signedUrl) setSrc(signedUrl)
         else setVideoError(true)
       })
+      .catch(() => { if (active) setVideoError(true) })
     return () => { active = false }
-  }, [state, matchId, recordingId, proxyUri])
+  }, [state, matchId, recordingId, proxyUri, rawUri])
 
   useEffect(() => {
     if (!meta) return

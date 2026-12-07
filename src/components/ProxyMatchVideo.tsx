@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { supabase } from '../lib/supabase'
 
 function markerTime(seconds: number): string {
@@ -7,10 +8,11 @@ function markerTime(seconds: number): string {
 }
 
 /** Affiche l’aperçu privé et les pics sonores pour un match lisible. */
-export function ProxyMatchVideo({ matchId, recordingId, proxyUri, fallback }: {
+export function ProxyMatchVideo({ matchId, recordingId, proxyUri, rawUri, fallback }: {
   matchId: string
   recordingId: string
   proxyUri: string
+  rawUri?: string | null
   fallback: ReactNode
 }) {
   const player = useRef<HTMLVideoElement>(null)
@@ -21,16 +23,12 @@ export function ProxyMatchVideo({ matchId, recordingId, proxyUri, fallback }: {
   useEffect(() => {
     let active = true
     const prefix = `${matchId}/${recordingId}`
-    if (proxyUri !== `proxies/${prefix}/proxy.mp4`) {
-      setUnavailable(true)
-      return
-    }
     const bucket = supabase.storage.from('proxies')
     void (async () => {
-      const { data, error } = await bucket.createSignedUrl(`${prefix}/proxy.mp4`, 3_600)
+      const resolved = await resolveRecordingVideoUrl({ matchId, recordingId, proxyUri, rawUri })
       if (!active) return
-      if (error || !data?.signedUrl) { setUnavailable(true); return }
-      setSource(data.signedUrl)
+      if (!resolved) { setUnavailable(true); return }
+      setSource(resolved)
       try {
         const { data: metadata } = await bucket.download(`${prefix}/highlights_candidates.json`)
         if (!metadata) return
@@ -45,7 +43,7 @@ export function ProxyMatchVideo({ matchId, recordingId, proxyUri, fallback }: {
       }
     })()
     return () => { active = false }
-  }, [matchId, recordingId, proxyUri])
+  }, [matchId, recordingId, proxyUri, rawUri])
 
   if (unavailable) return (
     <>

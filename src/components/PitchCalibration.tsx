@@ -14,6 +14,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { clampPan, clientToNormalizedWithView, findNearestHandle, zoomAroundAnchor, type ViewState } from '../lib/calibrationView'
 import {
   addPoint, canValidateLine, canValidatePolygon, clearPoints, lateralMatchSide,
@@ -56,9 +57,11 @@ const STRATEGY_CHOICES: { value: CalibrationStrategy; label: string }[] = [
   { value: 'none', label: 'Rien à délimiter' },
 ]
 
-export function PitchCalibration({ matchId, recordingId, initial, proposedStrategy, onSaved, onCancel }: {
+export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, initial, proposedStrategy, onSaved, onCancel }: {
   matchId: string
   recordingId: string
+  proxyUri?: string | null
+  rawUri?: string | null
   initial?: CalibrationInitial | null
   /** Stratégie proposée par le moteur (D-25) : pré-sélectionnée, modifiable. */
   proposedStrategy?: CalibrationStrategy | null
@@ -109,17 +112,16 @@ export function PitchCalibration({ matchId, recordingId, initial, proposedStrate
   useEffect(() => {
     let active = true
     void (async () => {
-      const { data, error: signError } = await supabase.storage
-        .from('proxies').createSignedUrl(`${matchId}/${recordingId}/proxy.mp4`, 900)
+      const resolvedUrl = await resolveRecordingVideoUrl({ matchId, recordingId, proxyUri, rawUri })
       if (!active) return
-      if (signError || !data?.signedUrl) {
+      if (!resolvedUrl) {
         setError('Impossible de charger l’aperçu. Réessaie dans un instant.')
         setLoading(false)
         return
       }
       const video = videoRef.current
       if (!video) return
-      video.src = data.signedUrl
+      video.src = resolvedUrl
       video.addEventListener('loadedmetadata', async () => {
         if (!active) return
         setDurationMs(Math.round((video.duration || 0) * 1000))
@@ -133,7 +135,7 @@ export function PitchCalibration({ matchId, recordingId, initial, proposedStrate
       })
     })()
     return () => { active = false }
-  }, [matchId, recordingId, captureAt])
+  }, [matchId, recordingId, proxyUri, rawUri, captureAt])
 
   /** Change de stratégie en rechargeant la géométrie correspondante. */
   const switchStrategy = (next: CalibrationStrategy) => {

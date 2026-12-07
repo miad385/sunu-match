@@ -22,7 +22,8 @@ function toHex(bytes: Uint8Array): string {
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-async function presignR2Put(opts: {
+async function presignR2(opts: {
+  method: 'GET' | 'PUT'
   accountId: string; accessKey: string; secretKey: string; bucket: string; key: string; expiresSec?: number
 }): Promise<string> {
   const now = new Date()
@@ -38,7 +39,7 @@ async function presignR2Put(opts: {
     'X-Amz-Expires': String(opts.expiresSec ?? 900),
     'X-Amz-SignedHeaders': 'host',
   })
-  const canonical = `PUT\n${encodedPath}\n${qs.toString()}\nhost:${host}\n\nhost\nUNSIGNED-PAYLOAD`
+  const canonical = `${opts.method}\n${encodedPath}\n${qs.toString()}\nhost:${host}\n\nhost\nUNSIGNED-PAYLOAD`
   const toSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${await sha256Hex(canonical)}`
   let k = await hmac(new TextEncoder().encode(`AWS4${opts.secretKey}`), dateStamp)
   k = await hmac(k, 'auto')
@@ -59,15 +60,7 @@ Deno.serve(async (req) => {
     const { data: { user } } = await userClient.auth.getUser()
     if (!user) return new Response(JSON.stringify({ error: 'Session invalide' }), { status: 401, headers: CORS })
 
-    const { matchId, recordingId, path } = await req.json()
-    if (!matchId || !recordingId || !path || String(path).includes('..')) {
-      return new Response(JSON.stringify({ error: 'Paramètres invalides' }), { status: 400, headers: CORS })
-    }
-    const { data: canWrite, error: cwErr } = await userClient.rpc('can_write_match', { p_match: matchId })
-    if (cwErr || !canWrite) {
-      return new Response(JSON.stringify({ error: cwErr?.message || 'Accès match refusé' }), { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } })
-    }
-
+    const body = await req.json()
     const clean = (s?: string) => (s ?? '').trim().replace(/^["']+|["']+$/g, '').trim()
     const hostEnv = clean(Deno.env.get('SUNU_R2_HOST'))
     const accountId = clean(
@@ -82,8 +75,36 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'R2 non configuré côté serveur' }), { status: 503, headers: CORS })
     }
 
+    if (body?.action === 'get') {
+      const matchId = String(body?.matchId ?? '')
+      const rawUri = String(body?.rawUri ?? '')
+      if (!matchId || !rawUri.startsWith(`r2://matches/${matchId}/`) || rawUri.includes('..')) {
+        return new Response(JSON.stringify({ error: 'Paramètres de lecture invalides' }), { status: 400, headers: CORS })
+      }
+      const { data: canRead, error: crErr } = await userClient.rpc('can_read_match', { p_match: matchId })
+      if (crErr || !canRead) {
+        return new Response(JSON.stringify({ error: crErr?.message || 'Accès match refusé' }), {
+          status: 403, headers: { ...CORS, 'Content-Type': 'application/json' },
+        })
+      }
+      const key = rawUri.slice(5)
+      const url = await presignR2({ method: 'GET', accountId, accessKey, secretKey, bucket, key, expiresSec: 3600 })
+      return new Response(JSON.stringify({ url, key, bucket }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const { matchId, recordingId, path } = body
+    if (!matchId || !recordingId || !path || String(path).includes('..')) {
+      return new Response(JSON.stringify({ error: 'Paramètres invalides' }), { status: 400, headers: CORS })
+    }
+    const { data: canWrite, error: cwErr } = await userClient.rpc('can_write_match', { p_match: matchId })
+    if (cwErr || !canWrite) {
+      return new Response(JSON.stringify({ error: cwErr?.message || 'Accès match refusé' }), { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } })
+    }
+
     const key = `matches/${path}`
-    const url = await presignR2Put({ accountId, accessKey, secretKey, bucket, key })
+    const url = await presignR2({ method: 'PUT', accountId, accessKey, secretKey, bucket, key })
     return new Response(JSON.stringify({ url, key, bucket }), {
       headers: { ...CORS, 'Content-Type': 'application/json' },
     })

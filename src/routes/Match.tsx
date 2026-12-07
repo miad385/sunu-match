@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
+import { hasRecordingVideo } from '../lib/recordingMedia'
 import { launchAndTrackRunpod, openLocalStudio, pollRunpodJob } from '../lib/studioLauncher'
 import { supabase } from '../lib/supabase'
 import { deleteDraft } from '../lib/fieldDraft'
@@ -131,6 +132,7 @@ export default function MatchPage() {
   const recordingId = recording?.id
   const recordingMatchId = recording?.match_id
   const recordingStatus = recording?.status
+  const hasVideo = hasRecordingVideo(recording)
 
   // Résumé de détection C6, déposé par le worker GPU à côté de l'aperçu.
   // Rechargé quand une détection relancée (ex. après délimitation) se termine.
@@ -153,7 +155,7 @@ export default function MatchPage() {
   // Délimitation du terrain (D-21, D-23) : chargée dès que l'aperçu existe.
   // Rétrocompatible C7 : une calibration « contour » ancienne s'affiche telle quelle.
   useEffect(() => {
-    if (!recordingId || !recording?.proxy_uri) return
+    if (!recordingId || !hasVideo) return
     let active = true
     void (async () => {
       const { data } = await supabase.from('pitch_calibrations')
@@ -187,7 +189,7 @@ export default function MatchPage() {
       })
     })()
     return () => { active = false }
-  }, [recordingId, recording?.proxy_uri])
+  }, [recordingId, hasVideo])
 
   // D-25 : images de contrôle déposées par le worker à des places connues
   // (proxies/<match>/<enregistrement>/control-N.jpg), signées à la demande.
@@ -197,10 +199,15 @@ export default function MatchPage() {
     if (!id || !recordingId || detectJob?.status !== 'done') return
     let active = true
     void (async () => {
+      const { data: listed } = await supabase.storage.from('proxies')
+        .list(`${id}/${recordingId}`, { search: 'control-' })
+      const available = new Set((listed ?? []).map((item) => item.name))
       const urls: string[] = []
       for (const n of [1, 2, 3]) {
+        const fileName = `control-${n}.jpg`
+        if (!available.has(fileName)) continue
         const { data: signed } = await supabase.storage.from('proxies')
-          .createSignedUrl(`${id}/${recordingId}/control-${n}.jpg`, 900)
+          .createSignedUrl(`${id}/${recordingId}/${fileName}`, 900)
         if (signed?.signedUrl) urls.push(signed.signedUrl)
       }
       if (active && urls.length) setControlImages(urls)
@@ -591,16 +598,18 @@ export default function MatchPage() {
         )}
       </section>
 
-      {recording?.proxy_uri ? (
+      {recording && hasVideo ? (
         // C12 : avec des résultats d'analyse publiés, le lecteur d'analyse
         // remplace l'aperçu simple (qui reste le repli, sans écran vide).
         <AnalysisSection key={`${recording.id}:${profileId ?? ''}`}
-          matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri}
+          matchId={match.id} recordingId={recording.id}
+          proxyUri={recording.proxy_uri ?? ''} rawUri={recording.raw_uri}
           canWrite={canWrite} version={detectJob?.status ?? ''}
           onMeta={setAnalysisMeta}
           fallback={
-            <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri}`}
-              matchId={match.id} recordingId={recording.id} proxyUri={recording.proxy_uri} fallback={rawVideo} />
+            <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri ?? recording.raw_uri ?? ''}`}
+              matchId={match.id} recordingId={recording.id}
+              proxyUri={recording.proxy_uri ?? ''} rawUri={recording.raw_uri} fallback={rawVideo} />
           } />
       ) : legacyHls ? (
         <video id="match-video" controls playsInline className="w-full rounded-2xl border border-line bg-black" />
@@ -609,12 +618,12 @@ export default function MatchPage() {
       {/* D-21 / D-25 : délimitation du terrain. Sans elle, on prévient que
           des personnes hors du match peuvent être comptées (E-038) ; si le
           moteur a mesuré la captation, il propose la stratégie adaptée. */}
-      {recording?.proxy_uri && !calibration && !showCalibrator && !proposalLabel && (
+      {hasVideo && !calibration && !showCalibrator && !proposalLabel && (
         <p className="rounded-xl bg-night px-3 py-2 text-sm text-white/70">
           Terrain non délimité : des personnes hors du match peuvent être comptées.
         </p>
       )}
-      {recording?.proxy_uri && !calibration && !showCalibrator && proposalLabel && (
+      {hasVideo && !calibration && !showCalibrator && proposalLabel && (
         <div className="card space-y-2">
           <p className="text-sm text-white/80">{proposalLabel}</p>
           {canWrite && (
@@ -638,19 +647,20 @@ export default function MatchPage() {
           )}
         </div>
       )}
-      {recording?.proxy_uri && canWrite && !showCalibrator && (
+      {hasVideo && canWrite && !showCalibrator && (
         <button type="button" className="btn-primary w-full" onClick={() => setShowCalibrator(true)}>
           {calibration ? 'Modifier la délimitation du terrain' : 'Délimiter le terrain'}
         </button>
       )}
       {/* C12 J4 : repères guidés en ligne, à plusieurs instants (D-31, E-050). */}
-      {recording?.proxy_uri && canWrite && !showLandmarks && (
+      {hasVideo && canWrite && !showLandmarks && (
         <button type="button" className="btn-ghost w-full" onClick={() => setShowLandmarks(true)}>
           Poser des repères sur l’image (recalage précis)
         </button>
       )}
-      {recording?.proxy_uri && canWrite && showLandmarks && (
+      {hasVideo && recording && canWrite && showLandmarks && (
         <LandmarkEditor matchId={match.id} recordingId={recording.id} profileId={profileId}
+          proxyUri={recording.proxy_uri} rawUri={recording.raw_uri}
           onClose={() => setShowLandmarks(false)}
           onSaved={() => setDetectJob({ status: 'queued', error: null })} />
       )}
@@ -658,6 +668,8 @@ export default function MatchPage() {
         <PitchCalibration
           matchId={match.id}
           recordingId={recording.id}
+          proxyUri={recording.proxy_uri}
+          rawUri={recording.raw_uri}
           initial={calibration ?? undefined}
           proposedStrategy={calibration || proposedIgnored ? null : proposed}
           onSaved={(value) => {

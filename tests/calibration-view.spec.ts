@@ -7,6 +7,7 @@ import {
   zoomAroundAnchor,
 } from '../src/lib/calibrationView'
 import { buildStudioProtocolUrl } from '../src/lib/studioLauncher'
+import { hasRecordingVideo } from '../src/lib/recordingMedia'
 
 describe('calibrationView', () => {
   it('borne le zoom et le déplacement dans les limites visibles', () => {
@@ -37,5 +38,11 @@ describe('studioLauncher', () => {
   it('construit un lien sunu-studio:// valide', () => {
     expect(buildStudioProtocolUrl()).toBe('sunu-studio://open')
     expect(buildStudioProtocolUrl('abc-123')).toBe('sunu-studio://open?match=abc-123')
+  })
+
+  it('reconnaît une source vidéo R2 ou Supabase lisible', () => {
+    expect(hasRecordingVideo({ raw_uri: 'r2://matches/m/r/0000.mp4', proxy_uri: null })).toBe(true)
+    expect(hasRecordingVideo({ raw_uri: null, proxy_uri: 'proxies/m/r/proxy.mp4' })).toBe(true)
+    expect(hasRecordingVideo({ raw_uri: null, proxy_uri: null })).toBe(false)
   })
 })

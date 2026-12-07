@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { fmtTime } from '../lib/analysis'
+import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { clampPan, findNearestHandle, zoomAroundAnchor, type ViewState } from '../lib/calibrationView'
 import {
   fitHomography, landmarkLabel, landmarkPoints, markingSegments, medianError, project, validInstants,
@@ -34,10 +35,12 @@ async function loadVenue(matchId: string): Promise<VenueGeometry | null> {
  * on vérifie les lignes projetées, puis on enregistre et la détection repart.
  * Avec une caméra qui bouge, on pose des repères à plusieurs instants (E-050).
  */
-export function LandmarkEditor({ matchId, recordingId, profileId, onSaved, onClose }: {
+export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawUri, onSaved, onClose }: {
   matchId: string
   recordingId: string
   profileId: string | undefined
+  proxyUri?: string | null
+  rawUri?: string | null
   onSaved: () => void
   onClose: () => void
 }) {
@@ -62,14 +65,14 @@ export function LandmarkEditor({ matchId, recordingId, profileId, onSaved, onClo
   useEffect(() => {
     let active = true
     void (async () => {
-      const [v, signed, cal] = await Promise.all([
+      const [v, signedUrl, cal] = await Promise.all([
         loadVenue(matchId),
-        supabase.storage.from('proxies').createSignedUrl(`${matchId}/${recordingId}/proxy.mp4`, 3_600),
+        resolveRecordingVideoUrl({ matchId, recordingId, proxyUri, rawUri }),
         supabase.from('recording_calibrations').select('landmarks, reference_ms').eq('recording_id', recordingId).maybeSingle(),
       ])
       if (!active) return
       setVenue(v)
-      setSrc(signed.data?.signedUrl ?? null)
+      setSrc(signedUrl)
       const raw = (cal.data as { landmarks?: unknown; reference_ms?: number } | null)
       if (raw && Array.isArray(raw.landmarks)) {
         setLandmarks(raw.landmarks.flatMap((lm) => {
@@ -81,7 +84,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, onSaved, onClo
       }
     })()
     return () => { active = false }
-  }, [matchId, recordingId])
+  }, [matchId, recordingId, proxyUri, rawUri])
 
   const names = useMemo(() => (venue ? landmarkPoints(venue) : {}), [venue])
   const visibleNameKeys = useMemo(() => {
