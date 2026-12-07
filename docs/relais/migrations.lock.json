@@ -64,8 +64,8 @@
     "worker/tests/test_studio_server.py": 16,
     "worker/tests/test_web_results.py": 9,
     "worker/tests/test_studio_cloud.py": 1,
-    "tests/calibration-view.spec.ts": 4,
+    "tests/calibration-view.spec.ts": 5,
     "worker/tests/test_studio_protocol.py": 3
   },
-  "updated_at": "2026-12-07T09:35:41.088Z"
+  "updated_at": "2026-12-07T13:04:23.519Z"
 }

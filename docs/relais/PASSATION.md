@@ -1,5 +1,14 @@
 # PASSATION — le bâton du relais
 
+## 07/12/2026 (après-midi · suite) — Lecture vidéo R2 directe & affichage complet d’analyse sur `Match` (Antigravity)
+
+Suite sur `codex/alpha-terrain` (`presign-r2-upload` v18 déployée sur `vxhxqqcsumbnazxourqe`).
+
+- **Affichage complet des résultats RunPod sur les matchs R2 (`presign-r2-upload`, `recordingMedia.ts`, `Match.tsx`, `AnalysisSection.tsx`, `ProxyMatchVideo.tsx`, `PitchCalibration.tsx`, `LandmarkEditor.tsx`).**
+  - Les vidéos envoyées en direct sur Cloudflare R2 (`raw_uri = r2://...`, `proxy_uri = null`) n’affichaient jusque-là ni le lecteur vidéo, ni le radar 2D, ni le suivi visuel, ni la validation des équipes, ni les outils de délimitation sur `Match.tsx`.
+  - Extension de `presign-r2-upload` (`action: 'get'`) vérifiant `can_read_match` pour signer une URL temporaire `GET` R2, nouveau module `recordingMedia.ts` (`hasRecordingVideo`, `resolveRecordingVideoUrl`), et raccordement dans `Match.tsx`, `AnalysisSection.tsx`, `ProxyMatchVideo.tsx`, `PitchCalibration.tsx` et `LandmarkEditor.tsx`. Suppression des appels `HTTP 400` inutiles sur `control-N.jpg` lorsqu’aucune image de contrôle n’est stockée.
+- **Suites vertes après les modifications.** Web : `npm run lint`, `npm run typecheck`, `tsc -b && vite build` et **68/68** (`npm run test:local`).
+
 ## 07/12/2026 (après-midi) — Preuve RunPod Serverless bout en bout (`cs5onxw5avevo0`), webhook HMAC & auto-actualisation (Antigravity)
 
 Suite sur `codex/alpha-terrain` (`dispatch-runpod` v4 déployée sur `vxhxqqcsumbnazxourqe`).
