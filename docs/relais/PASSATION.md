@@ -1,5 +1,12 @@
 # PASSATION — le bâton du relais
 
+## 08/12/2026 (fin d'après-midi) — Mode 2 téléphones dans l'app + garde-fous en production (Claude)
+
+- **En production (accord explicite de Miad)** : `dispatch-runpod` v10 déployée : liste blanche `SUNU_ALPHA_ALLOWLIST` (vide = ouvert), quota `SUNU_DAILY_GPU_ANALYSES` (3/24 h), mode 2 téléphones. Migration 0033 inutile (vidéos versionnées) : non appliquée.
+- **Parcours** : Importer > « 2 téléphones · panoramique » > deux vidéos (marquées `duo:1` / `duo:2` dans `recordings.device_label`, sans migration) > lancer l'analyse depuis la fiche. `dispatch-runpod` envoie la vidéo sœur (`source_url_b`) + une URL d'écriture `matches/{match}/{rec}/panorama.mp4` ; le worker synchronise, assemble (25 i/s, 3840 px max) puis analyse en caméra fixe ; à la fin, le panoramique devient `raw_uri` (origine dans `master_uri`). Bandeau d'état sur la fiche.
+- **Compatibilité** : tant que l'image RunPod n'est pas reconstruite, une capture duo est analysée seule (pas d'erreur).
+- **Reste (Miad)** : reconstruire l'image RunPod depuis `codex/alpha-terrain` (connexion RunPod requise) ; déployer terrain-alpha.
+
 ## 08/12/2026 (soir, suite) — Vidéos de démo versionnées + mode 2 téléphones (Claude)
 
 - **Vidéos de l'accueil** : les 6 mp4 étaient sur le PC de Miad ; ré-encodés (41 → 8,5 Mo) et versionnés par exception dans `.gitignore`. Tout déploiement les embarque. Migration 0033 et redéploiement de `dispatch-runpod` toujours en attente d'un accord explicite (refusés par le garde-fou).
