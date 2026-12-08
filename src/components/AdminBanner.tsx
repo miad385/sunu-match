@@ -78,7 +78,7 @@ export default function AdminBanner() {
           <button
             onClick={() => void disable()}
             disabled={busy}
-            className="min-h-[36px] rounded bg-black px-3 text-white"
+            className="min-h-[44px] rounded bg-black px-3 text-white"
           >
             Quitter
           </button>
@@ -91,10 +91,10 @@ export default function AdminBanner() {
     <div className="flex min-h-[44px] items-center justify-between gap-2 border-b border-amber-400/30 bg-amber-400/10 px-4 py-2 text-xs text-amber-200">
       <span>Tu es super administrateur. Hors mode admin, tu es un utilisateur comme les autres.</span>
       <span className="flex items-center gap-2">
-        <button onClick={() => void enable('support')} disabled={busy} className="min-h-[36px] rounded border border-amber-300/40 px-3">
+        <button onClick={() => void enable('support')} disabled={busy} className="min-h-[44px] rounded border border-amber-300/40 px-3">
           Mode support
         </button>
-        <button onClick={() => void enable('admin')} disabled={busy} className="min-h-[36px] rounded bg-amber-400 px-3 font-semibold text-black">
+        <button onClick={() => void enable('admin')} disabled={busy} className="min-h-[44px] rounded bg-amber-400 px-3 font-semibold text-black">
           Activer le mode admin
         </button>
       </span>

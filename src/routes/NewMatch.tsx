@@ -131,7 +131,7 @@ export default function NewMatch() {
         <section className="card space-y-3" aria-label="Choix rapide du matériel">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">Comment vas-tu filmer ou importer ?</h2>
-            <span className="rounded-full bg-pitch/15 px-2.5 py-0.5 text-[11px] font-medium text-pitch">R2 · jusqu’à 5 Go</span>
+            <span className="rounded-full bg-pitch/15 px-2.5 py-0.5 text-xs font-medium text-pitch">R2 · jusqu’à 5 Go</span>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {HARDWARE_PRESETS.map((preset) => {

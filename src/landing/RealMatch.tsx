@@ -73,10 +73,10 @@ const TEAM_LABELS = {
 
 const COPY = {
   fr: {
-    eyebrow: "Démonstration sur match réel · SoccerTrack v2 (CC BY 4.0)",
+    eyebrow: "Démonstration sur un vrai match",
     title: "Données réelles extraites par SUNU MATCH.",
     intro:
-      "Aucun point simulé : cet extrait HD de 35 s est passé dans le moteur réel (RF-DETR + ByteTrack + homographie). 1 téléphone suffit pour la vidéo et la Follow-Cam ; 2 téléphones synchronisés (SUNU Sync) donnent la vue 2D complète.",
+      "Aucun chiffre inventé : ces 35 secondes sont passées dans le même moteur que tes matchs. Un seul téléphone ou une caméra suffit pour la vidéo, la caméra TV et la vue 2D.",
     tabs: [
       { id: "follow" as DemoTab, label: "Follow-Cam & Avant/Après", icon: Video },
       { id: "radar" as DemoTab, label: "Radar 2D synchronisé", icon: Compass },
@@ -90,10 +90,11 @@ const COPY = {
     modeTracked: "Plan large IA",
     modeRaw: "Plan large brut",
     splitLabel: "Curseur Brut / Suivi IA",
-    badgeCal: "100 % calibré · 105×68 m",
-    oneVsTwoTitle: "1 téléphone vs 2 téléphones (SUNU Sync)",
-    onePhone: "1 téléphone · Plan fixe, Follow-Cam IA, temps forts 9:16 et suivi des actions dans le champ visible.",
-    twoPhones: "2 téléphones (SUNU Sync) · Chaque moitié filmée net : radar 2D, distances et heatmap complets sur 105×68 m.",
+    badgeCal: "Terrain repéré à 100 %",
+    credit: "Vidéo de démonstration : SoccerTrack v2, licence CC BY 4.0.",
+    oneVsTwoTitle: "1 téléphone aujourd’hui, 2 téléphones bientôt",
+    onePhone: "1 téléphone · Plan fixe, caméra TV qui suit le ballon, vue 2D, temps forts 9:16 et suivi des actions dans le champ visible.",
+    twoPhones: "2 téléphones (bientôt) · Chaque moitié du terrain filmée de près : joueurs lointains et ballon mieux vus.",
     radarLead: "Projection métrique réelle synchronisée à 60 FPS avec trajectoire du ballon.",
     heatLead: "Carte thermique réelle et vitesses lissées sur 0,6 s.",
     selectHeat: "Afficher la zone :",
@@ -112,10 +113,10 @@ const COPY = {
     testLoginCta: "Créer un match (5 min max)",
   },
   en: {
-    eyebrow: "Real match demo · SoccerTrack v2 (CC BY 4.0)",
-    title: "Real telemetry computed by SUNU MATCH.",
+    eyebrow: "Demo on a real match",
+    title: "Real data computed by SUNU MATCH.",
     intro:
-      "Zero fake curves: this 35s HD clip ran through our actual pipeline (RF-DETR + ByteTrack + pitch homography). 1 phone handles Follow-Cam & highlights; 2 synced phones (SUNU Sync) cover the full 2D pitch reliably.",
+      "No made-up numbers: these 35 seconds ran through the same engine as your matches. One phone or camera is enough for the video, the TV camera and the 2D view.",
     tabs: [
       { id: "follow" as DemoTab, label: "Follow-Cam & Split", icon: Video },
       { id: "radar" as DemoTab, label: "Synced 2D Radar", icon: Compass },
@@ -129,10 +130,11 @@ const COPY = {
     modeTracked: "Wide AI",
     modeRaw: "Wide Raw",
     splitLabel: "Raw / AI Split",
-    badgeCal: "100% calibrated · 105×68 m",
-    oneVsTwoTitle: "1 phone vs 2 phones (SUNU Sync)",
-    onePhone: "1 phone · Fixed wide angle, AI Follow-Cam, 9:16 highlights and reliable zone coverage in frame.",
-    twoPhones: "2 phones (SUNU Sync) · Both halves covered cleanly for full 105×68 m 2D radar, speeds and heatmaps.",
+    badgeCal: "Pitch mapped at 100%",
+    credit: "Demo video: SoccerTrack v2, CC BY 4.0 licence.",
+    oneVsTwoTitle: "1 phone today, 2 phones soon",
+    onePhone: "1 phone · Fixed wide angle, TV camera following the ball, 2D view, 9:16 highlights and action tracking in frame.",
+    twoPhones: "2 phones (coming soon) · Each half of the pitch filmed up close: far players and the ball seen better.",
     radarLead: "Real metric pitch projection synchronized at 60 FPS with live ball trail.",
     heatLead: "Real density heatmap and 0.6s-smoothed top speeds.",
     selectHeat: "Heatmap layer:",
@@ -424,6 +426,8 @@ export function RealMatch() {
     <section id="demo-interactive" aria-labelledby="real-title" className="bg-surface py-16 lg:py-24">
       <div className="shell">
         <SectionHeading id="real-title" eyebrow={c.eyebrow} title={c.title} intro={c.intro} />
+        {/* Attribution exigée par la licence de la vidéo de démonstration. */}
+        <p className="mt-2 text-sm text-muted-foreground">{c.credit}</p>
 
         <div className="mt-8 grid gap-4 md:grid-cols-2">
           <div className="panel-card flex items-start gap-3.5 rounded-2xl p-4">
@@ -583,7 +587,8 @@ export function RealMatch() {
                     playsInline
                     preload="metadata"
                     poster={singleAsset.img}
-                    className={cn("size-full", videoMode === "follow" ? "object-cover" : "object-contain")}
+                    // Le redressement panoramique laisse des coins noirs à droite : léger zoom ancré à gauche pour les masquer.
+                    className={cn("size-full", videoMode === "follow" ? "origin-left scale-[1.18] object-cover" : "object-contain")}
                   >
                     {singleAsset.mp4 ? <source src={singleAsset.mp4} type="video/mp4" /> : null}
                   </video>

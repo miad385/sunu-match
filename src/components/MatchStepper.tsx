@@ -21,7 +21,7 @@ function stepBadgeClass(state: ProgressStepState): string {
     case 'error':
       return 'border-red-400/60 bg-red-500/15 text-red-200'
     default:
-      return 'border-line bg-night/40 text-white/45'
+      return 'border-line bg-night/40 text-white/60'
   }
 }
 
@@ -58,7 +58,7 @@ export function MatchStepper({
     <section aria-label="Progression du match" className="card space-y-3 border-pitch/30">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-white">Parcours du match</h2>
-        <span className="text-[11px] text-white/55">
+        <span className="text-xs text-white/55">
           {steps.filter((s) => s.state === 'done').length} / {steps.length} étapes complètes
         </span>
       </div>
@@ -77,12 +77,12 @@ export function MatchStepper({
               }`}
             >
               <div className="flex items-center gap-1.5 text-xs font-bold">
-                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-black/30 text-[11px]">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-black/30 text-xs">
                   {stepIcon(step.state, step.number)}
                 </span>
                 <span className="truncate">{step.title}</span>
               </div>
-              <div className="mt-1 truncate text-[11px] opacity-85">{step.detail}</div>
+              <div className="mt-1 truncate text-xs opacity-85">{step.detail}</div>
             </div>
           )
           if (step.id === 'video' && progressInput.canWrite) {
@@ -111,27 +111,27 @@ export function MatchStepper({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-night/70 px-3 py-2 text-xs text-white/85">
           <span className="flex-1">{blockerHint}</span>
           {currentStepId === 'video' && progressInput.canWrite && (
-            <Link to={`/match/${matchId}/filmer`} className="btn-primary min-h-[36px] px-3 py-1.5 text-xs">
+            <Link to={`/match/${matchId}/filmer`} className="btn-primary min-h-[44px] px-3 py-1.5 text-xs">
               Filmer / Importer
             </Link>
           )}
           {currentStepId === 'calibration' && progressInput.canWrite && onOpenLandmarks && (
-            <button type="button" onClick={onOpenLandmarks} className="btn-primary min-h-[36px] px-3 py-1.5 text-xs">
+            <button type="button" onClick={onOpenLandmarks} className="btn-primary min-h-[44px] px-3 py-1.5 text-xs">
               Poser 4 repères
             </button>
           )}
           {currentStepId === 'analysis' && progressInput.canWrite && (progressInput.detectStatus === 'failed' || progressInput.recordingStatus === 'failed') && onRetry && (
-            <button type="button" disabled={retrying} onClick={onRetry} className="btn-primary min-h-[36px] px-3 py-1.5 text-xs">
+            <button type="button" disabled={retrying} onClick={onRetry} className="btn-primary min-h-[44px] px-3 py-1.5 text-xs">
               {retrying ? 'Relance…' : 'Relancer'}
             </button>
           )}
           {currentStepId === 'review' && progressInput.canWrite && onJumpToReview && (
-            <button type="button" onClick={onJumpToReview} className="btn-primary min-h-[36px] px-3 py-1.5 text-xs">
+            <button type="button" onClick={onJumpToReview} className="btn-primary min-h-[44px] px-3 py-1.5 text-xs">
               Valider maintenant
             </button>
           )}
           {currentStepId === 'share' && onJumpToShare && (
-            <button type="button" onClick={onJumpToShare} className="btn-primary min-h-[36px] px-3 py-1.5 text-xs">
+            <button type="button" onClick={onJumpToShare} className="btn-primary min-h-[44px] px-3 py-1.5 text-xs">
               Carte WhatsApp
             </button>
           )}

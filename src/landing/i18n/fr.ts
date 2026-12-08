@@ -56,7 +56,7 @@ export const fr = {
     pricing: "Tarifs",
     roadmap: "Roadmap",
     login: "Se connecter",
-    cta: "Accéder à l’alpha",
+    cta: "Analyser mon premier match",
     menu: "Ouvrir le menu",
     menuTitle: "Menu",
   },
@@ -65,7 +65,7 @@ export const fr = {
     title: ["Ton match.", "Tes stats.", "Ta légende."],
     subtitle:
       "Filme. Uploade. L'IA détecte les joueurs, le ballon, les mi-temps, les buts et les fautes, puis te livre stats, temps forts et diffusion en direct — même sur un terrain de quartier.",
-    ctaPrimary: "Accéder à l’alpha",
+    ctaPrimary: "Analyser mon premier match",
     ctaSecondary: "Voir comment ça marche",
     alt: "Vraie vidéo : match SN Boys à Dakar, joueurs et ballon suivis par SUNU MATCH",
     scoreboard: "Exemple de scoreboard en direct : Dakar 2, Pikine 1",
@@ -113,27 +113,19 @@ export const fr = {
     eyebrow: "Fonctionnalités",
     title: "Tout ce qu'il faut pour raconter ton match",
     intro:
-      "Chaque carte indique sa version : Alpha (disponible aujourd'hui), Bêta ou V1.",
+      "Alpha : disponible aujourd'hui. Bientôt : en préparation, voir la roadmap.",
     items: [
       {
         title: "Détection automatique",
-        text: "Joueurs, ballon, gardiens (GB), arbitre central (ARB) et arbitres de touche (ADT) repérés et suivis avec un numéro stable, sans capteur ni dossard connecté.",
-      },
-      {
-        title: "Appartenance au match",
-        text: "Terrains découpés gérés : les matchs voisins et les passants en arrière-plan sont ignorés.",
+        text: "Joueurs, ballon, gardiens et arbitres suivis avec un numéro stable, sans capteur. Les matchs voisins et les passants en arrière-plan sont ignorés.",
       },
       {
         title: "Équipes par couleurs",
         text: "Les équipes sont séparées par couleur de maillot ; tu corriges un joueur en un clic et tu tagues tes coéquipiers.",
       },
       {
-        title: "Mi-temps, buts et fautes candidats",
-        text: "L'IA propose les moments clés à partir du jeu et des coups de sifflet ; tu confirmes.",
-      },
-      {
-        title: "Revue humaine avant et après",
-        text: "Rien n'est publié sans validation : zéro erreur publiée.",
+        title: "Moments clés, validés par toi",
+        text: "L'IA propose mi-temps, buts, tirs, corners et touches ; rien n'est publié sans ta validation.",
       },
       {
         title: "Heatmaps et vue 2D",
@@ -152,8 +144,8 @@ export const fr = {
         text: "Direct avec un léger différé pour laisser l'IA enrichir l'image.",
       },
       {
-        title: "Commentaire IA multilingue",
-        text: "Français, anglais, wolof, pulaar et arabe.",
+        title: "Commentaire IA",
+        text: "Le match commenté par l'IA, en français d'abord ; le wolof et d'autres langues suivront.",
       },
       {
         title: "Scoreboard et sponsors",
@@ -169,7 +161,7 @@ export const fr = {
     points: [
       "Scoreboard automatique en surimpression",
       "Sponsors affichés pendant le direct",
-      "Commentaire en français, anglais, wolof, pulaar ou arabe",
+      "Commentaire en français, puis en wolof et d’autres langues",
     ],
     alt: "Match de quartier diffusé en direct de nuit : scoreboard 2-1, badge LIVE, supporters en liesse et bandeau de commentaire IA multilingue.",
   },
@@ -192,7 +184,7 @@ export const fr = {
       },
       {
         title: "Langues locales",
-        text: "Commentaire et interface pensés pour le wolof, le pulaar et l'arabe, en plus du français et de l'anglais.",
+        text: "Interface en français et en anglais ; le wolof, le pulaar et l'arabe sont prévus pour le commentaire.",
       },
     ],
   },
@@ -208,7 +200,7 @@ export const fr = {
     rows: [
       {
         label: "Matériel",
-        us: "0 € imposé : 1 téléphone, ou 2–3 téléphones Android/iOS en SUNU Sync",
+        us: "0 € imposé : 1 téléphone ou ta caméra (plusieurs téléphones synchronisés : bientôt)",
         them: "Caméra dédiée (1 299 €+) ou rig limité aux iPhones récents",
       },
       { label: "Prix & accès", us: "En FCFA ou EUR HT, Wave & Orange Money prévus", them: "Abonnement base + options Analytics/Live facturées en plus" },
@@ -224,7 +216,7 @@ export const fr = {
       },
       {
         label: "Langues & validation",
-        us: "Revue humaine intégrée ; français, anglais, wolof, pulaar et arabe",
+        us: "Rien n’est publié sans ta validation ; français et anglais (wolof, pulaar, arabe prévus)",
         them: "Anglais/européen uniquement, pas de revue humaine terrain",
       },
     ],
@@ -244,7 +236,8 @@ export const fr = {
     mostChosen: "Le plus choisi",
     quote: "Sur devis",
     from: "à partir de",
-    cta: "Accéder à l’alpha",
+    cta: "Choisir",
+    ctaFree: "Commencer gratuitement",
     ctaQuote: "Demander un devis",
     plans: {
       decouverte: {
@@ -403,11 +396,11 @@ export const fr = {
   cta: {
     title: "Rejoins l'alpha",
     text: "L’alpha est ouverte aux équipes invitées. Connecte-toi pour retrouver ton espace.",
-    button: "Accéder à l’alpha",
+    button: "Analyser mon premier match",
   },
   footer: {
     tagline: "Ton match. Tes stats. Ta légende.",
-    made: "Conçu à Dakar 🇸🇳 pour le monde",
+    made: "Conçu à Dakar, Sénégal, pour le monde",
     product: "Produit",
     legalNav: "Informations légales",
     legal: "Mentions légales",

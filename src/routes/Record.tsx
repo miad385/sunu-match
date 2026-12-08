@@ -389,7 +389,7 @@ export default function Record() {
         <section className="card space-y-3 border-pitch/35">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">Importer la vidéo du match</h2>
-            <span className="rounded-full bg-pitch/15 px-2.5 py-0.5 text-[11px] font-medium text-pitch">
+            <span className="rounded-full bg-pitch/15 px-2.5 py-0.5 text-xs font-medium text-pitch">
               {r2Ready ? 'Direct R2 · 5 Go max' : '50 Mo max'}
             </span>
           </div>
@@ -406,7 +406,7 @@ export default function Record() {
             <div role="status" aria-live="polite" className="rounded-xl border border-pitch/45 bg-night/90 p-3 text-xs space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="truncate font-semibold text-white">{pickedFile.name}</span>
-                <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium text-white/85">
+                <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-xs font-medium text-white/85">
                   {pickedFile.sizeText}
                 </span>
               </div>

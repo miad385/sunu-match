@@ -174,7 +174,7 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
               role="tab"
               aria-selected={active}
               onClick={() => setFilter(tab.id)}
-              className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-medium transition ${
+              className={`min-h-[44px] rounded-lg border px-2.5 text-xs font-medium transition ${
                 active ? 'border-pitch bg-pitch/20 text-white' : 'border-line bg-night/50 text-white/65 hover:text-white'
               }`}
             >
@@ -225,17 +225,17 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                     />
                     <span className="font-mono text-sm font-bold text-white">#{p.track_id}</span>
                     {p.role === 'goalkeeper' && (
-                      <span className="rounded bg-sky-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                      <span className="rounded bg-sky-400/20 px-1.5 py-0.5 text-xs font-semibold text-sky-300">
                         Gardien (GB)
                       </span>
                     )}
                     {p.role === 'assistant_referee' && (
-                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-xs font-semibold text-amber-300">
                         Arbitre touche (ADT)
                       </span>
                     )}
                     {currentTeam === 'autres' && p.role !== 'goalkeeper' && p.role !== 'assistant_referee' && (
-                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                      <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-xs font-semibold text-amber-300">
                         Arbitre (ARB)
                       </span>
                     )}
@@ -249,13 +249,13 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                   <button
                     type="button"
                     onClick={() => props.onSeekTrack(p.track_id)}
-                    className="min-h-[32px] shrink-0 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-white hover:border-pitch"
+                    className="min-h-[44px] shrink-0 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium text-white hover:border-pitch"
                   >
                     Voir ▶
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/55">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/55">
                   <span className="tabular-nums">
                     Temps {fmtTime(p.seconds * 1000)} · {Math.round(p.team_confidence * 100)} %
                     {evCount > 0 ? ` · ${evCount} action${evCount > 1 ? 's' : ''}` : ''}
@@ -278,7 +278,7 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                                 [p.track_id]: opt.value,
                               })
                             }
-                            className={`min-h-[32px] rounded-md border px-2 text-xs font-semibold transition ${
+                            className={`min-h-[44px] rounded-md border px-2 text-xs font-semibold transition ${
                               selected
                                 ? 'border-pitch bg-pitch/25 text-white'
                                 : 'border-line bg-surface text-white/60 hover:text-white'
@@ -294,7 +294,7 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                       <button
                         type="button"
                         onClick={() => (editingTrack === p.track_id ? setEditingTrack(null) : openEditor(p))}
-                        className="min-h-[32px] rounded-md border border-line px-2 text-xs text-white/80 hover:border-white/40"
+                        className="min-h-[44px] rounded-md border border-line px-2 text-xs text-white/80 hover:border-white/40"
                       >
                         {tag?.guestName ? 'Modifier nom' : '+ Tagger joueur'}
                       </button>
@@ -310,7 +310,7 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                         maxLength={60}
                         placeholder="Prénom ou surnom"
                         aria-label={`Nom du joueur piste ${p.track_id}`}
-                        className="input min-h-[38px] min-w-0 flex-1 px-2 py-1 text-xs"
+                        className="input min-h-[44px] min-w-0 flex-1 px-2 py-1 text-xs"
                         value={draftName}
                         onChange={(e) => setDraftName(e.target.value)}
                       />
@@ -321,7 +321,7 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                         inputMode="numeric"
                         placeholder="N°"
                         aria-label={`Dossard piste ${p.track_id}`}
-                        className="input min-h-[38px] w-16 px-2 py-1 text-center text-xs"
+                        className="input min-h-[44px] w-16 px-2 py-1 text-center text-xs"
                         value={draftShirt}
                         onChange={(e) => setDraftShirt(e.target.value)}
                       />
@@ -331,14 +331,14 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                         type="button"
                         disabled={savingTag}
                         onClick={() => { void submitTag(p, currentTeam) }}
-                        className="btn-primary min-h-[36px] flex-1 py-1 text-xs"
+                        className="btn-primary min-h-[44px] flex-1 py-1 text-xs"
                       >
                         {savingTag ? 'Enregistrement…' : 'Enregistrer'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setEditingTrack(null)}
-                        className="btn-ghost min-h-[36px] px-2.5 py-1 text-xs"
+                        className="btn-ghost min-h-[44px] px-2.5 py-1 text-xs"
                       >
                         Annuler
                       </button>
@@ -352,14 +352,14 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                       href={waHref}
                       target="_blank"
                       rel="noreferrer"
-                      className="btn-primary min-h-[36px] flex-1 py-1 text-center text-xs"
+                      className="btn-primary min-h-[44px] flex-1 py-1 text-center text-xs"
                     >
                       Inviter {tag.guestName} sur WhatsApp
                     </a>
                     <button
                       type="button"
                       onClick={() => { void copyInviteLink(p.track_id, tag.lineupId!) }}
-                      className="btn-ghost min-h-[36px] px-2.5 py-1 text-xs"
+                      className="btn-ghost min-h-[44px] px-2.5 py-1 text-xs"
                     >
                       {copiedTrack === p.track_id ? 'Copié ✓' : 'Lien'}
                     </button>

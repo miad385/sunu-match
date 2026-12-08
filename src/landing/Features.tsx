@@ -119,7 +119,7 @@ function ReviewList() {
 function RolesStack() {
   const roles = ["Joueur", "Coach", "Club", "Organisateur", "Caméraman"];
   return (
-    <div className="absolute inset-0 flex items-center justify-center bg-[#0b111a]">
+    <div className="absolute inset-0 flex items-center justify-center bg-slate-950/70">
       <div className="flex flex-wrap justify-center gap-2 px-6">
         {roles.map((r) => (
           <span key={r} className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white">
@@ -165,13 +165,11 @@ function Caption() {
 // Même ordre que features.items dans les dictionnaires.
 const VISUALS: { version: Version; soon?: boolean; media: ReactNode }[] = [
   { version: "alpha", media: <Loop name="feat-tracking" position="35% 60%" /> },
-  { version: "alpha", media: <Loop name="feat-wide" /> },
   { version: "alpha", media: <Still name="feat-teams" position="50% 70%" /> },
-  { version: "alpha", media: <><Loop name="feat-raw" /><div className="stage-dark rounded-full absolute right-3 top-3"><LiveBadge>Coup de sifflet · 24'</LiveBadge></div></> },
   { version: "alpha", media: <><Still name="feat-wide" /><Shade /><ReviewList /></> },
   { version: "alpha", media: <PitchHeat /> },
   { version: "alpha", media: <><Loop name="feat-raw" position="30% 50%" /><div className="absolute left-3 top-3 rounded-md bg-slate-950/85 px-2 py-1 font-mono text-xs text-white">▶ TV 16:9</div></> },
-  { version: "alpha", media: <RolesStack /> },
+  { version: "alpha", media: <><Still name="feat-teams" position="50% 30%" /><RolesStack /></> },
   { version: "beta", soon: true, media: <><Loop name="feat-wide" /><div className="stage-dark rounded-full absolute right-3 top-3"><LiveBadge>Direct</LiveBadge></div><ScoreBug /></> },
   { version: "beta", soon: true, media: <><Loop name="feat-raw" /><Shade /><Caption /></> },
   { version: "beta", soon: true, media: <><Loop name="feat-tracking" position="70% 50%" /><ScoreBug sponsor /></> },
@@ -198,8 +196,9 @@ export function Features() {
                 <div className="flex items-start justify-between gap-3">
                   <h3 className="text-lg font-bold">{item.title}</h3>
                   <span className="flex shrink-0 gap-1.5">
-                    {v.soon ? <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">{t.common.soon}</span> : null}
-                    <VersionBadge version={v.version} />
+                    {v.soon
+                      ? <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">{t.common.soon}</span>
+                      : <VersionBadge version={v.version} />}
                   </span>
                 </div>
                 <p className="mt-2 text-sm text-muted-foreground">{item.text}</p>

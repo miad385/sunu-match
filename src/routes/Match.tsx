@@ -33,6 +33,7 @@ import {
 import type { AnalysisMeta } from '../lib/analysis'
 import type { PlayerMatchStats } from '../lib/types'
 import { useApp } from '../store'
+import { usePageTitle } from '../hooks/usePageTitle'
 
 const EVENT_LABEL: Record<string, string> = {
   goal: 'But', shot: 'Tir', shot_on_target: 'Tir cadré', save: 'Arrêt', pass: 'Passe',
@@ -208,9 +209,13 @@ export default function MatchPage() {
       })
   }, [stats, lineups, teams])
 
-  if (loading) return <p className="text-white/50">Chargement…</p>
+  const titleA = teams.find((t) => t.side === 'A')?.label
+  const titleB = teams.find((t) => t.side === 'B')?.label
+  usePageTitle(titleA && titleB ? `${titleA} – ${titleB}` : null)
+
+  if (loading) return <p className="text-white/70">Chargement…</p>
   if (loadError) return <p className="text-alert">Erreur de chargement : {loadError}</p>
-  if (!match) return <p className="text-white/60">Ce match n'existe pas, ou tu n'y as pas accès.</p>
+  if (!match) return <MatchAccessGate matchId={id ?? ''} loggedIn={Boolean(profileId)} />
 
   const teamA = teams.find((t) => t.side === 'A')
   const teamB = teams.find((t) => t.side === 'B')
@@ -324,7 +329,7 @@ export default function MatchPage() {
             <div className="text-sm text-white/60">{teamA?.label ?? 'Équipe A'}</div>
             <div className="text-4xl font-extrabold tabular-nums">{score.known ? match.score_a : '—'}</div>
           </div>
-          <div className="text-white/30">—</div>
+          <div className="text-white/60">—</div>
           <div className="flex-1 text-center">
             <div className="text-sm text-white/60">{teamB?.label ?? 'Équipe B'}</div>
             <div className="text-4xl font-extrabold tabular-nums">{score.known ? match.score_b : '—'}</div>
@@ -342,14 +347,14 @@ export default function MatchPage() {
                   type="button"
                   disabled={deleting}
                   onClick={() => void onDeleteMatch()}
-                  className="rounded-lg border border-red-400/50 bg-red-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-red-200 hover:bg-red-500/30"
+                  className="rounded-lg border border-red-400/50 bg-red-500/20 px-2.5 py-0.5 text-xs font-semibold text-red-200 hover:bg-red-500/30"
                 >
                   {deleting ? 'Suppression…' : 'Confirmer la suppression'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="rounded-lg px-2 py-0.5 text-[11px] text-white/60 hover:text-white"
+                  className="rounded-lg px-2 py-0.5 text-xs text-white/60 hover:text-white"
                 >
                   Annuler
                 </button>
@@ -358,7 +363,7 @@ export default function MatchPage() {
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="rounded-lg border border-line px-2 py-0.5 text-[11px] text-white/60 hover:border-red-400/40 hover:text-red-300"
+                className="rounded-lg border border-line px-2 py-0.5 text-xs text-white/60 hover:border-red-400/40 hover:text-red-300"
               >
                 Supprimer ce match
               </button>
@@ -666,7 +671,7 @@ export default function MatchPage() {
         <form id="score-review" onSubmit={(e) => { void onSaveScore(e) }} className="card space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-semibold">Saisir ou confirmer le score</h2>
-            <span className="text-[11px] text-white/50">{score.label}</span>
+            <span className="text-xs text-white/50">{score.label}</span>
           </div>
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
             <label className="space-y-1 text-xs text-white/65">
@@ -677,7 +682,7 @@ export default function MatchPage() {
                 value={scoreDraftA} onChange={(e) => setScoreDraftA(e.target.value)}
               />
             </label>
-            <span className="pt-5 text-white/40">–</span>
+            <span className="pt-5 text-white/60">–</span>
             <label className="space-y-1 text-xs text-white/65">
               <span>{teamB?.label ?? 'Équipe B'}</span>
               <input
@@ -719,7 +724,7 @@ export default function MatchPage() {
             colorA={teamA?.color ?? undefined}
             colorB={teamB?.color ?? undefined}
           />
-          <p className="text-[11px] text-white/45">
+          <p className="text-xs text-white/60">
             Terrain affiché aux dimensions réelles saisies : {Number(pitch.length_m)} × {Number(pitch.width_m)} m
             {pitch.is_estimated && ' (estimées)'}.
           </p>
@@ -743,7 +748,7 @@ export default function MatchPage() {
                   {EVENT_LABEL[e.type] ?? e.type}
                   {e.side ? ` · ${e.side === 'A' ? teamA?.label : teamB?.label}` : ''}
                 </span>
-                <span className="text-[11px] text-white/40">
+                <span className="text-xs text-white/60">
                   {e.source === 'manual' || e.source === 'validated' ? 'confirmé' : `${Math.round((e.confidence ?? 0) * 100)} %`}
                 </span>
               </li>
@@ -837,5 +842,40 @@ export default function MatchPage() {
         analysisMeta={analysisMeta}
       />
     </div>
+  )
+}
+
+/**
+ * Lien de match ouvert sans accès (audit UX, problème critique) : au lieu d'une
+ * impasse, on explique et on propose la connexion avec retour automatique au match.
+ */
+function MatchAccessGate({ matchId, loggedIn }: { matchId: string; loggedIn: boolean }) {
+  const next = encodeURIComponent(`/match/${matchId}`)
+  if (!loggedIn) {
+    return (
+      <section className="mx-auto max-w-md space-y-4 py-8 text-center">
+        <div aria-hidden="true" className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-pitch/20 text-2xl">⚽</div>
+        <h1 className="text-2xl font-bold">Ce match est réservé aux membres</h1>
+        <p className="text-white/80">Connecte-toi pour voir la vidéo, le score et les statistiques. C’est gratuit.</p>
+        <Link to={`/login?next=${next}`} className="btn-primary min-h-[48px] w-full text-base">
+          Se connecter pour voir ce match
+        </Link>
+        <Link to="/rejoindre" className="inline-flex min-h-[44px] items-center text-sm text-white/80 underline underline-offset-4 hover:text-white">
+          J’ai un code de match
+        </Link>
+      </section>
+    )
+  }
+  return (
+    <section className="mx-auto max-w-md space-y-4 py-8 text-center">
+      <h1 className="text-2xl font-bold">Match introuvable</h1>
+      <p className="text-white/80">
+        Ce match n’existe pas ou n’est pas partagé avec toi. Demande à l’organisateur de t’inviter, ou entre le code du match.
+      </p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
+        <Link to="/rejoindre" className="btn-primary min-h-[44px]">Entrer un code de match</Link>
+        <Link to="/" className="btn-ghost min-h-[44px]">Retour à mes matchs</Link>
+      </div>
+    </section>
   )
 }

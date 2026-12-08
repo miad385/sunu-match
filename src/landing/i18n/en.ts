@@ -58,7 +58,7 @@ export const en: Dict = {
     pricing: "Pricing",
     roadmap: "Roadmap",
     login: "Sign in",
-    cta: "Open the alpha",
+    cta: "Analyse my first match",
     menu: "Open menu",
     menuTitle: "Menu",
   },
@@ -67,7 +67,7 @@ export const en: Dict = {
     title: ["Your match.", "Your stats.", "Your legend."],
     subtitle:
       "Film. Upload. The AI detects players, the ball, half-times, goals and fouls, then delivers stats, highlights and live streaming — even on a neighbourhood pitch.",
-    ctaPrimary: "Open the alpha",
+    ctaPrimary: "Analyse my first match",
     ctaSecondary: "See how it works",
     alt: "Real footage: SN Boys match in Dakar, players and ball tracked by SUNU MATCH",
     scoreboard: "Sample live scoreboard: Dakar 2, Pikine 1",
@@ -114,27 +114,19 @@ export const en: Dict = {
   features: {
     eyebrow: "Features",
     title: "Everything you need to tell your match's story",
-    intro: "Each card shows its release: Alpha (available today), Beta or V1.",
+    intro: "Alpha: available today. Coming soon: in the works, see the roadmap.",
     items: [
       {
         title: "Automatic detection",
-        text: "Players, ball, goalkeepers (GK), referee and assistant referees detected and tracked with a stable number, with no sensors or connected bibs.",
-      },
-      {
-        title: "Match membership",
-        text: "Split pitches handled: neighbouring matches and passers-by in the background are ignored.",
+        text: "Players, ball, goalkeepers and referees tracked with a stable number, no sensors needed. Neighbouring matches and passers-by in the background are ignored.",
       },
       {
         title: "Teams by colour",
         text: "Teams are separated by shirt colour; fix a player in one click and tag your teammates.",
       },
       {
-        title: "Half-time, goal and foul candidates",
-        text: "The AI suggests key moments from play and whistles; you confirm.",
-      },
-      {
-        title: "Human review before and after",
-        text: "Nothing is published without validation: zero published errors.",
+        title: "Key moments, validated by you",
+        text: "The AI suggests half-time, goals, shots, corners and throw-ins; nothing is published without your validation.",
       },
       {
         title: "Heatmaps and 2D view",
@@ -153,8 +145,8 @@ export const en: Dict = {
         text: "Live with a slight delay so the AI can enrich the picture.",
       },
       {
-        title: "Multilingual AI commentary",
-        text: "French, English, Wolof, Pulaar and Arabic.",
+        title: "AI commentary",
+        text: "Your match commentated by AI, in French first; Wolof and more languages will follow.",
       },
       {
         title: "Scoreboard and sponsors",
@@ -170,7 +162,7 @@ export const en: Dict = {
     points: [
       "Automatic scoreboard overlay",
       "Sponsors shown during the stream",
-      "Commentary in French, English, Wolof, Pulaar or Arabic",
+      "Commentary in French, then Wolof and more languages",
     ],
     alt: "Neighbourhood match streamed live at night: 2-1 scoreboard, LIVE badge, cheering supporters and a multilingual AI commentary bar.",
   },
@@ -193,7 +185,7 @@ export const en: Dict = {
       },
       {
         title: "Local languages",
-        text: "Commentary and interface designed for Wolof, Pulaar and Arabic, on top of French and English.",
+        text: "Interface in French and English; Wolof, Pulaar and Arabic are planned for commentary.",
       },
     ],
   },
@@ -209,7 +201,7 @@ export const en: Dict = {
     rows: [
       {
         label: "Hardware",
-        us: "€0 required: 1 smartphone, or 2–3 Android/iOS phones via SUNU Sync",
+        us: "€0 required: 1 smartphone or your camera (multi-phone sync: coming soon)",
         them: "Dedicated €1,299+ camera or recent iPhone-only rig",
       },
       { label: "Pricing & payment", us: "FCFA or EUR excl. tax, Wave & Orange Money planned", them: "Base plan + separate Analytics & Live add-ons" },
@@ -225,7 +217,7 @@ export const en: Dict = {
       },
       {
         label: "Languages & review",
-        us: "Built-in human validation; French, English, Wolof, Pulaar and Arabic",
+        us: "Nothing is published without your validation; French and English (Wolof, Pulaar, Arabic planned)",
         them: "Limited languages, no local human review workflow",
       },
     ],
@@ -244,7 +236,8 @@ export const en: Dict = {
     mostChosen: "Most popular",
     quote: "Custom quote",
     from: "from",
-    cta: "Open the alpha",
+    cta: "Choose",
+    ctaFree: "Start for free",
     ctaQuote: "Request a quote",
     plans: {
       decouverte: {
@@ -399,11 +392,11 @@ export const en: Dict = {
   cta: {
     title: "Join the alpha",
     text: "The alpha is private and invite-only. Request your access and write your team into legend.",
-    button: "Open the alpha",
+    button: "Analyse my first match",
   },
   footer: {
     tagline: "Your match. Your stats. Your legend.",
-    made: "Designed in Dakar 🇸🇳 for the world",
+    made: "Designed in Dakar, Senegal, for the world",
     product: "Product",
     legalNav: "Legal information",
     legal: "Legal notice",

@@ -103,11 +103,11 @@ export function NotificationBell({ userId }: { userId: string }) {
         onClick={() => setOpen((v) => !v)}
         aria-label={`Notifications${unread ? ` (${unread} non lues)` : ''}`}
         aria-expanded={open}
-        className="relative inline-flex min-h-[36px] items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs text-white/75 hover:border-white/30 hover:text-white"
+        className="relative inline-flex min-h-[44px] items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs text-white/75 hover:border-white/30 hover:text-white"
       >
         <span aria-hidden>🔔</span>
         {unread > 0 && (
-          <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-pitch px-1 text-[10px] font-bold text-white">
+          <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-pitch px-1 text-xs font-bold text-white">
             {unread}
           </span>
         )}
@@ -123,7 +123,7 @@ export function NotificationBell({ userId }: { userId: string }) {
             <span className="text-xs font-semibold text-white">Notifications</span>
             <div className="flex items-center gap-2">
               {unread > 0 && (
-                <button type="button" onClick={() => void markAllRead()} className="text-[11px] text-pitch hover:underline">
+                <button type="button" onClick={() => void markAllRead()} className="text-xs text-pitch hover:underline">
                   Tout lire
                 </button>
               )}
@@ -135,7 +135,7 @@ export function NotificationBell({ userId }: { userId: string }) {
             <button
               type="button"
               onClick={() => void askPermission()}
-              className="mt-2 w-full rounded-xl border border-pitch/40 bg-pitch/10 px-2.5 py-1.5 text-left text-[11px] text-emerald-200 hover:bg-pitch/20"
+              className="mt-2 w-full rounded-xl border border-pitch/40 bg-pitch/10 px-2.5 py-1.5 text-left text-xs text-emerald-200 hover:bg-pitch/20"
             >
               Activer les alertes système quand l’analyse d’un match se termine →
             </button>
@@ -160,8 +160,8 @@ export function NotificationBell({ userId }: { userId: string }) {
                       <span>{n.title}</span>
                       {!n.read_at && <span className="h-2 w-2 shrink-0 rounded-full bg-pitch" />}
                     </div>
-                    {n.body && <p className="mt-0.5 text-[11px] text-white/70">{n.body}</p>}
-                    <p className="mt-1 text-[10px] text-white/40">{new Date(n.created_at).toLocaleString('fr-FR')}</p>
+                    {n.body && <p className="mt-0.5 text-xs text-white/70">{n.body}</p>}
+                    <p className="mt-1 text-xs text-white/60">{new Date(n.created_at).toLocaleString('fr-FR')}</p>
                   </button>
                 </li>
               ))}

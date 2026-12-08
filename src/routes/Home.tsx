@@ -13,7 +13,7 @@ const STATUS_META: Record<string, { label: string; tone: string }> = {
   ready: { label: 'Analysé', tone: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300' },
   failed: { label: 'Échec', tone: 'border-red-400/40 bg-red-500/15 text-red-200' },
   archived: { label: 'Archivé', tone: 'border-white/15 bg-white/5 text-white/60' },
-  cancelled: { label: 'Supprimé', tone: 'border-white/10 bg-white/5 text-white/40' },
+  cancelled: { label: 'Supprimé', tone: 'border-white/10 bg-white/5 text-white/60' },
 }
 
 interface MatchTeamSummary { match_id: string; side: 'A' | 'B'; label: string; color: string | null }

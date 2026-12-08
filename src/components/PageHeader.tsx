@@ -36,7 +36,7 @@ export function PageHeader({
           {backTo ? (
             <Link
               to={backTo}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-white/80 transition hover:border-white/30 hover:text-white"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-white/80 transition hover:border-white/30 hover:text-white"
             >
               <span aria-hidden>←</span>
               <span>{backLabel}</span>
@@ -45,7 +45,7 @@ export function PageHeader({
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-white/80 transition hover:border-white/30 hover:text-white"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-white/80 transition hover:border-white/30 hover:text-white"
             >
               <span aria-hidden>←</span>
               <span>{backLabel}</span>

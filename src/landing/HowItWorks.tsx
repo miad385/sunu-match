@@ -28,7 +28,7 @@ export function HowItWorks() {
         />
 
         <div className="mt-10 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-          <ol className="space-y-4">
+          <ol className="space-y-4 lg:sticky lg:top-24">
             {t.how.steps.map((step, index) => {
               const Icon = ICONS[index] ?? Check;
               return (

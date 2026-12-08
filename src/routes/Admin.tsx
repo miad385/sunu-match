@@ -441,13 +441,13 @@ export default function Admin() {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold">Console Super Admin</h1>
-            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${adminActive ? 'bg-emerald-500/20 text-emerald-200' : 'bg-amber-500/20 text-amber-200'}`}>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${adminActive ? 'bg-emerald-500/20 text-emerald-200' : 'bg-amber-500/20 text-amber-200'}`}>
               {adminActive ? 'Mode Admin actif' : 'Mode utilisateur'}
             </span>
-            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${r2Ready ? 'bg-pitch/20 text-pitch' : 'bg-white/10 text-white/60'}`}>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${r2Ready ? 'bg-pitch/20 text-pitch' : 'bg-white/10 text-white/60'}`}>
               {r2Ready ? 'Cloudflare R2 actif' : 'R2 désactivé'}
             </span>
-            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${runpodEnvEnabled ? 'bg-sky-500/20 text-sky-200' : 'bg-white/10 text-white/60'}`}>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${runpodEnvEnabled ? 'bg-sky-500/20 text-sky-200' : 'bg-white/10 text-white/60'}`}>
               {runpodEnvEnabled ? 'RunPod intégré' : 'RunPod RPC prêt'}
             </span>
           </div>
@@ -478,7 +478,7 @@ export default function Admin() {
             key={key}
             type="button"
             onClick={() => setTab(key)}
-            className={`min-h-[40px] rounded-full border px-4 text-sm transition ${
+            className={`min-h-[44px] rounded-full border px-4 text-sm transition ${
               tab === key ? 'border-pitch bg-pitch/20 font-semibold text-white' : 'border-line text-white/65 hover:text-white'
             }`}
           >
@@ -575,14 +575,14 @@ export default function Admin() {
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-white">{m.teamA} — {m.teamB}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_BADGE[m.status] ?? 'bg-white/10 text-white/70'}`}>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[m.status] ?? 'bg-white/10 text-white/70'}`}>
                           {m.status}
                         </span>
-                        <span className="rounded bg-white/5 px-1.5 py-0.5 text-[11px] text-white/65">{m.format}</span>
+                        <span className="rounded bg-white/5 px-1.5 py-0.5 text-xs text-white/65">{m.format}</span>
                         {m.rawUri?.startsWith('r2://') ? (
-                          <span className="rounded bg-pitch/20 px-1.5 py-0.5 text-[11px] text-pitch">R2 direct</span>
+                          <span className="rounded bg-pitch/20 px-1.5 py-0.5 text-xs text-pitch">R2 direct</span>
                         ) : m.proxyUri ? (
-                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[11px] text-sky-200">Proxy prêt</span>
+                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-xs text-sky-200">Proxy prêt</span>
                         ) : null}
                       </div>
                       <p className="text-xs text-white/55">
@@ -767,7 +767,7 @@ export default function Admin() {
                       <strong className="text-white">{profileNameMap.get(a.profile_id) ?? a.profile_id.slice(0, 8)}</strong>{' '}
                       · <span className="text-pitch">{a.role_slug}</span>{' '}
                       · <span className="text-white/60">{SCOPE_LABELS[a.scope as RoleScope] ?? a.scope}</span>
-                      {a.scope_id && <span className="text-white/40"> ({a.scope_id.slice(0, 8)})</span>}
+                      {a.scope_id && <span className="text-white/60"> ({a.scope_id.slice(0, 8)})</span>}
                     </span>
                     <button type="button" onClick={() => void revokeAssignment(a)} disabled={busyId !== null}
                       className="rounded border border-line px-2 py-0.5 text-white/70 hover:border-red-400/50 hover:text-red-300">
@@ -787,7 +787,7 @@ export default function Admin() {
                 <div key={r.slug} className="rounded-xl border border-line bg-night/70 p-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-white">{r.label}</span>
-                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white/70">
+                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-white/70">
                       {SCOPE_LABELS[r.scope as RoleScope] ?? r.scope}
                     </span>
                   </div>
@@ -797,7 +797,7 @@ export default function Admin() {
                   {r.description && <p className="mt-1 text-white/65">{r.description}</p>}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {r.permissions.slice(0, 4).map((p) => (
-                      <span key={p} className="rounded bg-pitch/15 px-1.5 py-0.5 text-[10px] text-pitch">{p}</span>
+                      <span key={p} className="rounded bg-pitch/15 px-1.5 py-0.5 text-xs text-pitch">{p}</span>
                     ))}
                   </div>
                 </div>
@@ -843,7 +843,7 @@ export default function Admin() {
               <ul className="space-y-1 text-xs">
                 {audit.map((a) => (
                   <li key={a.id} className="border-b border-line/50 py-1.5">
-                    <span className="text-white/40">{new Date(a.created_at).toLocaleString('fr-FR')}</span>{' '}
+                    <span className="text-white/60">{new Date(a.created_at).toLocaleString('fr-FR')}</span>{' '}
                     <span className="font-semibold">{a.action}</span>{' '}
                     <span className="text-white/60">{a.entity} {a.entity_id?.slice(0, 8) ?? ''}</span>
                   </li>

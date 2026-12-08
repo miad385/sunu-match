@@ -91,9 +91,9 @@ export function PlatformOverview() {
     <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       {tiles.map(([label, value, hint]) => (
         <div key={label} className="card space-y-0.5 p-3">
-          <div className="text-[11px] uppercase tracking-wide text-white/50">{label}</div>
+          <div className="text-xs uppercase tracking-wide text-white/50">{label}</div>
           <div className="text-2xl font-bold tabular-nums">{value}</div>
-          {hint && <div className="text-[11px] text-white/45">{hint}</div>}
+          {hint && <div className="text-xs text-white/60">{hint}</div>}
         </div>
       ))}
     </section>
@@ -206,19 +206,19 @@ export function GpuQueuePanel({ ensureAdminMode }: { ensureAdminMode: () => Prom
                   <td className="max-w-[220px] truncate pr-2 text-white/55" title={row.error ?? ''}>{row.error ?? ''}</td>
                   <td className="whitespace-nowrap text-right">
                     {row.type === 'detect' && row.status !== 'running' && (
-                      <button type="button" className="btn-primary px-2 py-0.5 text-[11px]" disabled={busy !== null}
+                      <button type="button" className="btn-primary px-2 py-0.5 text-xs" disabled={busy !== null}
                         onClick={() => void relaunchCloud(row)}>
                         {busy === row.id ? '…' : 'RunPod'}
                       </button>
                     )}
                     {row.type === 'detect' && row.engine === 'runpod' && row.status !== 'running' && (
-                      <button type="button" className="btn-ghost ml-1 px-2 py-0.5 text-[11px]" disabled={busy !== null}
+                      <button type="button" className="btn-ghost ml-1 px-2 py-0.5 text-xs" disabled={busy !== null}
                         onClick={() => void routeLocal(row)}>
                         PC local
                       </button>
                     )}
                     {(row.status === 'queued' || row.status === 'running') && (
-                      <button type="button" className="ml-1 rounded-lg border border-red-400/40 px-2 py-0.5 text-[11px] text-red-200" disabled={busy !== null}
+                      <button type="button" className="ml-1 rounded-lg border border-red-400/40 px-2 py-0.5 text-xs text-red-200" disabled={busy !== null}
                         onClick={() => void cancel(row)}>
                         Annuler
                       </button>
@@ -297,14 +297,14 @@ export function UsersCreditsPanel({ ensureAdminMode }: { ensureAdminMode: () => 
                 <tr key={u.id} className={`border-t border-line ${selected?.id === u.id ? 'bg-pitch/10' : ''}`}>
                   <td className="py-1.5 pr-2">
                     <div className="font-semibold text-white/90">{u.display_name}</div>
-                    <div className="text-white/45">{u.email ?? '—'}</div>
+                    <div className="text-white/60">{u.email ?? '—'}</div>
                   </td>
                   <td className="pr-2">{new Date(u.created_at).toLocaleDateString('fr-FR')}</td>
                   <td className="pr-2">{u.platform_roles.length ? u.platform_roles.join(', ') : '—'}</td>
                   <td className="pr-2 text-right tabular-nums">{u.matches_count}</td>
                   <td className="pr-2 text-right tabular-nums">{Number(u.credits).toLocaleString('fr-FR')}</td>
                   <td className="text-right">
-                    <button type="button" className="btn-ghost px-2 py-0.5 text-[11px]" onClick={() => setSelected(u)}>Crédits</button>
+                    <button type="button" className="btn-ghost px-2 py-0.5 text-xs" onClick={() => setSelected(u)}>Crédits</button>
                   </td>
                 </tr>
               ))}

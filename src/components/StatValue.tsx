@@ -31,19 +31,19 @@ export function StatValue({ label, value, unit, confidence, decimals = 0, hint, 
         <span className="text-sm text-white/60">{label}</span>
         {typeof confidence === 'number' && !unmeasured && (
           <span
-            className={clsx('rounded-full px-2 py-0.5 text-[11px]', low ? 'bg-white/10 text-white/50' : 'bg-pitch/20 text-pitch')}
+            className={clsx('rounded-full px-2 py-0.5 text-xs', low ? 'bg-white/10 text-white/50' : 'bg-pitch/20 text-pitch')}
             title={`Confiance : ${Math.round(confidence * 100)} %`}
           >
             {Math.round(confidence * 100)} %
           </span>
         )}
       </div>
-      <div className={clsx('mt-1 text-2xl font-bold tabular-nums', unmeasured || low ? 'text-white/40' : 'text-white')}>
+      <div className={clsx('mt-1 text-2xl font-bold tabular-nums', unmeasured || low ? 'text-white/60' : 'text-white')}>
         {display}
         {!unmeasured && unit && <span className="ml-1 text-base font-medium text-white/50">{unit}</span>}
       </div>
       {low && (
-        <div className="mt-1 text-[11px] text-white/45">
+        <div className="mt-1 text-xs text-white/60">
           indicatif
           {onImprove && (
             <button onClick={onImprove} className="ml-2 underline underline-offset-2 hover:text-white/70">
@@ -52,7 +52,7 @@ export function StatValue({ label, value, unit, confidence, decimals = 0, hint, 
           )}
         </div>
       )}
-      {unmeasured && hint && <div className="mt-1 text-[11px] text-white/45">{hint}</div>}
+      {unmeasured && hint && <div className="mt-1 text-xs text-white/60">{hint}</div>}
     </div>
   )
 }

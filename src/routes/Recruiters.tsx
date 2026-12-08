@@ -126,19 +126,19 @@ export default function Recruiters() {
 
               <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-line bg-night/70 p-2 text-center">
                 <div>
-                  <div className="text-[10px] text-white/45">Matchs</div>
+                  <div className="text-xs text-white/60">Matchs</div>
                   <div className="text-sm font-bold">{p.matches_played}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-white/45">Buts</div>
+                  <div className="text-xs text-white/60">Buts</div>
                   <div className="text-sm font-bold">{p.total_goals}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-white/45">Passes</div>
+                  <div className="text-xs text-white/60">Passes</div>
                   <div className="text-sm font-bold">{p.total_passes}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-white/45">Confiance</div>
+                  <div className="text-xs text-white/60">Confiance</div>
                   <div className="text-sm font-bold">
                     {p.matches_played > 0 ? `${Math.round(p.avg_confidence * 100)} %` : '—'}
                   </div>

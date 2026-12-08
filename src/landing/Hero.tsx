@@ -8,23 +8,24 @@ import { cn } from "./utils";
 import { MotionToggle, useMotion } from "./motion";
 import { pill } from "./parts";
 import { LANDING_MEDIA } from "./media";
+import InstallPwa from "../components/InstallPwa";
 
 const HERO_COPY = {
   fr: {
-    eyebrow: "Captation téléphone & multi-caméras · Analyse IA",
+    eyebrow: "Captation téléphone ou caméra · Analyse IA",
     title: "Filme au téléphone. Analyse et diffuse comme un club pro.",
     subtitle:
-      "Pose 1 téléphone ou synchronise 2 à 3 smartphones (SUNU Sync), ou importe depuis toute caméra 180°/action cam. SUNU MATCH produit la Follow-Cam IA, le radar 2D, les vitesses en km/h, les tirs, les passes et les temps forts.",
-    ctaPrimary: "Démarrer sur un match",
-    ctaSecondary: "Voir la démo interactive",
+      "Pose 1 téléphone ou importe la vidéo de ta caméra (180°, action cam). SUNU MATCH produit la caméra TV qui suit le ballon, la vue 2D, les vitesses en km/h, les tirs, les passes et les temps forts.",
+    ctaPrimary: "Analyser mon premier match",
+    ctaSecondary: "Voir la démo",
     modes: [
       { icon: Smartphone, label: "1 téléphone fixe" },
-      { icon: Users, label: "2–3 téléphones SUNU Sync" },
-      { icon: Camera, label: "Caméra tactique" },
+      { icon: Camera, label: "Caméra 180° ou tactique" },
+      { icon: Users, label: "Plusieurs téléphones : bientôt" },
     ],
     facts: [
       { value: "0 €", label: "matériel imposé" },
-      { value: "1 à 3", label: "téléphones (Android + iOS)" },
+      { value: "1", label: "téléphone suffit (Android ou iPhone)" },
       { value: "90 min", label: "match complet & clips 9:16" },
     ],
     viewRaw: "Plan large 180° · IA",
@@ -32,20 +33,20 @@ const HERO_COPY = {
     caption: "Extrait réel panoramique 105×68 m (SoccerTrack v2) — Follow-Cam TV & suivi intégral 22 joueurs",
   },
   en: {
-    eyebrow: "Phone & multi-camera capture · AI match analytics",
+    eyebrow: "Phone or camera capture · AI match analytics",
     title: "Film on a phone. Analyse and stream like a pro club.",
     subtitle:
-      "Set up 1 phone or sync 2–3 smartphones (SUNU Sync), or import from any 180°/action camera. SUNU MATCH delivers AI Follow-Cam, 2D radar, player speed (km/h), shot maps, pass networks and shareable highlights.",
-    ctaPrimary: "Start on a match",
-    ctaSecondary: "Try interactive demo",
+      "Set up 1 phone or import from your camera (180°, action cam). SUNU MATCH delivers a TV camera that follows the ball, a 2D view, player speed (km/h), shots, passes and shareable highlights.",
+    ctaPrimary: "Analyse my first match",
+    ctaSecondary: "See the demo",
     modes: [
       { icon: Smartphone, label: "1 fixed phone" },
-      { icon: Users, label: "2–3 phones SUNU Sync" },
-      { icon: Camera, label: "Tactical camera" },
+      { icon: Camera, label: "180° or tactical camera" },
+      { icon: Users, label: "Multiple phones: coming soon" },
     ],
     facts: [
       { value: "€0", label: "mandatory hardware" },
-      { value: "1–3", label: "phones (Android + iOS)" },
+      { value: "1", label: "phone is enough (Android or iPhone)" },
       { value: "90 min", label: "full match & 9:16 clips" },
     ],
     viewRaw: "180° Wide AI",
@@ -109,6 +110,8 @@ export function Hero() {
               <a href="#demo-interactive">{c.ctaSecondary}</a>
             </Button>
           </div>
+          {/* Installation proposée après l'appel à l'action, avec son bénéfice (audit UX). */}
+          <div className="mt-4 max-w-md"><InstallPwa light compact /></div>
 
           <dl className="mt-9 grid max-w-lg grid-cols-3 gap-4 border-t border-border pt-6">
             {c.facts.map((fact) => (

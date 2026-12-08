@@ -160,17 +160,17 @@ export function CompetitionSpace({ id }: { id: string }) {
               <li key={r.team_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span className="font-medium">{r.name}</span>
                 <span className="flex items-center gap-2 text-xs">
-                  <span className={r.status === 'confirmed' ? 'text-emerald-300' : r.status === 'registered' ? 'text-amber-200' : 'text-white/45'}>
+                  <span className={r.status === 'confirmed' ? 'text-emerald-300' : r.status === 'registered' ? 'text-amber-200' : 'text-white/60'}>
                     {REGISTRATION_LABEL[r.status]}
                   </span>
                   {canManage && r.status === 'registered' && (
-                    <button type="button" className="btn-primary px-2 py-0.5 text-[11px]" disabled={busy}
+                    <button type="button" className="btn-primary px-2 py-0.5 text-xs" disabled={busy}
                       onClick={() => void run(() => setRegistrationStatus(id, r.team_id, 'confirmed'), `${r.name} confirmée.`)}>
                       Confirmer
                     </button>
                   )}
                   {canManage && (r.status === 'registered' || r.status === 'confirmed') && fixtures.length === 0 && (
-                    <button type="button" className="btn-ghost px-2 py-0.5 text-[11px]" disabled={busy}
+                    <button type="button" className="btn-ghost px-2 py-0.5 text-xs" disabled={busy}
                       onClick={() => void run(() => setRegistrationStatus(id, r.team_id, 'withdrawn'), `${r.name} retirée.`)}>
                       Retirer
                     </button>
@@ -299,7 +299,7 @@ export function CompetitionSpace({ id }: { id: string }) {
                         {f.away} qualifié
                       </button>
                     </>
-                  ) : <span className="text-xs text-white/40">En attente de l’organisateur</span>}
+                  ) : <span className="text-xs text-white/60">En attente de l’organisateur</span>}
                 </div>
               ))}
             </div>
@@ -333,7 +333,7 @@ export function CompetitionSpace({ id }: { id: string }) {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[420px] text-sm">
-              <thead className="text-left text-xs text-white/40">
+              <thead className="text-left text-xs text-white/60">
                 <tr>
                   <th className="py-1">#</th><th>Équipe</th><th>J</th><th>G</th><th>N</th><th>P</th>
                   <th>BP</th><th>BC</th><th>Diff</th><th>Pts</th>

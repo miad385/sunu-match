@@ -339,7 +339,7 @@ function PlayerDashboard() {
                 {myProfile.is_referee ? ` · ${refereeLevelLabel(myProfile.referee_level)}` : ''}
               </div>
             </div>
-            <span className="rounded-full border border-line bg-night px-2.5 py-0.5 text-[11px] text-white/65">
+            <span className="rounded-full border border-line bg-night px-2.5 py-0.5 text-xs text-white/65">
               {myProfile.recruiter_opt_in ? 'Recruteurs : ouvert' : 'Recruteurs : fermé'}
             </span>
           </div>
@@ -453,7 +453,7 @@ function TeamDashboard({ id }: { id: string }) {
               return (
                 <li key={m.profile_id as string} className="flex items-center justify-between border-b border-line/50 py-1.5">
                   <span>
-                    {(m.shirt_number as number) ? <span className="mr-2 text-white/40">#{(m.shirt_number as number)}</span> : null}
+                    {(m.shirt_number as number) ? <span className="mr-2 text-white/60">#{(m.shirt_number as number)}</span> : null}
                     {names.get(m.profile_id as string) ?? 'Joueur'}
                   </span>
                   <span className="text-xs text-white/50">
@@ -618,7 +618,7 @@ function OrgDashboard({ id }: { id: string }) {
                     <span className="font-semibold">{m.home_label}</span> – {m.away_label}{' '}
                     <span className="text-white/60">({m.score_a} – {m.score_b})</span>
                     {homeVenueDraft && m.venue_id === homeVenueDraft && (
-                      <span className="ml-2 rounded-full bg-pitch/20 px-2 py-0.5 text-[10px] text-pitch">Domicile</span>
+                      <span className="ml-2 rounded-full bg-pitch/20 px-2 py-0.5 text-xs text-pitch">Domicile</span>
                     )}
                   </span>
                   <span className="text-xs text-white/50">{STATUS_LABEL[m.status] ?? m.status}</span>
@@ -631,7 +631,7 @@ function OrgDashboard({ id }: { id: string }) {
 
       <Section
         title="Équipes"
-        action={<Link to="/inviter" className="min-h-[36px] rounded bg-pitch/20 px-3 py-1.5 text-sm text-pitch">Inviter</Link>}
+        action={<Link to="/inviter" className="min-h-[44px] rounded bg-pitch/20 px-3 py-1.5 text-sm text-pitch">Inviter</Link>}
       >
         {teams.length === 0 ? <Empty>Aucune équipe.</Empty> : (
           <ul className="space-y-1 text-sm">

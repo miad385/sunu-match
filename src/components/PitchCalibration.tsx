@@ -451,7 +451,7 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
               </svg>
             </div>
           </div>
-          <div className="flex flex-wrap gap-3 text-[11px] text-white/70">
+          <div className="flex flex-wrap gap-3 text-xs text-white/70">
             <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-green-400" />Zone / Ligne de jeu (#1..N glissables)</span>
             <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-sky-400" />Limites latérales</span>
           </div>

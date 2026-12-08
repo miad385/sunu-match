@@ -58,7 +58,10 @@ export function PlanCard({ plan, billing = "monthly" }: { plan: Plan; billing?: 
         variant={plan.featured ? "default" : "outline"}
         className={cn(pill, "mt-7 w-full", !plan.featured && "bg-transparent")}
       >
-        <Link to="/login">{t.pricing.cta}</Link>
+        {/* CTA nommé par offre + ?offre= pour mesurer l'intention (audit CRO). */}
+        <Link to={`/login?offre=${plan.id}`}>
+          {plan.kind === "quote" ? t.pricing.ctaQuote : plan.kind === "free" ? t.pricing.ctaFree : `${t.pricing.cta} ${copy.name}`}
+        </Link>
       </Button>
     </article>
   );

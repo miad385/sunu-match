@@ -104,7 +104,7 @@ export function RefereePanel(props: RefereePanelProps) {
             type="button"
             disabled={inviting}
             onClick={() => { void createRefInvite() }}
-            className="btn-ghost min-h-[36px] border-amber-400/40 px-3 text-xs text-amber-200"
+            className="btn-ghost min-h-[44px] border-amber-400/40 px-3 text-xs text-amber-200"
           >
             {inviting ? 'Création…' : '+ Inviter un arbitre'}
           </button>
@@ -115,13 +115,13 @@ export function RefereePanel(props: RefereePanelProps) {
         <div className="space-y-2 rounded-xl border border-amber-400/40 bg-night/80 p-3 text-xs">
           <div className="font-semibold text-amber-200">Lien d’arbitre prêt (usage unique · 72 h)</div>
           <div className="flex flex-wrap gap-2">
-            <a href={waHref} target="_blank" rel="noreferrer" className="btn-primary min-h-[36px] flex-1 text-center">
+            <a href={waHref} target="_blank" rel="noreferrer" className="btn-primary min-h-[44px] flex-1 text-center">
               Envoyer à l’arbitre sur WhatsApp
             </a>
             <button
               type="button"
               onClick={() => void navigator.clipboard.writeText(inviteUrl)}
-              className="btn-ghost min-h-[36px] px-3"
+              className="btn-ghost min-h-[44px] px-3"
             >
               Copier le lien
             </button>
@@ -137,7 +137,7 @@ export function RefereePanel(props: RefereePanelProps) {
             min={0}
             max={130}
             inputMode="numeric"
-            className="input mt-1 min-h-[40px] text-center font-bold"
+            className="input mt-1 min-h-[44px] text-center font-bold"
             value={minute}
             onChange={(e) => setMinute(e.target.value)}
           />
@@ -148,7 +148,7 @@ export function RefereePanel(props: RefereePanelProps) {
             <button
               type="button"
               onClick={() => setSide('A')}
-              className={`min-h-[40px] rounded-xl border px-2 text-xs font-semibold ${
+              className={`min-h-[44px] rounded-xl border px-2 text-xs font-semibold ${
                 side === 'A' ? 'border-pitch bg-pitch/20 text-white' : 'border-line bg-night text-white/65'
               }`}
             >
@@ -157,7 +157,7 @@ export function RefereePanel(props: RefereePanelProps) {
             <button
               type="button"
               onClick={() => setSide('B')}
-              className={`min-h-[40px] rounded-xl border px-2 text-xs font-semibold ${
+              className={`min-h-[44px] rounded-xl border px-2 text-xs font-semibold ${
                 side === 'B' ? 'border-sky-400 bg-sky-400/20 text-white' : 'border-line bg-night text-white/65'
               }`}
             >
@@ -171,7 +171,7 @@ export function RefereePanel(props: RefereePanelProps) {
             type="text"
             maxLength={100}
             placeholder="Ex. #10 tacle en retard"
-            className="input mt-1 min-h-[40px] text-xs"
+            className="input mt-1 min-h-[44px] text-xs"
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
@@ -180,27 +180,27 @@ export function RefereePanel(props: RefereePanelProps) {
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <button type="button" disabled={busy} onClick={() => { void fireEvent('card_yellow', true) }}
-          className="min-h-[40px] rounded-xl border border-yellow-400/50 bg-yellow-400/15 px-2.5 text-xs font-semibold text-yellow-200 hover:bg-yellow-400/25">
+          className="min-h-[44px] rounded-xl border border-yellow-400/50 bg-yellow-400/15 px-2.5 text-xs font-semibold text-yellow-200 hover:bg-yellow-400/25">
           🟨 Carton jaune
         </button>
         <button type="button" disabled={busy} onClick={() => { void fireEvent('card_red', true) }}
-          className="min-h-[40px] rounded-xl border border-red-400/50 bg-red-500/15 px-2.5 text-xs font-semibold text-red-200 hover:bg-red-500/25">
+          className="min-h-[44px] rounded-xl border border-red-400/50 bg-red-500/15 px-2.5 text-xs font-semibold text-red-200 hover:bg-red-500/25">
           🟥 Carton rouge
         </button>
         <button type="button" disabled={busy} onClick={() => { void fireEvent('goal', true) }}
-          className="min-h-[40px] rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25">
+          className="min-h-[44px] rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-2.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25">
           ⚽ But validé
         </button>
         <button type="button" disabled={busy} onClick={() => { void fireEvent('foul', true) }}
-          className="btn-ghost min-h-[40px] text-xs">
+          className="btn-ghost min-h-[44px] text-xs">
           Faute sifflée
         </button>
         <button type="button" disabled={busy} onClick={() => { void fireEvent('penalty', true) }}
-          className="btn-ghost min-h-[40px] text-xs">
+          className="btn-ghost min-h-[44px] text-xs">
           Penalty
         </button>
         <button type="button" disabled={busy} onClick={() => { void fireEvent('half_end', false) }}
-          className="btn-ghost min-h-[40px] text-xs">
+          className="btn-ghost min-h-[44px] text-xs">
           Fin mi-temps / match
         </button>
       </div>

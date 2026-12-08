@@ -1,5 +1,13 @@
 # PASSATION — le bâton du relais
 
+## 08/12/2026 (après-midi+) — Audit UX & CRO appliqué (Claude)
+
+Les 13 points de l'audit (https://claude.ai/artifact/LQ7TtaoFjjJt8dxFPHd8k2) sont traités, en deux lots :
+
+- **Conversion** : `MatchAccessGate` (lien de match sans accès → « Ce match est réservé aux membres » + « Se connecter pour voir ce match » vers `/login?next=` ; connecté sans accès → « Match introuvable » + code / retour) ; `Login` (redirection si déjà connecté, onglets lisibles texte blanc + soulignement, vert plein réservé au bouton, bénéfices, mention du retour au match) ; titres d'onglet par route (`hooks/usePageTitle.ts`, fiche = « Équipe A – Équipe B ») ; appel à l'action unique « Analyser mon premier match » (FR/EN), cartes de prix nommées par offre avec `?offre=` ; accueil sans promesses non livrées (multi-téléphones « bientôt », commentaire wolof/pulaar/arabe « prévu », plus de « zéro erreur publiée ») ; démo sans jargon (crédit CC BY 4.0 de SoccerTrack v2 conservé en note, exigé par la licence) ; coins noirs de la démo masqués (zoom 1,18 ancré à gauche) ; grille Fonctionnalités 9 cartes (fusions), un seul badge « Bientôt » ; carte Rôles avec photo ; « Installer l'app » déplacé sous les boutons avec son bénéfice ; pied de page sans emoji drapeau ; étapes « Comment ça marche » collantes.
+- **Lisibilité app (hors fiche Analyse déjà conforme)** : 26 textes à 30–45 % → 60 %, 58 textes 10–11 px → 12 px, 52 cibles 32–40 px → 44 px, sur 20 fichiers.
+- **Vérifié** au navigateur sans interface (390 et 1280 px) : lien de match, connexion, accueil. Tests : 26 fichiers / 134 (+`tests/ux-audit.spec.ts`).
+
 ## 08/12/2026 (après-midi) — Migration 0032 appliquée + audit UX & CRO (Claude)
 
 - **0032_cup_next_rounds appliquée en production** sur feu vert de Miad (colonne `matches.advance_team_id` + `competition_cup_state` / `_set_qualifier` / `_next_round`, exécution réservée à `authenticated`, refusée à `anon`) ; verrouillée dans `migrations.lock.json`. La carte « Coupe · tour N » est donc active.

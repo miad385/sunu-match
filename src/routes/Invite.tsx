@@ -146,7 +146,7 @@ export default function Invite() {
               >
                 {roleOptions.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
-              <p className="text-xs text-white/40">
+              <p className="text-xs text-white/60">
                 On n'invite qu'à un rôle inférieur ou égal au sien, sur la même portée.
               </p>
             </div>
@@ -215,19 +215,19 @@ export default function Invite() {
                 <li key={i.id as string} className="flex items-center justify-between border-b border-line/50 py-2">
                   <span>
                     {i.scope_type as string} · {i.role as string}{' '}
-                    <span className="text-xs text-white/40">
+                    <span className="text-xs text-white/60">
                       ({i.used_count as number}/{i.max_uses as number} utilisation(s))
                     </span>
                   </span>
                   {state === 'Active' ? (
                     <button
-                      className="min-h-[36px] rounded border border-alert/50 px-3 text-xs text-alert"
+                      className="min-h-[44px] rounded border border-alert/50 px-3 text-xs text-alert"
                       onClick={() => void supabase.rpc('revoke_invitation', { p_invitation: i.id }).then(refreshMine)}
                     >
                       Révoquer
                     </button>
                   ) : (
-                    <span className="text-xs text-white/40">{state}</span>
+                    <span className="text-xs text-white/60">{state}</span>
                   )}
                 </li>
               )

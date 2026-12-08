@@ -1,4 +1,5 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useState } from 'react'
+import { pageTitle, routeTitle } from './hooks/usePageTitle'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useSuperAdmin } from './hooks/useSuperAdmin'
 import { useApp } from './store'
@@ -82,7 +83,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       )}
       {loc.pathname === '/' && <InstallPwa />}
       <main className="flex-1 px-4 py-5 pb-24 sm:pb-6">{children}</main>
-      <footer className="px-4 pb-24 pt-2 text-center text-[11px] text-white/35 sm:pb-6">
+      <footer className="px-4 pb-24 pt-2 text-center text-xs text-white/60 sm:pb-6">
         Tous les prix sont indiqués hors taxes. Les statistiques sont produites automatiquement et
         affichent leur niveau de confiance.
         <div className="mt-1">Version PWA {import.meta.env.VITE_SUNU_BUILD}</div>
@@ -92,23 +93,23 @@ function Shell({ children }: { children: React.ReactNode }) {
           aria-label="Navigation mobile"
           className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-night/95 px-2 py-2 backdrop-blur sm:hidden"
         >
-          <Link to="/" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+          <Link to="/" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
             <span>Matchs</span>
           </Link>
-          <Link to="/espaces" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/espaces') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+          <Link to="/espaces" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/espaces') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
             <span>Espaces</span>
           </Link>
           <Link to="/match/nouveau" className="rounded-full bg-pitch px-3.5 py-1.5 text-xs font-bold text-white shadow">
             + Match
           </Link>
-          <Link to="/demo" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/demo') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+          <Link to="/demo" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/demo') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
             <span>Démo IA</span>
           </Link>
-          <Link to="/profil" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/profil') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+          <Link to="/profil" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/profil') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
             <span>Profil</span>
           </Link>
           {isSuper && (
-            <Link to="/admin" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-[11px] ${isNavActive('/admin') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+            <Link to="/admin" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/admin') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
               <span>Admin</span>
             </Link>
           )}
@@ -141,6 +142,11 @@ export default function App() {
   useEffect(() => {
     void init()
   }, [init])
+  // Titre d'onglet par route ; en layout effect pour qu'une page puisse le préciser ensuite.
+  useLayoutEffect(() => {
+    const t = routeTitle(pathname, Boolean(session))
+    if (t) document.title = pageTitle(t)
+  }, [pathname, session])
   useEffect(() => {
     if (!session && !offlineOwnerId) return
     let cancelled = false

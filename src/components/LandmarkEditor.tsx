@@ -574,7 +574,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="btn-ghost min-h-[34px] px-2.5 py-1 text-xs"
+            className="btn-ghost min-h-[44px] px-2.5 py-1 text-xs"
             onClick={() => setIsExpanded((v) => !v)}
           >
             {isExpanded ? '✕ Réduire' : 'Agrandir / Plein écran'}
@@ -603,38 +603,38 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       {instant !== null && (
         <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-night/80 p-2 text-xs">
           <button type="button" onClick={() => setTool('place')}
-            className={`min-h-[34px] rounded-lg px-2.5 font-medium ${tool === 'place' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+            className={`min-h-[44px] rounded-lg px-2.5 font-medium ${tool === 'place' ? 'bg-pitch text-white' : 'text-white/70'}`}>
             Placer
           </button>
           <button type="button" onClick={() => setTool('pan')}
-            className={`min-h-[34px] rounded-lg px-2.5 font-medium ${tool === 'pan' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+            className={`min-h-[44px] rounded-lg px-2.5 font-medium ${tool === 'pan' ? 'bg-pitch text-white' : 'text-white/70'}`}>
             Déplacer
           </button>
-          <button type="button" onClick={() => zoomStep(1.3)} className="min-h-[34px] rounded-lg border border-line px-2.5 font-bold">+</button>
-          <button type="button" onClick={() => zoomStep(0.75)} className="min-h-[34px] rounded-lg border border-line px-2.5 font-bold">−</button>
-          <button type="button" onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })} className="min-h-[34px] rounded-lg border border-line px-2">
+          <button type="button" onClick={() => zoomStep(1.3)} className="min-h-[44px] rounded-lg border border-line px-2.5 font-bold">+</button>
+          <button type="button" onClick={() => zoomStep(0.75)} className="min-h-[44px] rounded-lg border border-line px-2.5 font-bold">−</button>
+          <button type="button" onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })} className="min-h-[44px] rounded-lg border border-line px-2">
             {Math.round(view.zoom * 100)} %
           </button>
           {view.zoom > 1 && (
             <div className="inline-flex items-center gap-1" aria-label="Déplacer la vue zoomée">
-              <button type="button" onClick={() => panBy(80, 0)} className="min-h-[34px] rounded border border-line px-2" title="Gauche">◀</button>
-              <button type="button" onClick={() => panBy(0, 60)} className="min-h-[34px] rounded border border-line px-2" title="Haut">▲</button>
-              <button type="button" onClick={() => panBy(0, -60)} className="min-h-[34px] rounded border border-line px-2" title="Bas">▼</button>
-              <button type="button" onClick={() => panBy(-80, 0)} className="min-h-[34px] rounded border border-line px-2" title="Droite">▶</button>
+              <button type="button" onClick={() => panBy(80, 0)} className="min-h-[44px] rounded border border-line px-2" title="Gauche">◀</button>
+              <button type="button" onClick={() => panBy(0, 60)} className="min-h-[44px] rounded border border-line px-2" title="Haut">▲</button>
+              <button type="button" onClick={() => panBy(0, -60)} className="min-h-[44px] rounded border border-line px-2" title="Bas">▼</button>
+              <button type="button" onClick={() => panBy(-80, 0)} className="min-h-[44px] rounded border border-line px-2" title="Droite">▶</button>
             </div>
           )}
           <select
             aria-label="Type d'optique caméra"
             value={lensMode}
             onChange={(e) => setLensMode(e.target.value as CameraLensMode)}
-            className="min-h-[34px] rounded-lg border border-line bg-surface px-2 text-xs text-white/85"
+            className="min-h-[44px] rounded-lg border border-line bg-surface px-2 text-xs text-white/85"
           >
             <option value="auto">Caméra : Auto</option>
             <option value="panoramic">Panoramique / 180°</option>
             <option value="planar">Normale / Trépied</option>
           </select>
           <button type="button" onClick={() => setQuickFilter((f) => (f === 'all' ? 'corners' : 'all'))}
-            className="ml-auto min-h-[34px] rounded-lg border border-line px-2.5 text-white/80">
+            className="ml-auto min-h-[44px] rounded-lg border border-line px-2.5 text-white/80">
             {quickFilter === 'corners' ? '4 Coins ✓' : '4 Coins'}
           </button>
         </div>
@@ -658,12 +658,12 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       {instant !== null && (
         <div className="grid gap-3 rounded-xl border border-line bg-night/70 p-3 sm:grid-cols-[220px_1fr] sm:items-center">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] text-white/65">
+            <div className="flex items-center justify-between text-xs text-white/65">
               <span>Schéma horizontal (But G ↔ But D)</span>
               <button
                 type="button"
                 onClick={() => setFlipVertical((f) => !f)}
-                className="rounded border border-line px-1.5 py-0.5 text-[10px] hover:border-white/40"
+                className="rounded border border-line px-1.5 py-0.5 text-xs hover:border-white/40"
               >
                 ↺ Haut/Bas
               </button>
@@ -704,15 +704,15 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
               <span className="ml-1.5 font-bold text-pitch">{horizontalName(name)}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select className="min-h-[40px] flex-1 rounded-lg bg-surface px-2.5 text-sm" value={name} onChange={(e) => setName(e.target.value)}>
+              <select className="min-h-[44px] flex-1 rounded-lg bg-surface px-2.5 text-sm" value={name} onChange={(e) => setName(e.target.value)}>
                 {visibleNameKeys.map((k) => <option key={k} value={k}>{horizontalName(k)}</option>)}
               </select>
               {current.length > 0 && (
-                <button type="button" className="btn-ghost min-h-[40px] px-3 text-xs" onClick={undoLastAtInstant}>
+                <button type="button" className="btn-ghost min-h-[44px] px-3 text-xs" onClick={undoLastAtInstant}>
                   ↶ Annuler dernier
                 </button>
               )}
-              <button type="button" className="btn-ghost min-h-[40px] px-3 text-xs" onClick={check}>
+              <button type="button" className="btn-ghost min-h-[44px] px-3 text-xs" onClick={check}>
                 Vérifier les lignes
               </button>
             </div>
@@ -720,7 +720,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3 text-[11px] text-white/70">
+      <div className="flex flex-wrap gap-3 text-xs text-white/70">
         <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-yellow-400" />Repères placés (#1..N)</span>
         <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-white" />Lignes projetées</span>
         <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-sky-400" />Aire du jeu</span>
@@ -749,7 +749,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
         <div className="flex flex-wrap gap-1.5">
           {current.map((lm, idx) => (
             <span key={`${lm.t_ms}-${lm.name}`} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-night px-2 py-1 text-xs">
-              <span className="inline-flex size-4 items-center justify-center rounded-full bg-yellow-400 text-[10px] font-bold text-black">{idx + 1}</span>
+              <span className="inline-flex size-4 items-center justify-center rounded-full bg-yellow-400 text-xs font-bold text-black">{idx + 1}</span>
               <span>{horizontalName(lm.name)}</span>
               <button type="button" aria-label={`Retirer ${horizontalName(lm.name)}`}
                 onClick={() => { setLandmarks((p) => p.filter((x) => x !== lm)); setPreview(null) }}
