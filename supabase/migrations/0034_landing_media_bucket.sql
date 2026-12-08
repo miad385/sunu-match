@@ -1,9 +1,8 @@
 -- =============================================================================
--- SUNU MATCH — 0033_landing_media_bucket
--- Vidéos de démonstration de la vitrine publique (accueil). Les .mp4 sont exclus
--- de Git : servis depuis ce bucket public, ils ne dépendent plus du poste qui
--- fait le déploiement. Lecture publique (bucket public) ; écriture réservée au
--- service (tableau de bord Supabase), aucune politique d'écriture côté client.
+-- SUNU MATCH — 0034_landing_media_bucket
+-- Vidéos de démonstration de la vitrine publique (accueil). Les .mp4 restent
+-- hors de Git (images de personnes réelles, règle S2) : servis depuis ce bucket
+-- public. Lecture publique ; écriture réservée au tableau de bord Supabase.
 -- =============================================================================
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('landing-media', 'landing-media', true, 52428800, array['video/mp4', 'video/webm', 'image/jpeg', 'image/webp'])
