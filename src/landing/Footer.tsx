@@ -48,6 +48,12 @@ export function Footer() {
                 {lang === "fr" ? "J’ai un code de match" : "I have a match code"}
               </Link>
             </li>
+            <li>
+              <Link to="/mentions-legales" className={linkClass}>{t.footer.legal}</Link>
+            </li>
+            <li>
+              <Link to="/confidentialite" className={linkClass}>{t.footer.privacy}</Link>
+            </li>
           </ul>
         </nav>
         <div>

@@ -7,6 +7,8 @@ import InstallPwa from './components/InstallPwa'
 import { NotificationBell } from './components/NotificationBell'
 import Home from './routes/Home'
 import Welcome from './routes/Welcome'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { supportUrl } from './lib/support'
 import { isOnboarded } from './lib/onboarding'
 import Login from './routes/Login'
 // Chargement à la demande : un visiteur qui arrive sur l'accueil en 3G ne doit
@@ -32,6 +34,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
   const loc = useLocation()
   const { isSuperAdmin: isSuper } = useSuperAdmin()
+  const help = supportUrl(loc.pathname)
 
   const isNavActive = (to: string) =>
     to === '/' ? loc.pathname === '/' : loc.pathname === to || loc.pathname.startsWith(to + '/')
@@ -84,10 +87,15 @@ function Shell({ children }: { children: React.ReactNode }) {
         </Suspense>
       )}
       {loc.pathname === '/' && <InstallPwa />}
-      <main className="flex-1 px-4 py-5 pb-24 sm:pb-6">{children}</main>
+      <main className="flex-1 px-4 py-5 pb-24 sm:pb-6"><ErrorBoundary key={loc.pathname}>{children}</ErrorBoundary></main>
       <footer className="px-4 pb-24 pt-2 text-center text-xs text-white/60 sm:pb-6">
         Tous les prix sont indiqués hors taxes. Les statistiques sont produites automatiquement et
         affichent leur niveau de confiance.
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4">
+          {help && <a href={help} target="_blank" rel="noreferrer" className="inline-flex min-h-[44px] items-center underline underline-offset-4">Aide &amp; retour alpha</a>}
+          <a href="/confidentialite" className="inline-flex min-h-[44px] items-center underline underline-offset-4">Confidentialité</a>
+          <a href="/mentions-legales" className="inline-flex min-h-[44px] items-center underline underline-offset-4">Mentions légales</a>
+        </div>
         <div className="mt-1">Version PWA {import.meta.env.VITE_SUNU_BUILD}</div>
       </footer>
       {session && (
@@ -117,6 +125,20 @@ function Shell({ children }: { children: React.ReactNode }) {
           )}
         </nav>
       )}
+    </div>
+  )
+}
+
+/** Page introuvable : un lien sûr pour repartir, jamais une impasse. */
+function NotFound() {
+  return (
+    <div className="mx-auto max-w-md space-y-3 py-10 text-center">
+      <h1 className="text-xl font-bold">Page introuvable</h1>
+      <p className="text-white/80">Ce lien n’existe pas ou a été déplacé. Si on t’a envoyé un code de match, saisis-le ici.</p>
+      <div className="flex flex-col gap-2">
+        <Link to="/" className="btn-primary min-h-[48px]">Retour à l’accueil</Link>
+        <Link to="/rejoindre" className="btn-ghost min-h-[48px]">J’ai un code de match</Link>
+      </div>
     </div>
   )
 }
@@ -181,12 +203,16 @@ export default function App() {
     (!session && (online || !offlineOwnerId) && pathname === '/') ||
     pathname === '/tarifs' ||
     pathname === '/roadmap' ||
+    pathname === '/mentions-legales' ||
+    pathname === '/confidentialite' ||
     pathname === '/demo'
   ) {
     return (
-      <Suspense fallback={<p className="p-4 text-white/60">Chargement…</p>}>
-        <PublicLanding />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<p className="p-4 text-white/60">Chargement…</p>}>
+          <PublicLanding />
+        </Suspense>
+      </ErrorBoundary>
     )
   }
 
@@ -212,7 +238,7 @@ export default function App() {
           path="/admin"
           element={<Protected><AdminGate><Admin /></AdminGate></Protected>}
         />
-        <Route path="*" element={<p className="text-white/60">Page introuvable.</p>} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>
     </Shell>

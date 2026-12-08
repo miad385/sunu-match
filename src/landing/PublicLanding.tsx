@@ -6,6 +6,7 @@ import "@fontsource-variable/bricolage-grotesque";
 import { Footer } from "./Footer";
 import { Header } from "./Header";
 import { HomePage } from "./HomePage";
+import { LegalPage } from "./LegalPage";
 import { PricingPage } from "./PricingPage";
 import { RoadmapPage } from "./RoadmapPage";
 import { I18nProvider } from "./i18n";
@@ -26,7 +27,9 @@ function PublicPage() {
 
   const page = pathname === "/tarifs"
     ? <PricingPage billing={billing} onBillingChange={setBilling} />
-    : pathname === "/roadmap" ? <RoadmapPage /> : <HomePage />;
+    : pathname === "/roadmap" ? <RoadmapPage />
+      : pathname === "/mentions-legales" ? <LegalPage kind="legal" />
+        : pathname === "/confidentialite" ? <LegalPage kind="privacy" /> : <HomePage />;
 
   return (
     <div className="sunumatch-landing min-h-dvh">

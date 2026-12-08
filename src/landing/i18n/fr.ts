@@ -420,15 +420,19 @@ export const fr = {
     sections: [
       {
         title: "Éditeur",
-        text: "Le site SUNU MATCH est édité par eAfrica SARL, société basée à Dakar, Sénégal.",
+        text: "SUNU MATCH est édité par eAfrica SARL, société basée à Dakar, Sénégal.",
+      },
+      {
+        title: "Hébergement",
+        text: "Site : Netlify. Base de données et connexion : Supabase. Vidéos : Cloudflare R2. Calcul IA : RunPod (processeurs graphiques à la demande).",
       },
       {
         title: "Propriété intellectuelle",
-        text: "La marque SUNU MATCH, les textes, les visuels et le logiciel sont la propriété de eAfrica SARL. Toute reproduction sans accord écrit est interdite.",
+        text: "La marque SUNU MATCH, les textes, les visuels et le logiciel sont la propriété de eAfrica SARL. Toute reproduction sans accord écrit est interdite. Les vidéos restent la propriété de ceux qui les filment.",
       },
       {
         title: "Contact",
-        text: "Les coordonnées de contact et les informations d'hébergement seront précisées ici avant l'ouverture publique.",
+        text: "Pendant l'alpha privée, écris à l'équipe depuis le bouton « Aide » de l'application.",
       },
     ],
   },
@@ -436,16 +440,32 @@ export const fr = {
     title: "Confidentialité",
     sections: [
       {
-        title: "Ce que ce site enregistre",
-        text: "Ce site public ne crée pas de compte et ne collecte pas de données personnelles. Ta langue et ta zone de prix sont mémorisées uniquement dans ton navigateur.",
+        title: "Version alpha",
+        text: "Ce texte décrit le fonctionnement de l'alpha privée. Il sera complété avant l'ouverture publique.",
+      },
+      {
+        title: "Ce que nous enregistrons",
+        text: "Ton e-mail, ton nom affiché et, si tu te connectes avec Google, ta photo. Ce que tu choisis d'ajouter : rôles, ville, poste, pied fort, année de naissance. Les vidéos que tu envoies et les analyses produites : positions, événements, statistiques.",
+      },
+      {
+        title: "Pourquoi",
+        text: "Uniquement pour produire les analyses que tu demandes et les partager avec les personnes que tu choisis. Pas de publicité, pas de revente de données.",
+      },
+      {
+        title: "Où sont les données",
+        text: "Chez nos prestataires techniques : Supabase (compte et statistiques), Cloudflare R2 (vidéos), RunPod (calcul IA), Netlify (site). Ces services peuvent traiter les données hors du Sénégal.",
       },
       {
         title: "Vidéos et droit à l'image",
-        text: "Dans le service, les vidéos de match serviront uniquement à produire les analyses demandées. Toute personne filmée pourra demander le retrait de son image.",
+        text: "Aucune reconnaissance faciale : un joueur est identifié par son dossard puis validé par un humain. Toute personne filmée peut demander le retrait de son image ou d'un match.",
       },
       {
         title: "Mineurs",
-        text: "Pour un joueur mineur, le consentement de son parent ou tuteur légal sera requis.",
+        text: "Un joueur de moins de 18 ans garde un profil privé qui n'apparaît jamais dans l'annuaire recruteurs. Son parent ou tuteur légal doit être d'accord pour qu'il soit filmé et inscrit.",
+      },
+      {
+        title: "Tes droits",
+        text: "Tu peux consulter, corriger ou supprimer tes données, et retirer un match, en écrivant à l'équipe via le bouton « Aide ». Au Sénégal, la loi n° 2008-12 protège tes données personnelles ; tu peux saisir la Commission de protection des données personnelles (CDP).",
       },
     ],
   },

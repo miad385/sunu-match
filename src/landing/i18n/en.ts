@@ -415,15 +415,19 @@ export const en: Dict = {
     sections: [
       {
         title: "Publisher",
-        text: "The SUNU MATCH website is published by eAfrica SARL, a company based in Dakar, Senegal.",
+        text: "SUNU MATCH is published by eAfrica SARL, based in Dakar, Senegal.",
+      },
+      {
+        title: "Hosting",
+        text: "Website: Netlify. Database and sign-in: Supabase. Videos: Cloudflare R2. AI processing: RunPod (on-demand GPUs).",
       },
       {
         title: "Intellectual property",
-        text: "The SUNU MATCH brand, texts, visuals and software are the property of eAfrica SARL. Any reproduction without written consent is forbidden.",
+        text: "The SUNU MATCH brand, texts, visuals and software belong to eAfrica SARL. No reproduction without written consent. Videos remain the property of those who film them.",
       },
       {
         title: "Contact",
-        text: "Contact details and hosting information will be added here before the public launch.",
+        text: "During the private alpha, contact the team from the in-app “Help” button.",
       },
     ],
   },
@@ -431,16 +435,32 @@ export const en: Dict = {
     title: "Privacy",
     sections: [
       {
-        title: "What this site stores",
-        text: "This public site creates no account and collects no personal data. Your language and pricing zone are stored only in your browser.",
+        title: "Alpha version",
+        text: "This text describes the private alpha. It will be completed before the public launch.",
+      },
+      {
+        title: "What we store",
+        text: "Your email, display name and, if you sign in with Google, your photo. What you choose to add: roles, city, position, strong foot, birth year. The videos you upload and the resulting analyses: positions, events, statistics.",
+      },
+      {
+        title: "Why",
+        text: "Only to produce the analyses you request and share them with the people you choose. No advertising, no data resale.",
+      },
+      {
+        title: "Where the data lives",
+        text: "With our technical providers: Supabase (account and statistics), Cloudflare R2 (videos), RunPod (AI processing), Netlify (website). These services may process data outside Senegal.",
       },
       {
         title: "Videos and image rights",
-        text: "In the service, match videos will only be used to produce the analyses you request. Anyone filmed will be able to ask for their image to be removed.",
+        text: "No facial recognition: a player is identified by shirt number, then confirmed by a person. Anyone filmed can ask for their image or a match to be removed.",
       },
       {
         title: "Minors",
-        text: "For an underage player, the consent of a parent or legal guardian will be required.",
+        text: "Players under 18 keep a private profile that never appears in the recruiter directory. A parent or legal guardian must agree to their being filmed and registered.",
+      },
+      {
+        title: "Your rights",
+        text: "You can view, correct or delete your data, and remove a match, by contacting the team via the “Help” button. In Senegal, law no. 2008-12 protects personal data; you can contact the Commission de protection des données personnelles (CDP).",
       },
     ],
   },
