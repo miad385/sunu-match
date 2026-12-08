@@ -30,12 +30,13 @@
     "0028_clubs_venues_scout.sql": "93c4267f908d420720d8a74400304d781fd5446c81d987b9cffbd083ed0ea5f5",
     "0029_landmarks_general_quad.sql": "31edd9343e34d3957c70fd7a9633003f7592af4099b677f44b7955a4ac2c48a2",
     "0030_cloud_dispatch_admin_console.sql": "75f704d3e3f251a46ca62173a1d1e12b88c3f42b818ca24bbc7859d809be44ec",
-    "0031_competition_fixtures.sql": "00ef7b81a15ea9306e982f62fa2b6a5f6e93a8ded139bf2291cfd3de675aab2e"
+    "0031_competition_fixtures.sql": "00ef7b81a15ea9306e982f62fa2b6a5f6e93a8ded139bf2291cfd3de675aab2e",
+    "0032_cup_next_rounds.sql": "27bd2118c3c661dc852a1c233c442fd4923c38846758600c8ee7a2d5e70baa11"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 28,
     "tests/rls.spec.ts": 52,
-    "worker/tests/test_events.py": 12,
+    "worker/tests/test_events.py": 13,
     "worker/tests/test_geometry.py": 12,
     "worker/tests/test_ingest.py": 7,
     "worker/tests/test_render.py": 8,
@@ -64,7 +65,7 @@
     "worker/tests/test_cli_args.py": 3,
     "worker/tests/test_runpod_roi.py": 4,
     "worker/tests/test_runpod_soccertrack.py": 3,
-    "worker/tests/test_studio.py": 11,
+    "worker/tests/test_studio.py": 13,
     "worker/tests/test_studio_main.py": 7,
     "worker/tests/test_studio_pitch_proposal.py": 4,
     "worker/tests/test_studio_publish.py": 3,
@@ -82,7 +83,10 @@
     "tests/club-scout.spec.ts": 1,
     "tests/cloud-dispatch.spec.ts": 5,
     "tests/competition-fixtures.spec.ts": 2,
-    "tests/fresh-storage.spec.ts": 2
+    "tests/fresh-storage.spec.ts": 2,
+    "tests/analysis-refine.spec.ts": 11,
+    "tests/analysis-ui.spec.ts": 8,
+    "tests/ball-camera.spec.ts": 7
   },
-  "updated_at": "2026-12-07T23:41:04.346Z"
+  "updated_at": "2026-12-08T10:35:10.309Z"
 }

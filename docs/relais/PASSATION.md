@@ -1,5 +1,11 @@
 # PASSATION — le bâton du relais
 
+## 08/12/2026 (après-midi) — Migration 0032 appliquée + audit UX & CRO (Claude)
+
+- **0032_cup_next_rounds appliquée en production** sur feu vert de Miad (colonne `matches.advance_team_id` + `competition_cup_state` / `_set_qualifier` / `_next_round`, exécution réservée à `authenticated`, refusée à `anon`) ; verrouillée dans `migrations.lock.json`. La carte « Coupe · tour N » est donc active.
+- **Version en ligne constatée : 104a9ee.**
+- **Audit UX & CRO** : doc https://claude.ai/artifact/LQ7TtaoFjjJt8dxFPHd8k2 — 13 problèmes (1 critique : lien de match partagé = impasse pour un visiteur non connecté ; majeurs : onglet de connexion 3,86:1, titre « Tarifs » sur /login, promesses non livrées sur l'accueil, appels à l'action multiples, jargon de la démo, démo panoramique aux triangles noirs, 26 textes < AA / 63 textes 10-11 px / 52 cibles < 44 px hors fiche Analyse). Quick wins proposés, non implémentés.
+
 ## 08/12/2026 (midi) — Refonte UI/UX de la fiche Analyse du match (Claude, rôle Lead Product Designer)
 
 Spécification : doc « Fiche Analyse du match — spécification UI/UX » (https://claude.ai/artifact/4AkVseo5phYd7FJPLXVh2M) — objectif, wireframes mobile/ordinateur, tokens, états, micro-copy, critères d'acceptation.
