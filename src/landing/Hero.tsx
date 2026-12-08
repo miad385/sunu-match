@@ -21,7 +21,7 @@ const HERO_COPY = {
     modes: [
       { icon: Smartphone, label: "1 téléphone fixe" },
       { icon: Camera, label: "Caméra 180° ou tactique" },
-      { icon: Users, label: "Plusieurs téléphones : bientôt" },
+      { icon: Users, label: "2 téléphones · panoramique (alpha)" },
     ],
     facts: [
       { value: "0 €", label: "matériel imposé" },
@@ -42,7 +42,7 @@ const HERO_COPY = {
     modes: [
       { icon: Smartphone, label: "1 fixed phone" },
       { icon: Camera, label: "180° or tactical camera" },
-      { icon: Users, label: "Multiple phones: coming soon" },
+      { icon: Users, label: "2 phones · panorama (alpha)" },
     ],
     facts: [
       { value: "€0", label: "mandatory hardware" },

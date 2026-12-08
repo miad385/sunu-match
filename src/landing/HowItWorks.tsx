@@ -75,8 +75,8 @@ export function HowItWorks() {
               </h3>
               <p className="mt-1.5 text-sm text-muted-foreground">
                 {lang === "fr"
-                  ? "1 téléphone fixe ou 2 téléphones panoramiques côte à côte produisent une diffusion TV 100 % Follow-Cam + le radar 2D. Ajoute un 3ᵉ téléphone pour l’angle TV/but : SUNU Sync recalcule la ligne du temps et fusionne les vues."
-                  : "1 fixed phone or 2 side-by-side panoramic phones produce 100% AI Follow-Cam TV plus 2D radar. Add a 3rd phone behind the goal or close-up TV angle: SUNU Sync aligns clocks and merges views."}
+                  ? "1 téléphone fixe ou 2 téléphones panoramiques côte à côte produisent une diffusion TV 100 % Follow-Cam + le radar 2D."
+                  : "1 fixed phone or 2 side-by-side panoramic phones produce 100% AI Follow-Cam TV plus 2D radar."}
               </p>
               <svg viewBox="0 0 360 110" className="mt-4 w-full rounded-2xl bg-[#0f3d21] p-2" aria-hidden>
                 <rect x="12" y="14" width="336" height="82" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />

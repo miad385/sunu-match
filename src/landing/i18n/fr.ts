@@ -200,7 +200,7 @@ export const fr = {
     rows: [
       {
         label: "Matériel",
-        us: "0 € imposé : 1 téléphone ou ta caméra (plusieurs téléphones synchronisés : bientôt)",
+        us: "0 € imposé : 1 téléphone ou ta caméra ou 2 téléphones assemblés en panoramique",
         them: "Caméra dédiée (1 299 €+) ou rig limité aux iPhones récents",
       },
       { label: "Prix & accès", us: "En FCFA ou EUR HT, Wave & Orange Money prévus", them: "Abonnement base + options Analytics/Live facturées en plus" },

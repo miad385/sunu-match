@@ -201,7 +201,7 @@ export const en: Dict = {
     rows: [
       {
         label: "Hardware",
-        us: "€0 required: 1 smartphone or your camera (multi-phone sync: coming soon)",
+        us: "€0 required: 1 smartphone or your camera or 2 phones stitched into a panorama",
         them: "Dedicated €1,299+ camera or recent iPhone-only rig",
       },
       { label: "Pricing & payment", us: "FCFA or EUR excl. tax, Wave & Orange Money planned", them: "Base plan + separate Analytics & Live add-ons" },
