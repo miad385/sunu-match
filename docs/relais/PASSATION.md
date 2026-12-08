@@ -1,5 +1,12 @@
 # PASSATION — le bâton du relais
 
+## 08/12/2026 (16 h) — Clients alpha gérés par le super admin, déploiement autonome (Claude)
+
+- **Migration 0033 `alpha_access` appliquée** (accord explicite) : console > Utilisateurs > « Clients alpha » (ajout par e-mail, même avant inscription ; retrait ; audit). Super admins inscrits d'office (+ déclencheur sur `platform_roles`), comptes ayant déjà un match conservés. Liste vide = ouvert. `dispatch-runpod` v11 la consulte (`alpha_access_allowed`).
+- **Migration 0034 `landing-media` appliquée** ; les mp4 de démo sont retirés de Git (règle S2, images de personnes réelles). Copies compressées prêtes dans `/home/claude/landing-media` (session) et `Downloads\sunu-2tel-work` ; à déposer dans le bucket (connexion au tableau de bord Supabase requise). En attendant : aperçu image.
+- **RunPod** : l'endpoint `sunu-match-netlify-alpha` (cs5onxw5avevo0) se reconstruit seul à chaque push sur `codex/alpha-terrain` ; build du mode 2 téléphones actif.
+- **Netlify** : Miad demande que l'IA déploie elle-même à chaque fois. Méthode : connecteur Netlify `deploy-site` (site 978f1b0b…) → commande `npx -y @netlify/mcp@latest --site-id … --proxy-path …` lancée depuis le dépôt ; build distant avec les variables du site ; publie en **production** `https://sunu-match.netlify.app` (l'alias terrain-alpha n'est plus mis à jour).
+
 ## 08/12/2026 (fin d'après-midi) — Mode 2 téléphones dans l'app + garde-fous en production (Claude)
 
 - **En production (accord explicite de Miad)** : `dispatch-runpod` v10 déployée : liste blanche `SUNU_ALPHA_ALLOWLIST` (vide = ouvert), quota `SUNU_DAILY_GPU_ANALYSES` (3/24 h), mode 2 téléphones. Migration 0033 inutile (vidéos versionnées) : non appliquée.
