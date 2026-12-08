@@ -6,6 +6,8 @@ import { useApp } from './store'
 import InstallPwa from './components/InstallPwa'
 import { NotificationBell } from './components/NotificationBell'
 import Home from './routes/Home'
+import Welcome from './routes/Welcome'
+import { isOnboarded } from './lib/onboarding'
 import Login from './routes/Login'
 // Chargement à la demande : un visiteur qui arrive sur l'accueil en 3G ne doit
 // pas télécharger l'écran de captation ni la page d'analyse.
@@ -129,10 +131,19 @@ function AdminGate({ children }: { children: React.ReactNode }) {
 
 function Protected({ children, offline = false }: { children: React.ReactNode; offline?: boolean }) {
   const { session, loading, offlineOwnerId } = useApp()
+  const loc = useLocation()
   if (offline && !navigator.onLine && offlineOwnerId) return <>{children}</>
-  if (loading) return <p className="text-white/50">Chargement…</p>
-  if (!session) return <Navigate to="/login" replace />
+  if (loading) return <p className="text-white/70">Chargement…</p>
+  // Retour à la page demandée après connexion (audit alpha).
+  if (!session) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
   return <>{children}</>
+}
+
+/** Accueil connecté : la première fois, l'inscription guidée passe avant la liste des matchs. */
+function HomeGate() {
+  const { session } = useApp()
+  if (session && !isOnboarded(session)) return <Navigate to="/bienvenue" replace />
+  return <Home />
 }
 
 export default function App() {
@@ -183,7 +194,8 @@ export default function App() {
     <Shell>
       <Suspense fallback={<p className="text-white/50">Chargement…</p>}>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<HomeGate />} />
+        <Route path="/bienvenue" element={<Protected><Welcome /></Protected>} />
         <Route path="/login" element={<Login />} />
         <Route path="/complexes/nouveau" element={<Protected><VenueMap /></Protected>} />
         <Route path="/match/nouveau" element={<Protected offline><NewMatch /></Protected>} />

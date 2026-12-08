@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { useApp } from '../store'
+import { PERSONAS, personasOf } from '../lib/onboarding'
 import {
   fetchMyProfile,
   isMinorBirthYear,
@@ -27,6 +28,7 @@ const FOOT_LABELS: Record<PreferredFoot, string> = {
  */
 export default function Profile() {
   const { session } = useApp()
+  const myPersonas = personasOf(session)
   const [profile, setProfile] = useState<MyProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -93,6 +95,19 @@ export default function Profile() {
           </Link>
         }
       />
+
+      {/* Rôles choisis à l'inscription (gratuits, cumulables) */}
+      <section className="card flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-semibold">Mes rôles</h2>
+          <p className="text-sm text-white/70">
+            {myPersonas.length
+              ? PERSONAS.filter((p) => myPersonas.includes(p.id)).map((p) => `${p.icon} ${p.label}`).join(' · ')
+              : 'Aucun rôle choisi pour l’instant.'}
+          </p>
+        </div>
+        <Link to="/bienvenue?modifier=1" className="btn-ghost min-h-[44px] px-3 text-sm">Modifier mes rôles</Link>
+      </section>
 
       {/* Aperçu de la carte sportive */}
       <section className="card border-pitch/40 bg-gradient-to-br from-emerald-950/70 to-night space-y-2">
