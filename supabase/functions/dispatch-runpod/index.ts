@@ -210,8 +210,14 @@ async function alphaGate(
   email: string,
   jobId: number,
 ): Promise<string | null> {
+  // Liste gérée par le super admin dans la console (table alpha_access, migration 0033),
+  // complétée par le secret SUNU_ALPHA_ALLOWLIST. Vide des deux côtés = ouvert.
   const allow = parseAllowlist(Deno.env.get('SUNU_ALPHA_ALLOWLIST'))
-  if (allow.size && !allow.has(email.toLowerCase())) {
+  const { data: listed, error: listErr } = await admin.rpc('alpha_access_allowed', { p_user: userId })
+  // En cas d'erreur de lecture de la liste, on n'empêche pas l'analyse (dégradation gracieuse).
+  const okByTable = listErr ? true : Boolean(listed)
+  const okByEnv = allow.size > 0 && allow.has(email.toLowerCase())
+  if (!okByTable && !okByEnv) {
     return 'Alpha privée : ton compte n’est pas encore activé pour l’analyse IA. Demande l’accès à l’équipe SUNU MATCH.'
   }
   const limit = Math.max(0, Number(Deno.env.get('SUNU_DAILY_GPU_ANALYSES') ?? 3) || 3)

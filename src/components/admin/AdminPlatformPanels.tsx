@@ -335,3 +335,83 @@ export function UsersCreditsPanel({ ensureAdminMode }: { ensureAdminMode: () => 
     </div>
   )
 }
+
+interface AlphaRow { email: string; note: string | null; created_at: string; has_account: boolean; display_name: string | null }
+
+/**
+ * Alpha privée : e-mails autorisés à lancer l'analyse IA (GPU). Liste vide = ouvert à tous.
+ * Les super admins y sont ajoutés automatiquement et gardent toujours l'accès.
+ */
+export function AlphaAccessPanel({ ensureAdminMode }: { ensureAdminMode: () => Promise<boolean> }) {
+  const [rows, setRows] = useState<AlphaRow[]>([])
+  const [email, setEmail] = useState('')
+  const [note, setNote] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.rpc('admin_alpha_list')
+    if (error) { setMsg(error.message); return }
+    setRows((data ?? []) as AlphaRow[])
+  }, [])
+
+  useEffect(() => { void load() }, [load])
+
+  async function add(event: React.FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setMsg(null)
+    if (await ensureAdminMode()) {
+      const { error } = await supabase.rpc('admin_alpha_add', { p_email: email, p_note: note || null })
+      if (error) setMsg(error.message)
+      else { setMsg(`${email.trim().toLowerCase()} peut lancer l’analyse IA.`); setEmail(''); setNote(''); void load() }
+    }
+    setBusy(false)
+  }
+
+  async function remove(target: string) {
+    setBusy(true)
+    setMsg(null)
+    if (await ensureAdminMode()) {
+      const { error } = await supabase.rpc('admin_alpha_remove', { p_email: target })
+      if (error) setMsg(error.message)
+      else { setMsg(`${target} retiré de l’alpha.`); void load() }
+    }
+    setBusy(false)
+  }
+
+  return (
+    <section className="card space-y-3">
+      <div>
+        <h2 className="font-semibold">Clients alpha · accès à l’analyse IA</h2>
+        <p className="text-sm text-white/70">
+          {rows.length
+            ? `${rows.length} compte${rows.length > 1 ? 's' : ''} autorisé${rows.length > 1 ? 's' : ''}. Les autres comptes peuvent filmer et importer, mais pas lancer de calcul GPU. Les super admins sont toujours autorisés.`
+            : 'Liste vide : tout compte connecté peut lancer l’analyse IA.'}
+        </p>
+      </div>
+      <form onSubmit={(e) => void add(e)} className="grid gap-2 sm:grid-cols-[2fr_2fr_auto]">
+        <input className="input min-h-[44px] text-sm" type="email" required placeholder="email@client.com" aria-label="E-mail du client alpha"
+          value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input className="input min-h-[44px] text-sm" placeholder="Note (club, ville…)" aria-label="Note"
+          value={note} onChange={(e) => setNote(e.target.value)} />
+        <button type="submit" className="btn-primary min-h-[44px] text-sm" disabled={busy}>Ajouter</button>
+      </form>
+      <p className="text-xs text-white/60">Le client peut être ajouté avant même de créer son compte : l’accès s’active dès qu’il se connecte avec cet e-mail.</p>
+      <ul className="divide-y divide-line">
+        {rows.map((r) => (
+          <li key={r.email} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+            <div className="min-w-0">
+              <div className="font-medium text-white/90">{r.display_name ?? r.email}</div>
+              <div className="text-xs text-white/60">
+                {r.display_name ? `${r.email} · ` : ''}{r.has_account ? 'compte créé' : 'pas encore inscrit'}{r.note ? ` · ${r.note}` : ''}
+              </div>
+            </div>
+            <button type="button" className="btn-ghost min-h-[44px] px-3 text-xs" disabled={busy} onClick={() => void remove(r.email)}>Retirer</button>
+          </li>
+        ))}
+      </ul>
+      {msg && <p role="status" className="text-sm text-sky-300">{msg}</p>}
+    </section>
+  )
+}

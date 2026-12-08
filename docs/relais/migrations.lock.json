@@ -31,7 +31,9 @@
     "0029_landmarks_general_quad.sql": "31edd9343e34d3957c70fd7a9633003f7592af4099b677f44b7955a4ac2c48a2",
     "0030_cloud_dispatch_admin_console.sql": "75f704d3e3f251a46ca62173a1d1e12b88c3f42b818ca24bbc7859d809be44ec",
     "0031_competition_fixtures.sql": "00ef7b81a15ea9306e982f62fa2b6a5f6e93a8ded139bf2291cfd3de675aab2e",
-    "0032_cup_next_rounds.sql": "27bd2118c3c661dc852a1c233c442fd4923c38846758600c8ee7a2d5e70baa11"
+    "0032_cup_next_rounds.sql": "27bd2118c3c661dc852a1c233c442fd4923c38846758600c8ee7a2d5e70baa11",
+    "0033_alpha_access.sql": "a4cba68cb4c06e1489b4aa05a49809b852fccc95b2861d81a70853c46b552d03",
+    "0034_landing_media_bucket.sql": "434b43502518b2ec795751fcca37cee1c9da410d34e2dbd574a17339117b1b18"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 28,
@@ -86,7 +88,10 @@
     "tests/fresh-storage.spec.ts": 2,
     "tests/analysis-refine.spec.ts": 11,
     "tests/analysis-ui.spec.ts": 8,
-    "tests/ball-camera.spec.ts": 7
+    "tests/ball-camera.spec.ts": 7,
+    "tests/onboarding.spec.ts": 5,
+    "tests/ux-audit.spec.ts": 4,
+    "worker/tests/test_stitch.py": 6
   },
-  "updated_at": "2026-12-08T10:35:10.309Z"
+  "updated_at": "2026-12-08T16:05:53.455Z"
 }

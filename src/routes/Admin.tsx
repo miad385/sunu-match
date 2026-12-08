@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import RolePreview, { type PreviewCustomRole } from '../components/RolePreview'
-import { GpuQueuePanel, PlatformOverview, UsersCreditsPanel } from '../components/admin/AdminPlatformPanels'
+import { AlphaAccessPanel, GpuQueuePanel, PlatformOverview, UsersCreditsPanel } from '../components/admin/AdminPlatformPanels'
 import { getEnginePreference, setEnginePreference } from '../lib/cloudDispatch'
 import { deleteDraft } from '../lib/fieldDraft'
 import { launchAndTrackRunpod, openLocalStudio } from '../lib/studioLauncher'
@@ -496,7 +496,12 @@ export default function Admin() {
       <PlatformOverview />
 
       {tab === 'queue' && <GpuQueuePanel ensureAdminMode={ensureAdminMode} />}
-      {tab === 'users' && <UsersCreditsPanel ensureAdminMode={ensureAdminMode} />}
+      {tab === 'users' && (
+        <div className="space-y-5">
+          <AlphaAccessPanel ensureAdminMode={ensureAdminMode} />
+          <UsersCreditsPanel ensureAdminMode={ensureAdminMode} />
+        </div>
+      )}
 
       {/* ONGLET : Matchs, Suppression & Calcul IA */}
       {tab === 'matches' && (
