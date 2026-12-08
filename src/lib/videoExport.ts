@@ -1,4 +1,5 @@
 import { teamColor, type AnalysisMeta, type Side, type TimelineRow } from './analysis'
+import type { BallPx } from './ballTrack'
 
 export interface BroadcastPoint {
   x: number
@@ -15,7 +16,9 @@ export interface BroadcastCrop {
 
 const SYNC_MIN_MS = -2500
 const SYNC_MAX_MS = 2500
-const SYNC_STORAGE_PREFIX = 'sunu.syncOffset.'
+// v2 (Lot 5D) : l'origine des temps de la vidéo est désormais corrigée automatiquement ;
+// les anciens réglages manuels (qui la compensaient) sont ignorés.
+const SYNC_STORAGE_PREFIX = 'sunu.syncOffset.v2.'
 
 /** Borne le décalage de synchronisation boîtes/vidéo entre -2500 ms et +2500 ms. */
 export function clampSyncOffsetMs(ms: number): number {
@@ -109,6 +112,15 @@ export function selectLookaheadTarget(opts: {
   return opts.prevCenter ?? { x: opts.srcW / 2, y: opts.srcH / 2 }
 }
 
+/** Taille de la fenêtre TV dans l'image source (cadrage large et stable, ratio de sortie). */
+export function broadcastCropSize(srcW: number, srcH: number, outW = 1280, outH = 720): { cropW: number; cropH: number } {
+  const targetRatio = outW / Math.max(1, outH)
+  let cropH = Math.min(srcH, Math.max(180, srcH * (srcW >= 2 * srcH ? 0.96 : 0.84)))
+  const cropW = Math.min(srcW, cropH * targetRatio)
+  cropH = Math.min(srcH, cropW / targetRatio)
+  return { cropW, cropH }
+}
+
 /**
  * Calcule la fenêtre de recadrage TV 16:9 (Follow-Cam IA) avec zone morte centrale,
  * lissage temporel indépendant des FPS et limitation de vitesse panoramique.
@@ -123,17 +135,21 @@ export function computeBroadcastCrop(opts: {
   prevCenter?: BroadcastPoint | null
   dtSec?: number
   smoothing?: number
+  /** Centre imposé (chemin de caméra « réalisateur ») : pas de zone morte ni de lissage ici. */
+  fixedCenter?: BroadcastPoint | null
 }): BroadcastCrop {
   const srcW = Math.max(1, opts.srcW)
   const srcH = Math.max(1, opts.srcH)
   const outW = opts.outW ?? 1280
   const outH = opts.outH ?? 720
-  const targetRatio = outW / Math.max(1, outH)
 
-  // Cadrage plus large et stable : englobe le porteur, ses partenaires proches et les défenseurs.
-  let cropH = Math.min(srcH, Math.max(180, srcH * (srcW >= 2 * srcH ? 0.96 : 0.84)))
-  const cropW = Math.min(srcW, cropH * targetRatio)
-  cropH = Math.min(srcH, cropW / targetRatio)
+  const { cropW, cropH } = broadcastCropSize(srcW, srcH, outW, outH)
+
+  if (opts.fixedCenter) {
+    const sx = Math.max(0, Math.min(srcW - cropW, opts.fixedCenter.x - cropW / 2))
+    const sy = Math.max(0, Math.min(srcH - cropH, opts.fixedCenter.y - cropH / 2))
+    return { sx, sy, sw: cropW, sh: cropH, center: { x: sx + cropW / 2, y: sy + cropH / 2 } }
+  }
 
   let targetX = opts.prevCenter?.x ?? srcW / 2
   let targetY = opts.prevCenter?.y ?? srcH / 2
@@ -207,6 +223,8 @@ export function drawVideoOverlayBoxes(
     crop?: { sx: number; sy: number; sw: number; sh: number } | null
     canvasWidth: number
     canvasHeight: number
+    /** Ballon nettoyé (Lot 5D) : null = pas de ballon fiable ; absent = détection brute. */
+    ball?: BallPx | null
   },
 ): void {
   if (!row) return
@@ -227,7 +245,10 @@ export function drawVideoOverlayBoxes(
     const dh = (y2 - y1) * scaleY
     if (dx1 + dw < 0 || dx1 > opts.canvasWidth || dy1 + dh < 0 || dy1 > opts.canvasHeight) continue
 
-    const color = isHighlight ? '#facc15' : teamColor(label)
+    // Gardien au maillot différent (rangé d'abord avec les arbitres) : couleur de son équipe.
+    const info = meta.teams[String(tid)]
+    const shown = info?.role === 'goalkeeper' && (info.team === 'A' || info.team === 'B') ? info.team : label
+    const color = isHighlight ? '#facc15' : teamColor(shown)
     ctx.save()
     if (!row.c && !isHighlight) ctx.setLineDash([6 * strokeScale, 4 * strokeScale])
     ctx.strokeStyle = color
@@ -244,7 +265,7 @@ export function drawVideoOverlayBoxes(
           ? ' GB'
           : role === 'assistant_referee'
             ? ' ADT'
-            : role === 'referee' || (!role && label === 'autres')
+            : role === 'referee' || (!role && shown === 'autres')
               ? ' ARB'
               : ''
       const text = `#${tid}${suffix}`
@@ -252,16 +273,22 @@ export function drawVideoOverlayBoxes(
     }
   }
 
-  if (row.o) {
-    const [a, b, c, d] = row.o
-    const bx = (((a + c) / 2) - crop.sx) * scaleX
-    const by = (((b + d) / 2) - crop.sy) * scaleY
+  const ball: BallPx | null = opts.ball !== undefined
+    ? opts.ball
+    : row.o ? { x: (row.o[0] + row.o[2]) / 2, y: (row.o[1] + row.o[3]) / 2, interp: false } : null
+  if (ball) {
+    const bx = (ball.x - crop.sx) * scaleX
+    const by = (ball.y - crop.sy) * scaleY
     if (bx >= -20 && bx <= opts.canvasWidth + 20 && by >= -20 && by <= opts.canvasHeight + 20) {
+      ctx.save()
       ctx.strokeStyle = '#f97316'
       ctx.lineWidth = 2.8 * strokeScale
+      // Pointillés : position estimée entre deux détections.
+      if (ball.interp) ctx.setLineDash([4 * strokeScale, 3 * strokeScale])
       ctx.beginPath()
       ctx.arc(bx, by, 8 * strokeScale, 0, Math.PI * 2)
       ctx.stroke()
+      ctx.restore()
     }
   }
 }

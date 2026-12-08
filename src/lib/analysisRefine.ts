@@ -16,6 +16,7 @@
  * Tout ce qui est dérivé ici est « indicatif » et porte source = 'derived'.
  */
 import type { AnalysisEvent, AnalysisMeta, Side, TeamLabel, TimelineRow } from './analysis'
+import { cleanBallTrack, type BallTrack } from './ballTrack'
 
 export type Pt = [number, number]
 
@@ -133,6 +134,10 @@ export interface RefinedTimeline {
   map: ImageGroundMap
   tracks: Map<number, Series>
   ball: { t: number[]; x: number[]; y: number[]; observed: boolean[] }
+  /** Ballon nettoyé dans l'image (Lot 5D) : faux positifs et ballon de réserve écartés. */
+  ballPx: BallTrack
+  /** Pistes reconnues comme gardiens ici (maillot différent, ou rôle manqué par le worker). */
+  promotedKeepers: Array<{ id: number; team: Side }>
   carrier: { t: number[]; side: (Side | null)[] }
   events: AnalysisEvent[]
   L: number
@@ -171,6 +176,8 @@ export function buildRefinedTimeline(meta: AnalysisMeta, rows: TimelineRow[]): R
   const tracks = new Map<number, Series>()
   const ball = { t: [] as number[], x: [] as number[], y: [] as number[], observed: [] as boolean[] }
   const carrier = { t: [] as number[], side: [] as (Side | null)[] }
+  const ballPx = cleanBallTrack(sorted)
+  const keptBall = new Set(ballPx.t)
 
   for (const row of sorted) {
     if (!row.c) continue
@@ -188,8 +195,10 @@ export function buildRefinedTimeline(meta: AnalysisMeta, rows: TimelineRow[]): R
       s.t.push(row.t); s.x.push(g[0]); s.y.push(g[1])
       tracks.set(id, s)
     }
-    let bm: Pt | null = row.om ?? null
-    if (!bm && row.o) bm = imageToGround(map, [(row.o[0] + row.o[2]) / 2, row.o[3]])
+    // Détection écartée par le nettoyage (faux positif, ballon de réserve) : ignorée.
+    const ballOk = !row.o || keptBall.has(row.t)
+    let bm: Pt | null = ballOk ? row.om ?? null : null
+    if (!bm && row.o && ballOk) bm = imageToGround(map, [(row.o[0] + row.o[2]) / 2, row.o[3]])
     if (bm && inPitch(bm[0], bm[1], L, W, 12)) {
       ball.t.push(row.t); ball.x.push(bm[0]); ball.y.push(bm[1]); ball.observed.push(true)
     }
@@ -200,10 +209,13 @@ export function buildRefinedTimeline(meta: AnalysisMeta, rows: TimelineRow[]): R
   }
 
   stitchTracks(tracks)
+  const promotedKeepers = promoteKeepersFromOthers(tracks, L, W)
   keepOneGoalkeeperPerTeam(tracks, L)
 
   const refined: RefinedTimeline = {
-    map, tracks, ball, carrier, events: [], L, W,
+    map, tracks, ball, ballPx,
+    promotedKeepers: promotedKeepers.filter((k) => tracks.get(k.id)?.role === 'goalkeeper'),
+    carrier, events: [], L, W,
     firstMs: sorted[0].t, lastMs: sorted[sorted.length - 1].t,
   }
   refined.events = deriveEvents(refined, meta.events)
@@ -216,19 +228,95 @@ export function buildRefinedTimeline(meta: AnalysisMeta, rows: TimelineRow[]): R
  * présent et le plus proche de sa ligne ; les autres redeviennent joueurs.
  */
 export function keepOneGoalkeeperPerTeam(tracks: Map<number, Series>, L: number): void {
-  const best: Partial<Record<string, { id: number; score: number }>> = {}
+  // Un seul gardien par équipe À LA FOIS : la piste du gardien est souvent coupée
+  // en plusieurs morceaux successifs, qu'il faut tous garder.
+  const cands: Array<{ id: number; team: string; start: number; end: number; score: number }> = []
   for (const [id, s] of tracks) {
-    if (s.role !== 'goalkeeper') continue
+    if (s.role !== 'goalkeeper' || s.t.length === 0) continue
     const xs = [...s.x].sort((a, b) => a - b)
     const med = xs[Math.floor(xs.length / 2)] ?? L / 2
     const depth = Math.min(med, L - med)
-    const score = s.t.length - 20 * depth
-    const cur = best[s.team]
-    if (!cur || score > cur.score) best[s.team] = { id, score }
+    cands.push({ id, team: s.team, start: s.t[0], end: s.t[s.t.length - 1], score: s.t.length - 20 * depth })
   }
+  cands.sort((a, b) => b.score - a.score)
+  const kept: typeof cands = []
+  for (const c of cands) {
+    // Chevauchement ≤ 4 s toléré : doublon de piste au moment où le suivi se raccroche.
+    const clash = kept.some((k) => k.team === c.team && Math.min(k.end, c.end) - Math.max(k.start, c.start) > 4000)
+    if (clash) {
+      const s = tracks.get(c.id)
+      if (s) s.role = 'player'
+    } else {
+      kept.push(c)
+    }
+  }
+}
+
+/** Part minimale des instants où la piste est le dernier homme devant un but. */
+export const KEEPER_DEEPEST_SHARE = 0.7
+
+/**
+ * Le gardien porte souvent un maillot de couleur différente : la classification
+ * par couleur le range alors avec les arbitres (« ARB »/« ADT ») et il manque
+ * sur la 2D. Une piste « autres » qui reste dans l'axe, dans le dernier tiers,
+ * et qui est presque toujours derrière tous les joueurs (dernier homme) est un
+ * gardien, même quand il sort à 20-25 m de son but : elle rejoint l'équipe qui
+ * défend ce but. L'arbitre central suit le jeu et les assistants restent sur
+ * leur ligne de touche : ils ne remplissent pas ces conditions.
+ */
+export function promoteKeepersFromOthers(tracks: Map<number, Series>, L: number, W: number): Array<{ id: number; team: Side }> {
+  const xsOf = (team: TeamLabel) => [...tracks.values()].filter((s) => s.team === team).flatMap((s) => s.x).sort((a, b) => a - b)
+  const xa = xsOf('A')
+  const xb = xsOf('B')
+  const medA = xa.length ? xa[Math.floor(xa.length / 2)] : L / 2
+  const medB = xb.length ? xb[Math.floor(xb.length / 2)] : L / 2
+  // Convention du worker : A défend x = 0 ; on la vérifie sur les positions réelles.
+  const leftTeam: Side = medA <= medB ? 'A' : 'B'
+  const rightTeam: Side = leftTeam === 'A' ? 'B' : 'A'
+  const halfSpan = Math.min(22, 0.33 * W)
+  // Abscisses des joueurs A/B à chaque instant de frise.
+  const field = new Map<number, number[]>()
+  for (const s of tracks.values()) {
+    if (s.team !== 'A' && s.team !== 'B') continue
+    for (let i = 0; i < s.t.length; i++) {
+      const arr = field.get(s.t[i]) ?? []
+      arr.push(s.x[i])
+      field.set(s.t[i], arr)
+    }
+  }
+  const out: Array<{ id: number; team: Side }> = []
   for (const [id, s] of tracks) {
-    if (s.role === 'goalkeeper' && best[s.team]?.id !== id) s.role = 'player'
+    if (s.role === 'goalkeeper' || s.t.length < 25) continue
+    if (s.team !== 'autres' && s.team !== 'A' && s.team !== 'B') continue
+    const xs = [...s.x].sort((a, b) => a - b)
+    const med = xs[Math.floor(xs.length / 2)]
+    const side: 'left' | 'right' | null = med <= 0.33 * L ? 'left' : med >= 0.67 * L ? 'right' : null
+    if (!side) continue
+    // Un joueur A/B ne peut être gardien que devant le but de son équipe.
+    if (s.team !== 'autres' && s.team !== (side === 'left' ? leftTeam : rightTeam)) continue
+    let centered = 0
+    let judged = 0
+    let deepest = 0
+    for (let i = 0; i < s.t.length; i++) {
+      if (Math.abs(s.y[i] - W / 2) <= halfSpan) centered++
+      const others = field.get(s.t[i])
+      if (!others || others.length < 6) continue
+      judged++
+      const behind = side === 'right'
+        ? others.filter((x) => x < s.x[i] + 1).length
+        : others.filter((x) => x > s.x[i] - 1).length
+      if (behind / others.length >= 0.9) deepest++
+    }
+    // Plus exigeant pour un joueur de champ (défenseur central très reculé).
+    const need = s.team === 'autres' ? KEEPER_DEEPEST_SHARE : 0.85
+    if (centered / s.t.length < 0.8 || judged < 15 || deepest / judged < need) continue
+    out.push({ id, team: side === 'left' ? leftTeam : rightTeam })
   }
+  for (const k of out) {
+    const s = tracks.get(k.id)
+    if (s) { s.team = k.team; s.role = 'goalkeeper' }
+  }
+  return out
 }
 
 /** Vitesse de course maximale retenue pour relier deux pistes (m/s). */

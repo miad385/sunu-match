@@ -13,7 +13,10 @@ import {
   DERIVED_EVENT_NAMES, ballAt, buildRefinedTimeline, extraStatsAt, positionsAt,
   type Dot2D, type OfficialEvent, type Pt as GroundPt, type RefinedTimeline,
 } from '../lib/analysisRefine'
+import { ballPxAt, buildCameraPath, cameraAt, cameraCovers, type CameraPath } from '../lib/ballTrack'
+import { probeMediaOrigin, toVideoSeconds } from '../lib/mediaOrigin'
 import {
+  broadcastCropSize,
   clampSyncOffsetMs,
   computeBroadcastCrop,
   drawBroadcastHud,
@@ -202,6 +205,11 @@ export function AnalysisSection({
         for (const [id, info] of Object.entries(meta.teams)) {
           if (info.role === 'goalkeeper' && !keepers.has(id)) info.role = 'player'
         }
+        // Gardien au maillot différent, d'abord rangé avec les arbitres : « GB » de son équipe.
+        for (const k of ref.promotedKeepers) {
+          const info = meta.teams[String(k.id)]
+          meta.teams[String(k.id)] = { ...(info ?? { confidence: 0.5, source: 'derived' }), team: k.team, role: 'goalkeeper' }
+        }
       }
       return ref
     },
@@ -210,6 +218,16 @@ export function AnalysisSection({
   )
   const refinedRef = useRef<RefinedTimeline | null>(null)
   refinedRef.current = refined
+  // Caméra « réalisateur » (Lot 5D) : chemin calculé à l'avance, ballon centré, sans à-coups.
+  const cameraPath = useMemo<CameraPath | null>(() => {
+    if (!meta || !refined) return null
+    const { cropW, cropH } = broadcastCropSize(meta.meta.width, meta.meta.height, 1280, 720)
+    return buildCameraPath(loadedRows(), refined.ballPx, {
+      srcW: meta.meta.width, srcH: meta.meta.height, cropW, cropH,
+    })
+  }, [meta, refined, loadedRows])
+  const cameraPathRef = useRef<CameraPath | null>(null)
+  cameraPathRef.current = cameraPath
   const stageRef = useRef<HTMLDivElement>(null)
   const video = useRef<VideoFrameCallbackVideo>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
@@ -232,6 +250,10 @@ export function AnalysisSection({
   const [showSyncPanel, setShowSyncPanel] = useState(false)
   const [showDownloadMenu, setShowDownloadMenu] = useState(false)
   const [syncOffsetMs, setSyncOffsetMs] = useState(() => loadMatchSyncOffset(matchId))
+  // Origine des temps de la vidéo (première image à 1,0 s sur certaines caméras) : mesurée au chargement.
+  const [mediaOriginMs, setMediaOriginMs] = useState(0)
+  // Temps d'analyse = temps vidéo + timeShiftMs.
+  const timeShiftMs = syncOffsetMs - mediaOriginMs
   const [activeTrackId, setActiveTrackId] = useState<number | null>(null)
   const [videoError, setVideoError] = useState(false)
   const [exportState, setExportState] = useState<{ label: string; pct: number } | null>(null)
@@ -245,6 +267,25 @@ export function AnalysisSection({
   useEffect(() => {
     setSyncOffsetMs(loadMatchSyncOffset(matchId))
   }, [matchId])
+
+  useEffect(() => {
+    setMediaOriginMs(0)
+    const v = video.current
+    if (!v || !src) return
+    let active = true
+    const measure = () => {
+      void probeMediaOrigin(v).then((origin) => {
+        if (active && origin !== null) setMediaOriginMs(origin)
+      })
+    }
+    // preload="metadata" : la première image n'est chargée qu'au positionnement fait par la mesure.
+    if (v.readyState >= 1) measure()
+    else v.addEventListener('loadedmetadata', measure, { once: true })
+    return () => {
+      active = false
+      v.removeEventListener('loadedmetadata', measure)
+    }
+  }, [src])
 
   useEffect(() => {
     if (meta && onMeta) onMeta(meta)
@@ -302,15 +343,27 @@ export function AnalysisSection({
       const nowPerf = performance.now()
       const dtSec = Math.max(0.008, Math.min(0.25, (nowPerf - lastRenderAt) / 1000))
       lastRenderAt = nowPerf
-      const lookupMs = Math.max(0, mediaMs + syncOffsetMs)
+      const lookupMs = Math.max(0, mediaMs + timeShiftMs)
       const rows = rowsAt(lookupMs)
       const k = frameAt(rows, lookupMs)
       const smoothRow = interpolateTimelineRow(rows, lookupMs)
+      const ref = refinedRef.current
+      const path = cameraPathRef.current
+      const covered = cameraCovers(path, lookupMs)
+      // Ballon nettoyé quand la frise est analysée autour de l'instant, sinon détection brute.
+      const ballPx = ref && covered ? ballPxAt(ref.ballPx, lookupMs) : undefined
       const trail: [number, number][] = []
-      for (let i = Math.max(0, k - 5); i <= k; i++) {
-        if (rows[i]?.om) trail.push(rows[i].om as [number, number])
+      if (ref) {
+        for (let j = 6; j >= 0; j--) {
+          const p = ballAt(ref, lookupMs - j * 200)
+          if (p) trail.push(p)
+        }
+      } else {
+        for (let i = Math.max(0, k - 5); i <= k; i++) {
+          if (rows[i]?.om) trail.push(rows[i].om as [number, number])
+        }
+        if (smoothRow?.om) trail.push(smoothRow.om)
       }
-      if (smoothRow?.om) trail.push(smoothRow.om)
 
       if (overlay.current && playerMode === 'wide') {
         const cv = overlay.current
@@ -325,6 +378,7 @@ export function AnalysisSection({
               highlightTrackId: activeTrackId,
               canvasWidth: cv.width,
               canvasHeight: cv.height,
+              ball: ballPx,
             })
           }
         }
@@ -336,15 +390,19 @@ export function AnalysisSection({
         if (ctx) {
           const vw = video.current.videoWidth || meta.meta.width
           const vh = video.current.videoHeight || meta.meta.height
-          const nextRows = rowsAt(lookupMs + 1200)
-          const windowRows = nextRows === rows ? rows : [...rows, ...nextRows]
-          const targetOverride = selectLookaheadTarget({
-            rows: windowRows,
-            tMs: lookupMs,
-            srcW: meta.meta.width,
-            srcH: meta.meta.height,
-            prevCenter: followCenterRef.current,
-          })
+          const fixedCenter = covered && path ? cameraAt(path, lookupMs) : null
+          let targetOverride = null
+          if (!fixedCenter) {
+            const nextRows = rowsAt(lookupMs + 1200)
+            const windowRows = nextRows === rows ? rows : [...rows, ...nextRows]
+            targetOverride = selectLookaheadTarget({
+              rows: windowRows,
+              tMs: lookupMs,
+              srcW: meta.meta.width,
+              srcH: meta.meta.height,
+              prevCenter: followCenterRef.current,
+            })
+          }
           const crop = computeBroadcastCrop({
             srcW: meta.meta.width,
             srcH: meta.meta.height,
@@ -354,6 +412,7 @@ export function AnalysisSection({
             targetOverride,
             prevCenter: followCenterRef.current,
             dtSec,
+            fixedCenter,
           })
           followCenterRef.current = crop.center
           const rx = vw / Math.max(1, meta.meta.width)
@@ -366,6 +425,7 @@ export function AnalysisSection({
               crop,
               canvasWidth: bc.width,
               canvasHeight: bc.height,
+              ball: ballPx,
             })
           }
           const liveNow = statsAt(meta.events, meta.possession, meta.timeline.first_ms, lookupMs)
@@ -375,13 +435,12 @@ export function AnalysisSection({
             teamLabelB,
             scoreA: hasScore ? liveNow.A.goals : null,
             scoreB: hasScore ? liveNow.B.goals : null,
-            timeLabel: fmtTime(mediaMs),
+            timeLabel: fmtTime(lookupMs),
           })
         }
       }
 
       if (radar.current) {
-        const ref = refinedRef.current
         drawRadar(radar.current, meta, smoothRow, heat, team2d, cov.groundMetrics, trail,
           ref ? positionsAt(ref, lookupMs) : null, ref ? ballAt(ref, lookupMs) : null)
       }
@@ -426,7 +485,7 @@ export function AnalysisSection({
       active = false
       cancelAnimationFrame(raf)
     }
-  }, [meta, rowsAt, showOut, showTracking, activeTrackId, heat, team2d, playerMode, syncOffsetMs, teamLabelA, teamLabelB])
+  }, [meta, rowsAt, showOut, showTracking, activeTrackId, heat, team2d, playerMode, timeShiftMs, teamLabelA, teamLabelB])
 
   const updateSyncOffset = (next: number) => {
     const clamped = clampSyncOffsetMs(next)
@@ -543,9 +602,13 @@ export function AnalysisSection({
         const drawFrame = () => {
           if (abort.signal.aborted || v.paused || v.ended) return
           const tMs = (v.currentTime ?? 0) * 1000
-          const lookupMs = Math.max(0, tMs + syncOffsetMs)
+          const lookupMs = Math.max(0, tMs + timeShiftMs)
           const rows = rowsAt(lookupMs)
           const row = interpolateTimelineRow(rows, lookupMs)
+          const path = cameraPathRef.current
+          const covered = cameraCovers(path, lookupMs)
+          const ref = refinedRef.current
+          const ballPx = ref && covered ? ballPxAt(ref.ballPx, lookupMs) : undefined
           const vw = v.videoWidth || meta.meta.width
           const vh = v.videoHeight || meta.meta.height
 
@@ -557,6 +620,7 @@ export function AnalysisSection({
               outH: outCanvas.height,
               row,
               prevCenter: exportCenter,
+              fixedCenter: covered && path ? cameraAt(path, lookupMs) : null,
             })
             exportCenter = crop.center
             const rx = vw / Math.max(1, meta.meta.width)
@@ -568,6 +632,7 @@ export function AnalysisSection({
                 crop,
                 canvasWidth: outCanvas.width,
                 canvasHeight: outCanvas.height,
+                ball: ballPx,
               })
             }
             const liveNow = statsAt(meta.events, meta.possession, meta.timeline.first_ms, lookupMs)
@@ -577,7 +642,7 @@ export function AnalysisSection({
               teamLabelB,
               scoreA: hasScore ? liveNow.A.goals : null,
               scoreB: hasScore ? liveNow.B.goals : null,
-              timeLabel: fmtTime(tMs),
+              timeLabel: fmtTime(lookupMs),
             })
           } else {
             ctx.drawImage(v, 0, 0, outCanvas.width, outCanvas.height)
@@ -585,6 +650,7 @@ export function AnalysisSection({
               showOut,
               canvasWidth: outCanvas.width,
               canvasHeight: outCanvas.height,
+              ball: ballPx,
             })
           }
 
@@ -626,11 +692,11 @@ export function AnalysisSection({
   if (state === 'absent' || !meta) return <>{fallback}</>
 
   const cov = metaCoverage(meta)
-  const live = statsAt(meta.events, meta.possession, meta.timeline.first_ms, Math.max(0, nowS * 1000 + syncOffsetMs))
+  const live = statsAt(meta.events, meta.possession, meta.timeline.first_ms, Math.max(0, nowS * 1000 + timeShiftMs))
   const hasTeamEvents = meta.events.some((e) => e.side === 'A' || e.side === 'B')
   const showBall = cov.ballMetrics || hasTeamEvents || (cov.ball !== null && cov.ball > 0)
   const ballTag = !cov.ballMetrics && showBall ? ' (indicatif)' : ''
-  const tNowMs = Math.max(0, nowS * 1000 + syncOffsetMs)
+  const tNowMs = Math.max(0, nowS * 1000 + timeShiftMs)
   const extra = refined ? extraStatsAt(refined.events, officialEvents, tNowMs) : null
   const pending = !fullLoaded && (autoFull || fullRequested)
   const extraVal = (v: number | undefined) => (pending ? '…' : extra ? String(v ?? 0) : 'non mesurable')
@@ -648,7 +714,7 @@ export function AnalysisSection({
   }
   const seek = (tMs: number) => {
     if (!video.current) return
-    video.current.currentTime = Math.max(0, tMs / 1000 - 2)
+    video.current.currentTime = Math.max(0, toVideoSeconds(tMs, mediaOriginMs, syncOffsetMs) - 2)
     void video.current.play().catch(() => undefined)
   }
   const seekTrack = async (trackId: number) => {
@@ -673,7 +739,7 @@ export function AnalysisSection({
       }
     }
     if (video.current && targetMs !== null) {
-      video.current.currentTime = Math.max(0, (targetMs - syncOffsetMs) / 1000)
+      video.current.currentTime = toVideoSeconds(targetMs, mediaOriginMs, syncOffsetMs)
       video.current.pause()
     }
   }
@@ -933,7 +999,8 @@ export function AnalysisSection({
                 </span>
               </div>
               <p className="text-[11px] text-white/60">
-                Si l’encadrement est en avance (~1 s), glisse vers la gauche (négatif). S’il est en retard, glisse vers la droite. Mémorisé pour ce match.
+                Réglage fin seulement : le décalage d’origine de la vidéo est corrigé automatiquement
+                {mediaOriginMs > 0 ? ` (${mediaOriginMs} ms détectés sur ce fichier)` : ''}. Si l’encadrement reste en avance, glisse vers la gauche ; en retard, vers la droite. Mémorisé pour ce match.
               </p>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] tabular-nums text-white/50">-2,5 s</span>

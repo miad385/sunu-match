@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
@@ -7,6 +7,13 @@ import {
 } from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
+import {
+  DERIVED_EVENT_NAMES, buildRefinedTimeline, extraStatsAt, type OfficialEvent, type RefinedTimeline,
+} from '../lib/analysisRefine'
+
+const OFFICIAL_NAMES: Record<string, string> = {
+  foul: 'Faute (arbitre)', penalty: 'Penalty (arbitre)', card_yellow: 'Carton jaune', card_red: 'Carton rouge',
+}
 
 const pct = (v: number | null | undefined) => (typeof v === 'number' ? fmtPercent(v) : 'non mesurable')
 
@@ -22,7 +29,15 @@ function Heat({ meta, side, enabled }: { meta: AnalysisMeta; side: Side; enabled
   return <canvas ref={ref} width={640} height={400} className="w-full rounded-xl" />
 }
 
-function Report({ matchId, meta, title }: { matchId: string; meta: AnalysisMeta; title: string }) {
+function Report({ matchId, meta, title, refined, official }: {
+  matchId: string
+  meta: AnalysisMeta
+  title: string
+  /** Frise complète affinée (Lot 5D) : phases arrêtées et tirs dérivés du ballon. */
+  refined: RefinedTimeline | null
+  /** Décisions saisies par l'arbitre (fautes, cartons). */
+  official: OfficialEvent[]
+}) {
   const q = meta.quality
   const cov = metaCoverage(meta)
   const indicative = q.indicative || !cov.ballMetrics
@@ -35,6 +50,22 @@ function Report({ matchId, meta, title }: { matchId: string; meta: AnalysisMeta;
     <tr key={label} className="border-t border-line"><td className="py-1">{label}</td>
       <td className="py-1 text-right tabular-nums">{a}</td><td className="py-1 text-right tabular-nums">{b}</td></tr>
   )
+  const extra = extraStatsAt(refined?.events ?? [], official, Number.POSITIVE_INFINITY)
+  const workerShots = (side: Side) =>
+    meta.team_stats[side]?.shots ?? meta.events.filter((e) => e.type === 'shot' && e.side === side).length
+  const shotsVal = (side: Side) => (cov.ballMetrics || refined ? String(workerShots(side) + extra[side].shots) : 'non mesurable')
+  const derivedVal = (n: number) => (refined ? String(n) : 'non mesurable')
+  const timeline = [
+    ...meta.events.filter((e) => e.type !== 'pass').map((e) => ({
+      t_ms: e.t_ms, name: `${EVENT_NAMES[e.type] ?? e.type}${e.track_id !== null ? ` (piste ${e.track_id})` : ''}`,
+      side: e.side, confidence: e.confidence as number | null,
+    })),
+    ...(refined?.events ?? []).map((e) => ({
+      t_ms: e.t_ms, name: `${DERIVED_EVENT_NAMES[e.type] ?? e.type} · trajectoire du ballon`,
+      side: e.side, confidence: e.confidence as number | null,
+    })),
+    ...official.map((e) => ({ t_ms: e.t_ms, name: OFFICIAL_NAMES[e.type] ?? e.type, side: e.side, confidence: null })),
+  ].sort((a, b) => a.t_ms - b.t_ms)
   const players = [...meta.players].sort((p, o) => (p.team > o.team ? 1 : p.team < o.team ? -1 : o.seconds - p.seconds))
   return (
     <div className="report space-y-4">
@@ -74,8 +105,15 @@ function Report({ matchId, meta, title }: { matchId: string; meta: AnalysisMeta;
             {line('Possession', ballVal(A?.possession, '%'), ballVal(B?.possession, '%'))}
             {line('Passes réussies', ballVal(A?.passes), ballVal(B?.passes))}
             {line('Passes perdues', ballVal(A?.passes_failed), ballVal(B?.passes_failed))}
-            {line('Tirs', ballVal(A?.shots), ballVal(B?.shots))}
-            {line('xG (estimation)', ballVal(A?.xg), ballVal(B?.xg))}
+            {line('Tirs', shotsVal('A'), shotsVal('B'))}
+            {line('Tirs cadrés (trajectoire)', derivedVal(extra.A.on_target), derivedVal(extra.B.on_target))}
+            {line('xG (estimation)', fmtValue((A?.xg ?? 0) + extra.A.xg), fmtValue((B?.xg ?? 0) + extra.B.xg))}
+            {line('Corners', derivedVal(extra.A.corners), derivedVal(extra.B.corners))}
+            {line('Touches', derivedVal(extra.A.throw_ins), derivedVal(extra.B.throw_ins))}
+            {line('Sorties de but', derivedVal(extra.A.goal_kicks), derivedVal(extra.B.goal_kicks))}
+            {line('Buts probables (à valider)', derivedVal(extra.A.goals_probable), derivedVal(extra.B.goals_probable))}
+            {line('Fautes (arbitre)', String(extra.A.fouls), String(extra.B.fouls))}
+            {line('Cartons (J/R)', `${extra.A.yellow}/${extra.A.red}`, `${extra.B.yellow}/${extra.B.red}`)}
             {line('Distance parcourue', groundVal(km(A?.distance_m), 'km'), groundVal(km(B?.distance_m), 'km'))}
             {line('Confiance', pct(A?.confidence), pct(B?.confidence))}
           </tbody>
@@ -125,12 +163,12 @@ function Report({ matchId, meta, title }: { matchId: string; meta: AnalysisMeta;
         <table className="w-full text-sm">
           <thead><tr className="text-white/50"><th className="text-left">Instant</th><th className="text-left">Événement</th><th className="text-left">Équipe</th><th className="text-right">Confiance</th></tr></thead>
           <tbody>
-            {meta.events.filter((e) => e.type !== 'pass').map((e, i) => (
+            {timeline.map((e, i) => (
               <tr key={i} className="border-t border-line">
                 <td className="py-1 tabular-nums">{fmtTime(e.t_ms)}</td>
-                <td className="py-1">{EVENT_NAMES[e.type] ?? e.type}{e.track_id !== null ? ` (piste ${e.track_id})` : ''}</td>
+                <td className="py-1">{e.name}</td>
                 <td className="py-1">{e.side ?? '—'}</td>
-                <td className="py-1 text-right">{pct(e.confidence)}</td>
+                <td className="py-1 text-right">{e.confidence === null ? 'arbitre' : pct(e.confidence)}</td>
               </tr>
             ))}
           </tbody>
@@ -146,7 +184,9 @@ function Report({ matchId, meta, title }: { matchId: string; meta: AnalysisMeta;
         <h2 className="mb-1 text-sm font-semibold text-white">6. Méthode</h2>
         Détection des personnes et du ballon (RF-DETR), suivi (ByteTrack), recalage de l’image sur le terrain
         (repères et lignes), équipes par la couleur du maillot (sans le visage). Passes, tirs et buts sont déduits
-        des trajectoires du ballon ; chaque chiffre porte sa confiance.
+        des trajectoires du ballon ; corners, touches, sorties de but et tirs cadrés sont déduits de la
+        trajectoire du ballon au sol (indicatif) ; fautes et cartons viennent de la console arbitre.
+        Chaque chiffre porte sa confiance.
       </section>
     </div>
   )
@@ -179,7 +219,27 @@ export default function MatchReport() {
 }
 
 function ReportLoader({ matchId, recordingId, title }: { matchId: string; recordingId: string; title: string }) {
-  const { state, meta } = useAnalysis(matchId, recordingId, 'rapport')
+  const { state, meta, loadAll, loadedRows, loadedCount } = useAnalysis(matchId, recordingId, 'rapport')
+  const [official, setOfficial] = useState<OfficialEvent[]>([])
+  useEffect(() => {
+    if (meta) void loadAll()
+  }, [meta, loadAll])
+  useEffect(() => {
+    let active = true
+    void supabase.from('events').select('t_ms, type, side').eq('match_id', matchId)
+      .in('type', ['foul', 'penalty', 'card_yellow', 'card_red']).order('t_ms')
+      .then(({ data }) => {
+        if (active && data) setOfficial(data.map((e) => ({ t_ms: Number(e.t_ms), type: String(e.type), side: e.side ?? null })))
+      })
+    return () => { active = false }
+  }, [matchId])
+  const total = meta?.timeline.files.length ?? 0
+  const full = total > 0 && loadedCount >= total
+  // Rapport = match entier : on attend la frise complète avant d'affiner.
+  const refined = useMemo(
+    () => (meta && full ? buildRefinedTimeline(meta, loadedRows()) : null),
+    [meta, full, loadedRows],
+  )
   if (state === 'loading') return <p className="text-white/50">Chargement du rapport…</p>
   if (!meta) {
     return (
@@ -188,5 +248,12 @@ function ReportLoader({ matchId, recordingId, title }: { matchId: string; record
       </p>
     )
   }
-  return <Report matchId={matchId} meta={meta} title={title} />
+  return (
+    <>
+      {total > 0 && !full && (
+        <p className="text-xs text-white/50 print:hidden">Lecture de la frise : {loadedCount}/{total} tranches…</p>
+      )}
+      <Report matchId={matchId} meta={meta} title={title} refined={refined} official={official} />
+    </>
+  )
 }

@@ -268,6 +268,13 @@ def classify_actor_roles(
     box_half = min(22.0, width_m * 0.33)
     n_frames = max(1, max((len(p) for p in local_pos.values()), default=1))
     gk_candidates: dict[str, list[tuple[float, int]]] = {"A": [], "B": []}
+    # Lot 5D : abscisses des joueurs A/B image par image, pour reconnaître le
+    # « dernier homme » (gardien qui sort à 20-25 m, maillot rangé en « autres »).
+    field_x = np.full((n_frames, 0), np.nan)
+    aligned = [tid for tid, (g, _c) in updated.items()
+               if g in ("A", "B") and tid in local_pos and len(local_pos[tid]) == n_frames]
+    if aligned:
+        field_x = np.column_stack([np.asarray(local_pos[tid], dtype=float)[:, 0] for tid in aligned])
     for tid, (grp, conf) in list(updated.items()):
         pts = local_pos.get(tid)
         if pts is None:
@@ -297,21 +304,50 @@ def classify_actor_roles(
         in_left_box = float(np.mean(xs <= gk_depth)) >= 0.8
         in_right_box = float(np.mean(xs >= length_m - gk_depth)) >= 0.8
         centered_goal = abs(med_y - width_m / 2.0) <= box_half
-        if (in_left_box or in_right_box) and centered_goal and presence >= 0.2:
+        deepest_ok = False
+        if not (in_left_box or in_right_box) and len(pts) == n_frames and field_x.shape[1] >= 6:
+            right = med_x >= length_m * 0.67
+            if right or med_x <= length_m * 0.33:
+                xi = np.asarray(pts, dtype=float)[:, 0]
+                judged = 0
+                deep = 0
+                for f in np.flatnonzero(np.isfinite(xi)):
+                    others = field_x[f][np.isfinite(field_x[f])]
+                    if len(others) < 6:
+                        continue
+                    judged += 1
+                    behind = np.mean(others < xi[f] + 1) if right else np.mean(others > xi[f] - 1)
+                    deep += int(behind >= 0.9)
+                need = 0.7 if grp == "autres" else 0.85
+                deepest_ok = judged >= 15 and deep / judged >= need and float(
+                    np.mean(np.abs(ys - width_m / 2.0) <= box_half)) >= 0.8
+        if ((in_left_box or in_right_box) and centered_goal and presence >= 0.2) or (
+                deepest_ok and presence >= 0.1):
             goal_side = "A" if med_x <= length_m / 2.0 else "B"
             depth = med_x if goal_side == "A" else length_m - med_x
             # Score : présence longue, proche de la ligne de but et de l'axe.
             score = presence - 0.02 * depth - 0.01 * abs(med_y - width_m / 2.0)
             gk_candidates[goal_side].append((score, tid))
 
+    # Un seul gardien par but À LA FOIS : les morceaux successifs de sa piste sont gardés.
+    def _span(tid: int) -> tuple[int, int]:
+        pts = local_pos.get(tid)
+        if pts is None or len(pts) != n_frames:
+            return (0, n_frames)
+        idx = np.flatnonzero(np.all(np.isfinite(np.asarray(pts, dtype=float)), axis=1))
+        return (int(idx[0]), int(idx[-1])) if len(idx) else (0, 0)
+
     for goal_side, cands in gk_candidates.items():
-        if not cands:
-            continue
-        _score, tid = max(cands)
-        grp, conf = updated[tid]
-        if tid not in manual:
-            updated[tid] = (goal_side, max(conf, 0.78))
-        roles[tid] = "goalkeeper"
+        chosen: list[tuple[int, int]] = []
+        for _score, tid in sorted(cands, reverse=True):
+            a, b = _span(tid)
+            if any(min(b, d) - max(a, c) > 20 for c, d in chosen):
+                continue
+            chosen.append((a, b))
+            grp, conf = updated[tid]
+            if tid not in manual:
+                updated[tid] = (goal_side, max(conf, 0.78))
+            roles[tid] = "goalkeeper"
     return updated, roles
 
 

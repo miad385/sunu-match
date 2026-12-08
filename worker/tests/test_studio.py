@@ -259,3 +259,24 @@ def test_un_seul_gardien_par_but_et_correction_arbitre_respectee():
     assert [t for t, r in roles.items() if r == "goalkeeper"] == [1]
     assert roles[5] == "referee" and updated[5][0] == "autres"
     assert roles[2] == roles[3] == "player"
+
+
+def test_gardien_au_maillot_different_reconnu_comme_dernier_homme():
+    """Lot 5D : le gardien B porte un maillot rangé en « autres » et sort à 25 m
+    de son but ; il reste le dernier homme → gardien B. L'arbitre central,
+    qui suit le jeu, reste arbitre."""
+    import numpy as np
+
+    from eav.studio.analysis import classify_actor_roles
+
+    n = 100
+    rng = np.random.default_rng(3)
+    teams = {i: ("A" if i < 5 else "B", 0.8) for i in range(1, 9)}
+    pos = {i: np.column_stack([rng.uniform(30, 75, n), rng.uniform(10, 58, n)]) for i in range(1, 9)}
+    teams[20] = ("autres", 0.9)   # gardien B, maillot différent
+    pos[20] = np.column_stack([np.full(n, 80.0), np.full(n, 34.0)])
+    teams[21] = ("autres", 0.9)   # arbitre central au milieu du jeu
+    pos[21] = np.column_stack([np.linspace(35, 70, n), np.full(n, 30.0)])
+    updated, roles = classify_actor_roles(teams, pos, 105.0, 68.0)
+    assert roles[20] == "goalkeeper" and updated[20][0] == "B"
+    assert roles[21] == "referee" and updated[21][0] == "autres"
