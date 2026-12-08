@@ -1,5 +1,14 @@
 # PASSATION — le bâton du relais
 
+## 08/12/2026 (soir) — Vidéos de démo, inscription guidée multi-rôles, préparation alpha (Claude)
+
+- **Vidéos de l'accueil** : cause trouvée, les mp4 de démo sont ignorés par git, le bundle déployé n'en contient aucun. `landing/media.ts` lit désormais le bucket public Supabase `landing-media` (ou `VITE_LANDING_MEDIA_URL`) ; sans vidéo, la démo affiche « Aperçu image » au lieu d'un bouton mort. Migration `0033_landing_media_bucket.sql` **écrite, non appliquée** (le garde-fou a refusé l'écriture en production sans accord explicite de Miad). `scripts/retrouver-videos-accueil.ps1` retrouve les 6 mp4 sur le PC.
+- **Inscription guidée** `/bienvenue` (4 étapes : nom et ville → rôles cumulables parmi 9 → champs selon les rôles, avec création d'équipe ou de compétition → offre conseillée HT et 3 actions). Première connexion redirigée ; « Plus tard » possible ; modifiable via Profil > Mes rôles. Rôles stockés dans `user_metadata.personas` (pas de migration) ; arbitre recopié dans `profiles.is_referee`. Mineur : profil privé rappelé.
+- **Décision tarifaire** : les rôles restent **gratuits et cumulables**. Facturer par rôle punirait les profils multi-casquettes (joueur + coach + arbitre en navétanes) sans lien avec notre coût réel (GPU par match, stockage). L'offre suit l'espace (équipe, club, ligue) et le volume de matchs ; l'inscription recommande l'offre de l'espace le plus large choisi (`recommendPlan`).
+- **Préparation alpha** : `dispatch-runpod` refuse désormais hors liste blanche `SUNU_ALPHA_ALLOWLIST` et au-delà de `SUNU_DAILY_GPU_ANALYSES` (3 / 24 h par défaut), super admin exempté (**code prêt, fonction Edge non redéployée**). Pages `/mentions-legales` et `/confidentialite` FR/EN (prestataires, mineurs, loi n° 2008-12, CDP ; à faire relire). Lien « Aide & retour alpha » via `VITE_SUPPORT_WHATSAPP` ou `VITE_SUPPORT_EMAIL`. `ErrorBoundary` (plus de page blanche), page introuvable utile, `Protected` → `/login?next=`, état vide de l'accueil enrichi.
+- **Tests** : 27 fichiers / 139 (+`tests/onboarding.spec.ts`) ; `rls.spec` attend la clé de service (normal) ; pytest worker : 6 échecs d'environnement (supervision, modèle) sans rapport, worker non modifié. Vérifié au navigateur sans interface : assistant (390/1280 px), confidentialité, page introuvable.
+- **Reste à faire par Miad** : accord pour appliquer 0033 ; déposer les 6 mp4 dans le bucket ; secrets `SUNU_ALPHA_ALLOWLIST` (+ quota) puis redéploiement de `dispatch-runpod` ; variable Netlify `VITE_SUPPORT_WHATSAPP` ; déploiement Netlify.
+
 ## 08/12/2026 (après-midi+) — Audit UX & CRO appliqué (Claude)
 
 Les 13 points de l'audit (https://claude.ai/artifact/LQ7TtaoFjjJt8dxFPHd8k2) sont traités, en deux lots :

@@ -192,10 +192,15 @@ export default function Home() {
       {onlineMatches.length === 0 && drafts.length === 0 ? (
         <div className="card flex flex-col items-center justify-center gap-3 py-10 text-center">
           <p className="text-base font-semibold text-white/85">Aucun match pour l’instant.</p>
-          <p className="max-w-md text-sm text-white/55">
-            Crée un match en 30 secondes ou importe un extrait jusqu’à 5 min pour tester l’IA Follow-Cam et le radar 2D.
+          <p className="max-w-md text-sm text-white/70">
+            Crée un match en 30 secondes, puis envoie une vidéo (un extrait de 5 min suffit pour un premier essai) :
+            tu reçois les stats, la vue 2D et la caméra qui suit le ballon.
           </p>
-          <Link to="/match/nouveau" className="btn-primary px-6">Créer mon premier match</Link>
+          <Link to="/match/nouveau" className="btn-primary min-h-[48px] px-6">Créer mon premier match</Link>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Link to="/demo" className="btn-ghost min-h-[44px] px-4 text-sm">Voir un match analysé</Link>
+            <Link to="/rejoindre" className="btn-ghost min-h-[44px] px-4 text-sm">J’ai un code de match</Link>
+          </div>
         </div>
       ) : (
         <section className="space-y-3">
