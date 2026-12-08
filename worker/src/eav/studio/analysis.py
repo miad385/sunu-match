@@ -28,6 +28,7 @@ from ..events import (
     carrier_series,
     detect_goals,
     detect_passes,
+    detect_restarts,
     detect_shots,
     possession_segments,
     possession_share,
@@ -594,6 +595,9 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         for e in detect_goals(ball_m, carrier, sides, dt, mf.length_m, mf.width_m,
                               audio_peaks_s=list(audio_peaks_s or [])):
             events.append(_event_dict(e))
+        # Lot 5E : corners, touches, sorties de but (trajectoire du ballon au sol).
+        for e in detect_restarts(ball_m, carrier, sides, players_m, dt, mf.length_m, mf.width_m):
+            events.append(_event_dict(e))
     else:
         carrier = np.full(n, NO_CARRIER)
     # Les horodatages d'events.py partent de l'indice 0 de la frise : on les
@@ -660,6 +664,9 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             "passes_failed": sum(1 for e in team_events if e["type"] == "pass_failed"),
             "shots": sum(1 for e in team_events if e["type"] == "shot"),
             "goals": sum(1 for e in team_events if e["type"] == "goal"),
+            "corners": sum(1 for e in team_events if e["type"] == "corner"),
+            "throw_ins": sum(1 for e in team_events if e["type"] == "throw_in"),
+            "goal_kicks": sum(1 for e in team_events if e["type"] == "goal_kick"),
             "xg": round(sum(e.get("xg") or 0.0 for e in team_events if e["type"] == "shot"), 2),
             "distance_m": round(dist, 1) if mf is not None else None,
             "heatmap": _heat(all_pts, mf.length_m, mf.width_m) if mf is not None else None,
@@ -727,7 +734,8 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
 
     return {
         "version": 1,
-        "meta": {"fps": fps, "step_fps": step_fps, "width": width, "height": height,
+        # events_version 2 (Lot 5E) : corners, touches et sorties de but produits ici.
+        "meta": {"fps": fps, "step_fps": step_fps, "width": width, "height": height, "events_version": 2,
                  "length_m": mf.length_m if mf else None,
                  "width_m": mf.width_m if mf else None},
         "quality": quality,

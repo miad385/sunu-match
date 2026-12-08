@@ -189,3 +189,35 @@ def test_porteur_ignore_ballon_rapide_devant_defenseur_et_tirs_5v5():
     shots = detect_shots(b5, c5, {1: "A"}, dt=0.2, length_m=40.0, width_m=20.0)
     assert len(shots) >= 1
 
+
+
+def test_phases_arretees_touche_corner_sortie_de_but():
+    """Lot 5E : touche à l'adversaire, corner si le défenseur sort le ballon
+    derrière sa ligne, sortie de but sinon ; un ballon qui revient aussitôt ne compte pas."""
+    import numpy as np
+
+    from eav.events import NO_CARRIER, detect_restarts
+
+    dt = 0.2
+    L, W = 105.0, 68.0
+
+    def run(path, carrier_id, side):
+        n = len(path) + 6
+        ball = np.full((n, 2), np.nan)
+        ball[:len(path)] = path
+        carrier = np.full(n, NO_CARRIER)
+        carrier[:2] = carrier_id
+        return detect_restarts(ball, carrier, {carrier_id: side}, {}, dt, L, W)
+
+    ev = run([[50, 60], [50, 64], [50, 67], [50, 70], [50, 72]], 5, "A")
+    assert [(e.type, e.side) for e in ev] == [("throw_in", "B")]
+    ev = run([[95, 10], [100, 9], [104, 9], [107, 8], [109, 8]], 6, "B")
+    assert [(e.type, e.side) for e in ev] == [("corner", "A")]
+    ev = run([[95, 10], [100, 9], [104, 9], [107, 8], [109, 8]], 5, "A")
+    assert [(e.type, e.side) for e in ev] == [("goal_kick", "B")]
+    # Dans le cadre : laissé à detect_goals.
+    ev = run([[95, 34], [100, 34], [104, 34], [107, 34], [109, 34]], 5, "A")
+    assert ev == []
+    # Ballon qui revient aussitôt sur le terrain : pas de touche.
+    ev = run([[50, 60], [50, 64], [50, 70], [50, 66], [50, 60]], 5, "A")
+    assert ev == []

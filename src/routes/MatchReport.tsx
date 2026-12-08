@@ -8,7 +8,8 @@ import {
 import { useAnalysis } from '../lib/useAnalysis'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
 import {
-  DERIVED_EVENT_NAMES, buildRefinedTimeline, extraStatsAt, type OfficialEvent, type RefinedTimeline,
+  DERIVED_EVENT_NAMES, buildRefinedTimeline, countableEvents, extraStatsAt, workerHasRestarts,
+  type OfficialEvent, type RefinedTimeline,
 } from '../lib/analysisRefine'
 
 const OFFICIAL_NAMES: Record<string, string> = {
@@ -50,11 +51,11 @@ function Report({ matchId, meta, title, refined, official }: {
     <tr key={label} className="border-t border-line"><td className="py-1">{label}</td>
       <td className="py-1 text-right tabular-nums">{a}</td><td className="py-1 text-right tabular-nums">{b}</td></tr>
   )
-  const extra = extraStatsAt(refined?.events ?? [], official, Number.POSITIVE_INFINITY)
+  const extra = extraStatsAt(countableEvents(meta, refined), official, Number.POSITIVE_INFINITY)
   const workerShots = (side: Side) =>
     meta.team_stats[side]?.shots ?? meta.events.filter((e) => e.type === 'shot' && e.side === side).length
   const shotsVal = (side: Side) => (cov.ballMetrics || refined ? String(workerShots(side) + extra[side].shots) : 'non mesurable')
-  const derivedVal = (n: number) => (refined ? String(n) : 'non mesurable')
+  const derivedVal = (n: number) => (refined || workerHasRestarts(meta) ? String(n) : 'non mesurable')
   const timeline = [
     ...meta.events.filter((e) => e.type !== 'pass').map((e) => ({
       t_ms: e.t_ms, name: `${EVENT_NAMES[e.type] ?? e.type}${e.track_id !== null ? ` (piste ${e.track_id})` : ''}`,

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { probeMediaOrigin } from '../lib/mediaOrigin'
 import { supabase } from '../lib/supabase'
 import { startDetection } from '../lib/cloudDispatch'
 import { fmtTime } from '../lib/analysis'
@@ -141,6 +142,10 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
   const [preview, setPreview] = useState<CalibrationModel | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // Lot 5E : origine des temps de la vidéo (première image à 1,0 s sur certaines caméras).
+  // En mémoire, les instants restent en temps vidéo ; en base, ils sont en temps d'analyse.
+  const originRef = useRef(0)
+  const storedInAnalysisBase = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -156,7 +161,8 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       const raw = (cal.data as { landmarks?: unknown; reference_ms?: number } | null)
       if (raw && Array.isArray(raw.landmarks)) {
         setLandmarks(raw.landmarks.flatMap((lm) => {
-          const l = lm as { name?: unknown; image?: unknown; ground?: unknown; t_ms?: unknown }
+          const l = lm as { name?: unknown; image?: unknown; ground?: unknown; t_ms?: unknown; time_base?: unknown }
+          if (l.time_base === 'analysis') storedInAnalysisBase.current = true
           if (!isPt(l.image) || !isPt(l.ground)) return []
           return [{ name: typeof l.name === 'string' ? l.name : 'repère', image: l.image, ground: l.ground,
             t_ms: num(l.t_ms) ? l.t_ms : raw.reference_ms ?? 0 }]
@@ -208,9 +214,21 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
   )
   const instants = [...new Set(landmarks.map((l) => l.t_ms))].sort((a, b) => a - b)
 
-  const handleVideoLoadedData = () => {
+  const handleVideoLoadedData = async () => {
     const v = video.current
     if (!v) return
+    let loaded = landmarks
+    if (instant === null) {
+      const origin = (await probeMediaOrigin(v)) ?? 0
+      originRef.current = origin
+      if (storedInAnalysisBase.current) {
+        storedInAnalysisBase.current = false
+        if (origin > 0) {
+          loaded = landmarks.map((l) => ({ ...l, t_ms: l.t_ms + origin }))
+          setLandmarks(loaded)
+        }
+      }
+    }
     if (v.videoWidth > 0 && v.videoHeight > 0) {
       setVideoSize({ width: v.videoWidth, height: v.videoHeight })
     }
@@ -220,8 +238,8 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       width: v.videoWidth,
       height: v.videoHeight,
     })
-    if (instant === null && landmarks.length > 0) {
-      const firstT = landmarks[0].t_ms
+    if (instant === null && loaded.length > 0) {
+      const firstT = loaded[0].t_ms
       v.currentTime = firstT / 1000
       setInstant(firstT)
     } else if (instant === null && wideNow) {
@@ -479,9 +497,13 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     const { valid, problems } = validInstants(landmarks)
     if (!valid.length) { setMessage(problems[0] ?? 'Aucun instant complet (4 repères).'); return }
     setSaving(true)
+    // Le worker numérote les images depuis la première : on enregistre en temps d'analyse.
+    const toAnalysis = (t: number) => Math.max(0, Math.round(t - originRef.current))
     const { error } = await supabase.from('recording_calibrations').upsert({
-      recording_id: recordingId, method: 'landmarks', reference_ms: valid[0].t_ms, created_by: profileId,
-      landmarks: valid.map((l) => ({ name: l.name, image: l.image, ground: l.ground, t_ms: l.t_ms })),
+      recording_id: recordingId, method: 'landmarks', reference_ms: toAnalysis(valid[0].t_ms), created_by: profileId,
+      landmarks: valid.map((l) => ({
+        name: l.name, image: l.image, ground: l.ground, t_ms: toAnalysis(l.t_ms), time_base: 'analysis',
+      })),
     }, { onConflict: 'recording_id' })
     if (error) {
       setSaving(false)
@@ -620,7 +642,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
 
       <div ref={viewportRef} onWheel={handleWheel} className="relative overflow-hidden rounded-2xl border border-line bg-black touch-none select-none">
         <div style={{ transform: `translate(${view.panX}px, ${view.panY}px) scale(${view.zoom})`, transformOrigin: '0 0' }} className="relative">
-          {src ? <video ref={video} src={src} controls={instant === null} playsInline preload="metadata" onLoadedData={handleVideoLoadedData} className="block w-full" />
+          {src ? <video ref={video} src={src} controls={instant === null} playsInline preload="metadata" onLoadedData={() => { void handleVideoLoadedData() }} className="block w-full" />
             : <div className="aspect-video" />}
           <canvas ref={overlay}
             onContextMenu={(e) => e.preventDefault()}

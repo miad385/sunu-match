@@ -437,3 +437,108 @@ def audio_only_highlights(peaks_s: list[float], known_events: list[Event], windo
             )
         )
     return out
+
+
+RESTART_TYPES = ("corner", "throw_in", "goal_kick")
+
+
+def detect_restarts(
+    ball_m: np.ndarray,
+    carrier: np.ndarray,
+    sides: dict[int, str],
+    players_m: dict[int, np.ndarray],
+    dt: float,
+    length_m: float,
+    width_m: float,
+    out_margin_m: float = 1.0,
+    stay_out_s: float = 0.8,
+    max_gap_s: float = 1.2,
+) -> list[Event]:
+    """Phases arrêtées (Lot 5E) : le ballon franchit une ligne et reste dehors.
+
+    - touche : sortie par une ligne de touche → ballon à l'adversaire du dernier
+      joueur ;
+    - ligne de but hors du cadre : dernier touché par le défenseur de ce but →
+      corner pour l'attaquant ; sinon sortie de but pour le défenseur ;
+    - un franchissement dans le cadre (±3,66 m + 0,5) est laissé à detect_goals.
+
+    Dernier joueur : porteur dans les 4 s précédentes, sinon le joueur A/B le
+    plus proche du ballon (≤ 6 m). Sans dernier joueur identifiable, aucune
+    phase n'est comptée (mieux vaut manquer qu'inventer). Confiance 0,55.
+    Repère : A défend x = 0 et attaque vers x = L.
+    """
+    events: list[Event] = []
+    n = len(ball_m)
+    stay = max(1, round(stay_out_s / dt))
+    back = max(1, round(4.0 / dt))
+    half_goal = min(3.66, width_m * 0.07) + 0.5
+    last_t = -10_000.0
+
+    def inside(p: np.ndarray, pad: float) -> bool:
+        return bool(-pad <= p[0] <= length_m + pad and -pad <= p[1] <= width_m + pad)
+
+    def last_side(i: int, at: np.ndarray) -> str | None:
+        for j in range(i, max(-1, i - back), -1):
+            if j < len(carrier) and carrier[j] != NO_CARRIER:
+                s = sides.get(int(carrier[j]))
+                if s in ("A", "B"):
+                    return s
+        best: tuple[float, str] | None = None
+        for tid, pts in players_m.items():
+            s = sides.get(tid)
+            if s not in ("A", "B") or i >= len(pts) or not np.all(np.isfinite(pts[i])):
+                continue
+            d = float(np.hypot(*(pts[i] - at)))
+            if d <= 6.0 and (best is None or d < best[0]):
+                best = (d, s)
+        return best[1] if best else None
+
+    prev = -1
+    for i in range(n):
+        p = ball_m[i]
+        if not np.all(np.isfinite(p)):
+            continue
+        if prev < 0 or (i - prev) * dt > max_gap_s:
+            prev = i
+            continue
+        p0 = ball_m[prev]
+        was_in = inside(p0, 0.3)
+        out_x = p[0] < -out_margin_m or p[0] > length_m + out_margin_m
+        out_y = p[1] < -out_margin_m or p[1] > width_m + out_margin_m
+        cur_prev = prev
+        prev = i
+        if not (was_in and (out_x or out_y)):
+            continue
+        # Le ballon doit rester dehors (ou ne plus être vu) pendant stay_out_s.
+        back_in = any(np.all(np.isfinite(ball_m[k])) and inside(ball_m[k], 0.0)
+                      for k in range(i + 1, min(n, i + 1 + stay)))
+        if back_in:
+            continue
+        t_ms = i * dt * 1000.0
+        if t_ms - last_t < 3000.0:
+            continue
+        who = last_side(cur_prev, p0)
+        # Ligne franchie : celle dont le dépassement est le plus net.
+        over_goal_line = out_x and not (out_y and abs(p[1] - width_m / 2) > abs(p[0] - length_m / 2))
+        if over_goal_line:
+            right = p[0] > length_m
+            gx = length_m if right else 0.0
+            a = (gx - p0[0]) / ((p[0] - p0[0]) or 1e-6)
+            y_cross = float(p0[1] + (p[1] - p0[1]) * min(1.0, max(0.0, a)))
+            if abs(y_cross - width_m / 2) <= half_goal or who is None:
+                continue
+            defender = "B" if right else "A"
+            attacker = "A" if defender == "B" else "B"
+            kind, side = ("corner", attacker) if who == defender else ("goal_kick", defender)
+            events.append(Event(t_ms=int(t_ms), type=kind, side=side, x_m=round(gx, 1),
+                                y_m=round(y_cross, 1), confidence=0.55))
+        else:
+            if who is None:
+                continue
+            ly = 0.0 if p[1] < 0 else width_m
+            a = (ly - p0[1]) / ((p[1] - p0[1]) or 1e-6)
+            x_cross = float(p0[0] + (p[0] - p0[0]) * min(1.0, max(0.0, a)))
+            events.append(Event(t_ms=int(t_ms), type="throw_in", side="B" if who == "A" else "A",
+                                x_m=round(x_cross, 1), y_m=round(ly, 1), confidence=0.55))
+        last_t = t_ms
+    return events

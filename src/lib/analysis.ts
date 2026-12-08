@@ -73,7 +73,8 @@ export interface AnalysisQuality {
 
 export interface AnalysisMeta {
   schema: 1
-  meta: { fps: number; width: number; height: number; length_m: number | null; width_m: number | null }
+  /** events_version ≥ 2 (Lot 5E) : le worker publie corners, touches et sorties de but. */
+  meta: { fps: number; width: number; height: number; length_m: number | null; width_m: number | null; events_version?: number }
   quality: AnalysisQuality
   teams: Record<string, { team: TeamLabel; role?: ActorRole; confidence: number; source: string | null }>
   team_stats: Partial<Record<Side, TeamStats>>
@@ -246,6 +247,7 @@ export function calibLabel(m: string | null | undefined): string {
 
 export const EVENT_NAMES: Record<string, string> = {
   pass: 'Passe', pass_failed: 'Passe perdue', shot: 'Tir', goal: 'But', pic_sonore: 'Pic sonore',
+  corner: 'Corner', throw_in: 'Touche', goal_kick: 'Sortie de but',
 }
 
 /**

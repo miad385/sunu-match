@@ -8,7 +8,11 @@ import {
   canManageCompetition,
   createAndRegisterTeam,
   expectedFixtureCount,
+  cupState,
   generateFixtures,
+  nextCupRound,
+  setCupQualifier,
+  type CupState,
   groupByRound,
   listFixtures,
   listMyTeams,
@@ -88,6 +92,8 @@ export function CompetitionSpace({ id }: { id: string }) {
   const [daysBetween, setDaysBetween] = useState(7)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [cup, setCup] = useState<CupState | null>(null)
+  const [nextKickoff, setNextKickoff] = useState('')
 
   const reload = useCallback(async () => {
     const [{ data: c }, { data: ct }, fx, { data: st }, manage] = await Promise.all([
@@ -110,6 +116,7 @@ export function CompetitionSpace({ id }: { id: string }) {
     setFixtures(fx)
     setStandings(((st ?? []) as StandingRow[]).sort((a, b) => b.points - a.points || b.goal_diff - a.goal_diff || b.goals_for - a.goals_for))
     setCanManage(manage)
+    setCup((c as CompetitionRow | null)?.kind === 'cup' && fx.length > 0 ? await cupState(id) : null)
   }, [id])
 
   useEffect(() => { void reload() }, [reload])
@@ -261,6 +268,61 @@ export function CompetitionSpace({ id }: { id: string }) {
                 Effacer le calendrier (tant qu’aucun match n’a commencé)
               </button>
             </div>
+          )}
+        </Card>
+      )}
+
+      {comp?.kind === 'cup' && cup && cup.round > 0 && (
+        <Card title={cup.champion ? 'Vainqueur de la coupe' : `Coupe · tour ${cup.round}`}>
+          {cup.champion ? (
+            <p className="text-lg font-bold text-pitch">
+              🏆 {regs.find((r) => r.team_id === cup.champion)?.name ?? 'Équipe vainqueure'}
+            </p>
+          ) : cup.pending > 0 ? (
+            <p className="text-sm text-white/60">
+              {cup.pending} match(s) du tour {cup.round} à terminer (score validé) avant le tirage du tour suivant.
+            </p>
+          ) : cup.ties.length > 0 ? (
+            <div className="space-y-2 text-sm">
+              <p className="text-white/60">Match(s) nul(s) : désigne le qualifié (tirs au but).</p>
+              {fixtures.filter((f) => cup.ties.includes(f.id)).map((f) => (
+                <div key={f.id} className="flex flex-wrap items-center gap-2 rounded border border-line px-3 py-2">
+                  <span className="mr-auto font-medium">{f.home} {f.score_a} – {f.score_b} {f.away}</span>
+                  {canManage && f.home_id && f.away_id ? (
+                    <>
+                      <button type="button" className="btn-ghost text-xs" disabled={busy}
+                        onClick={() => void run(() => setCupQualifier(f.id, f.home_id!), `${f.home} qualifié.`)}>
+                        {f.home} qualifié
+                      </button>
+                      <button type="button" className="btn-ghost text-xs" disabled={busy}
+                        onClick={() => void run(() => setCupQualifier(f.id, f.away_id!), `${f.away} qualifié.`)}>
+                        {f.away} qualifié
+                      </button>
+                    </>
+                  ) : <span className="text-xs text-white/40">En attente de l’organisateur</span>}
+                </div>
+              ))}
+            </div>
+          ) : canManage ? (
+            <form className="flex flex-wrap items-end gap-2 text-sm"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void run(async () => (await nextCupRound(id, nextKickoff ? new Date(nextKickoff).toISOString() : null)).error,
+                  `Tour ${cup.round + 1} tiré au sort.`)
+              }}>
+              <span className="mr-auto text-white/60">
+                {cup.alive.length} équipe(s) qualifiée(s){cup.alive.length % 2 === 1 ? ' · une sera exemptée' : ''}.
+              </span>
+              <label className="flex flex-col text-xs text-white/50">
+                Date des matchs (facultatif)
+                <input type="datetime-local" className="input mt-1" value={nextKickoff} onChange={(e) => setNextKickoff(e.target.value)} />
+              </label>
+              <button type="submit" className="btn-primary text-xs" disabled={busy || cup.alive.length < 2}>
+                Tirer le tour {cup.round + 1}
+              </button>
+            </form>
+          ) : (
+            <p className="text-sm text-white/60">Tour {cup.round} terminé : l’organisateur va tirer le tour suivant.</p>
           )}
         </Card>
       )}

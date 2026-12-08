@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AnalysisMeta, TimelineRow } from '../src/lib/analysis'
 import {
-  ballAt, buildImageGroundMap, buildRefinedTimeline, deriveEvents, extraStatsAt, imageToGround, positionsAt, stitchTracks,
+  ballAt, buildImageGroundMap, buildRefinedTimeline, countableEvents, deriveEvents, extraStatsAt, imageToGround, positionsAt, stitchTracks,
 } from '../src/lib/analysisRefine'
 
 const L = 105
@@ -138,5 +138,19 @@ describe('Lot 5C · un seul gardien par équipe', () => {
     const tracks = new Map([[1, mk(500, 2)], [2, mk(80, 11)], [3, mk(40, 14)]])
     keepOneGoalkeeperPerTeam(tracks, 105)
     expect([...tracks].filter(([, s]) => s.role === 'goalkeeper').map(([id]) => id)).toEqual([1])
+  })
+})
+
+describe('Lot 5E · phases arrêtées publiées par le worker', () => {
+  it('ne recompte pas une touche quand le worker publie déjà les phases arrêtées', () => {
+    const rows: TimelineRow[] = [[50, 60], [50, 64], [50, 67], [50, 70], [50, 72]]
+      .map(([x, y], i) => ({ t: 20000 + i * 200, c: 1, b: [], p: {}, om: [x, y] as [number, number], k: 5 }))
+    const m = meta({ 5: { team: 'A' } })
+    m.meta.events_version = 2
+    m.events = [{ t_ms: 20600, type: 'throw_in', side: 'B', track_id: null, confidence: 0.55, source: 'auto' } as AnalysisMeta['events'][number]]
+    const ref = buildRefinedTimeline(m, [...calibrationRows(), ...rows])!
+    expect(ref.events.filter((e) => e.type === 'throw_in')).toHaveLength(0)
+    const stats = extraStatsAt(countableEvents(m, ref), [], 30000)
+    expect(stats.B.throw_ins).toBe(1)
   })
 })

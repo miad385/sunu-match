@@ -218,7 +218,7 @@ export function buildRefinedTimeline(meta: AnalysisMeta, rows: TimelineRow[]): R
     carrier, events: [], L, W,
     firstMs: sorted[0].t, lastMs: sorted[sorted.length - 1].t,
   }
-  refined.events = deriveEvents(refined, meta.events)
+  refined.events = deriveEvents(refined, meta.events, workerHasRestarts(meta))
   return refined
 }
 
@@ -476,9 +476,10 @@ function derived(t: number, type: string, side: Side | null, confidence: number,
 
 /**
  * Phases arrêtées (ballon qui sort) et tirs (frappe rapide vers un but).
- * `workerEvents` évite de compter deux fois un tir déjà détecté par le worker.
+ * `workerEvents` évite de compter deux fois un tir déjà détecté par le worker ;
+ * `workerRestarts` : le worker publie déjà corners, touches et sorties de but.
  */
-export function deriveEvents(ref: RefinedTimeline, workerEvents: AnalysisEvent[] = []): AnalysisEvent[] {
+export function deriveEvents(ref: RefinedTimeline, workerEvents: AnalysisEvent[] = [], workerRestarts = false): AnalysisEvent[] {
   const { L, W } = ref
   const b = ref.ball
   const out: AnalysisEvent[] = []
@@ -501,6 +502,8 @@ export function deriveEvents(ref: RefinedTimeline, workerEvents: AnalysisEvent[]
     const outX = x1 < -1 || x1 > L + 1
     const outY = y1 < -1 || y1 > W + 1
     if (inside0 && (outX || outY)) {
+      // Analyse récente : le worker publie déjà les phases arrêtées (on ne compte pas deux fois).
+      if (workerRestarts) continue
       // Le ballon doit rester dehors ou disparaître au moins 0,8 s.
       const back = b.t.findIndex((t, j) => j > i && t - b.t[i] < 800
         && b.x[j] >= 0 && b.x[j] <= L && b.y[j] >= 0 && b.y[j] <= W)
@@ -563,6 +566,22 @@ export function deriveEvents(ref: RefinedTimeline, workerEvents: AnalysisEvent[]
 export interface ExtraSide {
   shots: number; on_target: number; xg: number; corners: number; throw_ins: number
   goal_kicks: number; goals_probable: number; fouls: number; yellow: number; red: number
+}
+
+/** Types de phases arrêtées publiés par le worker depuis events_version 2 (Lot 5E). */
+export const RESTART_TYPES = new Set(['corner', 'throw_in', 'goal_kick'])
+
+/** true si l'analyse vient d'un worker qui détecte lui-même les phases arrêtées. */
+export function workerHasRestarts(meta: AnalysisMeta): boolean {
+  return Number(meta.meta.events_version ?? 0) >= 2
+}
+
+/**
+ * Événements à compter dans le tableau : dérivés ici + phases arrêtées du worker
+ * (les tirs et buts du worker sont déjà dans team_stats).
+ */
+export function countableEvents(meta: AnalysisMeta, refined: RefinedTimeline | null): AnalysisEvent[] {
+  return [...(refined?.events ?? []), ...meta.events.filter((e) => RESTART_TYPES.has(e.type))]
 }
 
 export interface OfficialEvent { t_ms: number; type: string; side: string | null }

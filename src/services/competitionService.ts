@@ -17,6 +17,9 @@ export interface FixtureRow {
   status: string
   home: string
   away: string
+  /** Équipes engagées (coupe : désigner le qualifié d'un nul). */
+  home_id: string | null
+  away_id: string | null
   score_a: number
   score_b: number
 }
@@ -113,10 +116,12 @@ export async function listFixtures(compId: string): Promise<FixtureRow[]> {
     id: string; kickoff_at: string | null; status: string; score_a: number; score_b: number; competition_round: number | null
   }[]
   if (!rows.length) return []
-  const { data: sides } = await supabase.from('match_teams').select('match_id, side, label').in('match_id', rows.map((r) => r.id))
+  const { data: sides } = await supabase.from('match_teams').select('match_id, side, label, team_id').in('match_id', rows.map((r) => r.id))
   const label = new Map<string, string>()
-  for (const s of (sides ?? []) as { match_id: string; side: string; label: string }[]) {
+  const team = new Map<string, string | null>()
+  for (const s of (sides ?? []) as { match_id: string; side: string; label: string; team_id: string | null }[]) {
     label.set(`${s.match_id}:${s.side}`, s.label)
+    team.set(`${s.match_id}:${s.side}`, s.team_id)
   }
   return rows.map((r) => ({
     id: r.id,
@@ -127,5 +132,42 @@ export async function listFixtures(compId: string): Promise<FixtureRow[]> {
     score_b: r.score_b,
     home: label.get(`${r.id}:A`) ?? 'Équipe A',
     away: label.get(`${r.id}:B`) ?? 'Équipe B',
+    home_id: team.get(`${r.id}:A`) ?? null,
+    away_id: team.get(`${r.id}:B`) ?? null,
   }))
+}
+
+/** État d'une coupe (Lot 5E, migration 0032) : tour courant, matchs à finir, nuls à départager. */
+export interface CupState {
+  round: number
+  pending: number
+  ties: string[]
+  alive: string[]
+  champion: string | null
+}
+
+/** Lit l'état de la coupe ; null si la fonction serveur n'est pas encore déployée. */
+export async function cupState(compId: string): Promise<CupState | null> {
+  const { data, error } = await supabase.rpc('competition_cup_state', { p_comp: compId })
+  if (error || !data) return null
+  const d = data as Partial<CupState>
+  return {
+    round: Number(d.round ?? 0),
+    pending: Number(d.pending ?? 0),
+    ties: Array.isArray(d.ties) ? d.ties.map(String) : [],
+    alive: Array.isArray(d.alive) ? d.alive.map(String) : [],
+    champion: d.champion ? String(d.champion) : null,
+  }
+}
+
+/** Désigne le qualifié d'un match nul de coupe (tirs au but). */
+export async function setCupQualifier(matchId: string, teamId: string): Promise<string | null> {
+  const { error } = await supabase.rpc('competition_cup_set_qualifier', { p_match: matchId, p_team: teamId })
+  return error?.message ?? null
+}
+
+/** Tire au sort le tour suivant de la coupe ; renvoie le nombre de matchs créés. */
+export async function nextCupRound(compId: string, kickoff: string | null) {
+  const { data, error } = await supabase.rpc('competition_cup_next_round', { p_comp: compId, p_kickoff: kickoff })
+  return { count: error ? null : Number(data), error: error?.message ?? null }
 }

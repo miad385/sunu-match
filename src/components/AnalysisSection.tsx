@@ -10,7 +10,7 @@ import { useAnalysis } from '../lib/useAnalysis'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
 import {
-  DERIVED_EVENT_NAMES, ballAt, buildRefinedTimeline, extraStatsAt, positionsAt,
+  DERIVED_EVENT_NAMES, ballAt, buildRefinedTimeline, countableEvents, extraStatsAt, positionsAt,
   type Dot2D, type OfficialEvent, type Pt as GroundPt, type RefinedTimeline,
 } from '../lib/analysisRefine'
 import { ballPxAt, buildCameraPath, cameraAt, cameraCovers, type CameraPath } from '../lib/ballTrack'
@@ -697,7 +697,9 @@ export function AnalysisSection({
   const showBall = cov.ballMetrics || hasTeamEvents || (cov.ball !== null && cov.ball > 0)
   const ballTag = !cov.ballMetrics && showBall ? ' (indicatif)' : ''
   const tNowMs = Math.max(0, nowS * 1000 + timeShiftMs)
-  const extra = refined ? extraStatsAt(refined.events, officialEvents, tNowMs) : null
+  const extra = refined || meta.events.some((e) => e.type === 'corner' || e.type === 'throw_in' || e.type === 'goal_kick')
+    ? extraStatsAt(countableEvents(meta, refined), officialEvents, tNowMs)
+    : null
   const pending = !fullLoaded && (autoFull || fullRequested)
   const extraVal = (v: number | undefined) => (pending ? '…' : extra ? String(v ?? 0) : 'non mesurable')
   const ballSeenPct = cov.ball !== null ? Math.round(cov.ball * 100) : null

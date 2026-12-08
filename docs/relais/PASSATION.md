@@ -1,5 +1,15 @@
 # PASSATION — le bâton du relais
 
+## 08/12/2026 (fin de matinée) — Lot 5E : phases arrêtées côté moteur, repères en temps d'analyse, tours de coupe (Claude)
+
+- **Worker `events.detect_restarts`** : corners, touches, sorties de but détectés sur la trajectoire du ballon au sol (ballon qui reste dehors ≥ 0,8 s, dernier joueur = porteur des 4 s précédentes sinon joueur A/B à ≤ 6 m, sinon rien ; franchissement dans le cadre laissé à `detect_goals`). Publiés dans `meta.events` (`source: auto`) et `team_stats` (`corners`, `throw_ins`, `goal_kicks`) ; `meta.meta.events_version = 2`. Effet à la prochaine image RunPod.
+- **Lecteur** : avec `events_version ≥ 2`, `deriveEvents` ne recalcule plus les phases arrêtées (pas de double compte) ; `countableEvents(meta, refined)` alimente le tableau de la fiche et le rapport ; noms Corner / Touche / Sortie de but dans la frise.
+- **Repères** (`LandmarkEditor`) : enregistrés en **temps d'analyse** (`t_ms − origine média`, `time_base: 'analysis'`) → le worker vise la bonne image même quand la vidéo commence à 1,0 s (caméra mobile) ; anciens repères relus tels quels.
+- **Migration `0032_cup_next_rounds.sql` (NON APPLIQUÉE, en attente du feu vert de Miad)** : `matches.advance_team_id`, `competition_cup_state` (tour, matchs à finir, nuls, qualifiés, vainqueur ; exempt déduit ; forfait d'une équipe retirée/disqualifiée), `competition_cup_set_qualifier` (tirs au but), `competition_cup_next_round` (tirage au sort, exempt si impair). Vérifiée en production dans une transaction annulée : 5 équipes → R1 2 matchs + exempt, nul refusé puis départagé, R2 1 match + exempt, finale, vainqueur exact, tirage refusé après la finale.
+- **Front** : carte « Coupe · tour N » (`CompetitionSpace`) — matchs à finir, boutons « X qualifié » sur les nuls, tirage du tour suivant avec date, vainqueur ; masquée tant que 0032 n'est pas appliquée.
+- **Tests** : vitest 24 fichiers / 119 ; pytest 173 réussis, 6 échecs d'environnement (torch, supervision ×3, OpenCV, appartenance cv2 5.0).
+- **Reste** : appliquer 0032 puis `node scripts/relais-check.mjs --update-lock` ; déployer terrain-alpha ; reconstruire l'image RunPod.
+
 ## 08/12/2026 (matin) — Lot 5D : synchro exacte, ballon nettoyé, caméra « réalisateur », gardiens au maillot différent, rapport complet (Claude)
 
 Retour de Miad (version en ligne encore **1b21cf7**, Lot 5C pas déployé) : réglage manuel de −900 ms nécessaire, un gardien absent de la 2D, ballon mal suivi, Diffusion TV ni centrée ni fluide, statistiques manquantes.
