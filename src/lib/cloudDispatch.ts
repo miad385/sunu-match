@@ -78,7 +78,10 @@ export async function requestCloudAnalysis(recordingId: string, sampleFps: 5 | 1
       ok: false,
       jobId,
       needsSecrets: parsed.needsSecrets,
-      message: `Analyse #${jobId} en file, envoi au GPU en ligne bloqué : ${parsed.message}`,
+      // Garde-fou alpha (liste blanche, quota 24 h) : message tel quel, sans jargon technique.
+      message: /^(Alpha privée|Limite alpha)/.test(parsed.message)
+        ? parsed.message
+        : `Analyse #${jobId} en file, envoi au GPU en ligne bloqué : ${parsed.message}`,
     }
   }
   const payload = data as { ok?: boolean; remoteId?: string; runpodStatus?: string; error?: string } | null

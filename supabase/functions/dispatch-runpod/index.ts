@@ -162,6 +162,43 @@ function safeEqualHex(a: string, b: string): boolean {
   return diff === 0
 }
 
+/** Liste d'e-mails autorisés pendant l'alpha (minuscules) ; vide = tout compte connecté. */
+export function parseAllowlist(raw: string | undefined | null): Set<string> {
+  return new Set((raw ?? '').split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))
+}
+
+/**
+ * Vérifie liste blanche et quota quotidien avant d'engager du GPU payant.
+ * Renvoie un message à afficher si l'analyse est refusée, sinon null.
+ * Le quota compte les tâches de détection créées sur 24 h pour les matchs du compte ;
+ * relancer la même tâche ne consomme rien de plus.
+ */
+async function alphaGate(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  email: string,
+  jobId: number,
+): Promise<string | null> {
+  const allow = parseAllowlist(Deno.env.get('SUNU_ALPHA_ALLOWLIST'))
+  if (allow.size && !allow.has(email.toLowerCase())) {
+    return 'Alpha privée : ton compte n’est pas encore activé pour l’analyse IA. Demande l’accès à l’équipe SUNU MATCH.'
+  }
+  const limit = Math.max(0, Number(Deno.env.get('SUNU_DAILY_GPU_ANALYSES') ?? 3) || 3)
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString()
+  const { data: mine } = await admin.from('matches').select('id').eq('owner_id', userId)
+    .gte('created_at', new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()).limit(500)
+  const ids = ((mine ?? []) as Array<{ id: string }>).map((m) => m.id)
+  if (!ids.length) return null
+  const { data: recent } = await admin.from('jobs').select('id').eq('type', 'detect')
+    .in('match_id', ids).gte('queued_at', since).limit(limit + 10)
+  const recentIds = ((recent ?? []) as Array<{ id: number }>).map((j) => j.id)
+  const others = recentIds.filter((id) => id !== jobId).length
+  if (others >= limit) {
+    return `Limite alpha atteinte : ${limit} analyses IA par 24 h. Réessaie demain ou demande une hausse à l’équipe SUNU MATCH.`
+  }
+  return null
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   try {
@@ -232,6 +269,14 @@ Deno.serve(async (req) => {
       ])
       if (!allowed && !isSuper) {
         return json({ error: 'Seuls les responsables du match peuvent lancer ou suivre ce calcul.' }, 403)
+      }
+
+      // Alpha privée : garde-fou de dépense GPU (hors super admin).
+      // SUNU_ALPHA_ALLOWLIST = e-mails autorisés séparés par des virgules (vide = ouvert) ;
+      // SUNU_DAILY_GPU_ANALYSES = analyses lancées par compte sur 24 h glissantes (3 par défaut).
+      if (action === 'dispatch' && !isSuper) {
+        const gate = await alphaGate(lookup, user.id, user.email ?? '', jobId)
+        if (gate) return json({ error: gate, alphaGate: true }, 403)
       }
     }
 
