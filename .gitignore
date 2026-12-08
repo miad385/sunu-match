@@ -10,6 +10,13 @@ __pycache__/
 .pytest_cache/
 data/
 *.mp4
+# Vidéos de la vitrine, compressées (8,5 Mo au total) : versionnées pour que tout déploiement les contienne.
+!src/landing/assets/media/demo-raw.mp4
+!src/landing/assets/media/demo-tracked.mp4
+!src/landing/assets/media/demo-follow.mp4
+!src/landing/assets/media/feat-raw.mp4
+!src/landing/assets/media/feat-tracking.mp4
+!src/landing/assets/media/feat-wide.mp4
 *.webm
 *.mov
 *.parquet
