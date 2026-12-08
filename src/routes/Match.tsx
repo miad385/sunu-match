@@ -529,6 +529,16 @@ export default function MatchPage() {
         onJumpToShare={() => scrollToSection('share-card')}
       />
 
+      {recording?.device_label?.startsWith('duo:') && (
+        <div role="status" className="card border-pitch/40 text-sm text-white/85">
+          {recording.raw_uri?.endsWith('/panorama.mp4') ? (
+            <p><strong className="text-white">Mode 2 téléphones</strong> · les deux vidéos ont été assemblées en un panoramique ; l’analyse porte sur toute la largeur du terrain.</p>
+          ) : (
+            <p><strong className="text-white">Mode 2 téléphones</strong> · au lancement de l’analyse, SUNU MATCH synchronise les deux vidéos avec le son, les assemble en panoramique, puis analyse le match. Compte quelques minutes de plus.</p>
+          )}
+        </div>
+      )}
+
       {recording && hasVideo ? (
         <AnalysisSection key={`${recording.id}:${profileId ?? ''}`}
           matchId={match.id} recordingId={recording.id}

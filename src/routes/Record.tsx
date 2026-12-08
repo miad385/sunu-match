@@ -59,6 +59,9 @@ export default function Record() {
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [progress, setProgress] = useState<number | null>(null)
   const [pickedFile, setPickedFile] = useState<PickedVideoState | null>(null)
+  // Mode 2 téléphones : deux imports, chacun marqué duo:1 / duo:2.
+  const [duoMode, setDuoMode] = useState(false)
+  const [duoFiles, setDuoFiles] = useState<Partial<Record<'duo:1' | 'duo:2', string>>>({})
   const [online, setOnline] = useState(navigator.onLine)
   const [sharing, setSharing] = useState<{ code: string; url: string; qr: string } | null>(null)
   const [viewMode, setViewMode] = useState<'import' | 'live'>(() =>
@@ -222,9 +225,10 @@ export default function Record() {
     finally { setWorking(false) }
   }
 
-  async function importVideo(event: React.ChangeEvent<HTMLInputElement>) {
+  async function importVideo(event: React.ChangeEvent<HTMLInputElement>, duoLabel?: 'duo:1' | 'duo:2') {
     const file = event.target.files?.[0]
     if (!file || working) return
+    if (duoLabel) setDuoFiles((cur) => ({ ...cur, [duoLabel]: file.name }))
     const sizeText = formatBytesFr(file.size)
     // Affiche immédiatement le fichier sélectionné avant la lecture des métadonnées ou l'envoi.
     setPickedFile({
@@ -263,7 +267,11 @@ export default function Record() {
         return
       }
       const details = blank(draft?.source ?? 'phone_upload')
-      if (meta.width > 0 && meta.height > 0 && meta.width >= 2.15 * meta.height) {
+      if (duoLabel) {
+        // Chaque téléphone filme une moitié fixe du terrain : le worker les assemblera.
+        details.deviceLabel = duoLabel
+        details.camera = 'fixed_wide'
+      } else if (meta.width > 0 && meta.height > 0 && meta.width >= 2.15 * meta.height) {
         details.camera = 'multi_cam'
       } else if (details.camera === 'unknown') {
         details.camera = 'fixed_wide'
@@ -396,12 +404,49 @@ export default function Record() {
           <p className="text-xs text-white/65">
             Compatible téléphone, caméra 180°/panoramique, grand angle, drone, action cam ou fichier PC (MP4, MOV, WebM). Le ratio panoramique est détecté automatiquement.
           </p>
-          <label className="label">Choisir le fichier vidéo
-            <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
-          </label>
-          {platform.isIOS && <label className="label">Ouvrir la caméra iPhone
-            <input type="file" accept="video/*" capture="environment" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
-          </label>}
+          <div role="group" aria-label="Nombre de téléphones" className="grid grid-cols-2 gap-2">
+            <button type="button" aria-pressed={!duoMode} onClick={() => setDuoMode(false)}
+              className={`min-h-[44px] rounded-xl border text-sm font-semibold ${!duoMode ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/75'}`}>
+              1 vidéo
+            </button>
+            <button type="button" aria-pressed={duoMode} onClick={() => setDuoMode(true)}
+              className={`min-h-[44px] rounded-xl border text-sm font-semibold ${duoMode ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/75'}`}>
+              2 téléphones · panoramique
+            </button>
+          </div>
+          {!duoMode ? (
+            <>
+              <label className="label">Choisir le fichier vidéo
+                <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
+              </label>
+              {platform.isIOS && <label className="label">Ouvrir la caméra iPhone
+                <input type="file" accept="video/*" capture="environment" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
+              </label>}
+            </>
+          ) : (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-line bg-night/60 p-3 text-sm text-white/80">
+                <p className="font-semibold text-white">Comment filmer</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                  <li>Deux téléphones fixes, en hauteur, au niveau de la ligne médiane.</li>
+                  <li>L’un filme la moitié gauche, l’autre la moitié droite, avec une petite zone commune au milieu.</li>
+                  <li>Pas besoin de démarrer en même temps : on synchronise avec le son.</li>
+                </ul>
+              </div>
+              {(['duo:1', 'duo:2'] as const).map((slot, i) => (
+                <label key={slot} className="label">
+                  Vidéo du téléphone {i + 1}
+                  {duoFiles[slot] && <span className="ml-2 text-emerald-400">✓ {duoFiles[slot]}</span>}
+                  <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e, slot)} className="input mt-1" />
+                </label>
+              ))}
+              <p className="text-sm text-white/70">
+                {duoFiles['duo:1'] && duoFiles['duo:2']
+                  ? 'Les deux vidéos sont en file d’envoi. Lance ensuite l’analyse depuis la fiche du match : SUNU MATCH les assemble en une seule vidéo panoramique, puis analyse le match.'
+                  : 'Ajoute les deux vidéos, dans n’importe quel ordre : la gauche et la droite sont trouvées automatiquement.'}
+              </p>
+            </div>
+          )}
           {pickedFile && (
             <div role="status" aria-live="polite" className="rounded-xl border border-pitch/45 bg-night/90 p-3 text-xs space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">

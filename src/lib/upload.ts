@@ -510,6 +510,7 @@ async function prepareRecording(item: QueueItem, owner: string) {
   const { error } = await supabase.from('recordings').insert({
     id: details.id, match_id: item.matchId, source: details.source, position: details.position,
     capture_profile: details.camera, started_at: new Date(details.createdAt).toISOString(),
+    device_label: details.deviceLabel ?? null,
     status: 'uploading',
   })
   if (error && error.code !== '23505') throw error

@@ -151,6 +151,37 @@ async function publishRunpodOutput(opts: {
   if (sumErr) throw new Error(`Publication summary.json impossible: ${sumErr.message}`)
 }
 
+/**
+ * Mode 2 téléphones : si le worker a déposé panorama.mp4, il devient la vidéo du match
+ * (l'analyse a été calculée dessus). La vidéo d'origine reste dans master_uri.
+ */
+async function adoptPanorama(
+  // deno-lint-ignore no-explicit-any
+  serviceClient: any,
+  r2: ReturnType<typeof getR2Config>,
+  matchId: string,
+  recordingId: string,
+) {
+  const { data: rec } = await serviceClient.from('recordings')
+    .select('raw_uri, master_uri, device_label').eq('id', recordingId).maybeSingle()
+  const label = String(rec?.device_label ?? '')
+  const raw = String(rec?.raw_uri ?? '')
+  if (!label.startsWith('duo:') || raw.endsWith('/panorama.mp4')) return
+  const key = `matches/${matchId}/${recordingId}/panorama.mp4`
+  const head = await presignR2({
+    method: 'GET', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
+    bucket: r2.inputBucket, key, expiresSec: 300,
+  })
+  const probe = await fetch(head, { headers: { Range: 'bytes=0-0' } })
+  await probe.body?.cancel()
+  if (!probe.ok) return
+  await serviceClient.from('recordings').update({
+    raw_uri: `r2://${key}`,
+    master_uri: rec?.master_uri ?? raw,
+    capture_profile: 'multi_cam',
+  }).eq('id', recordingId)
+}
+
 async function signWebhook(secret: string, jobId: number): Promise<string> {
   return toHex(await hmac(new TextEncoder().encode(secret), `runpod-webhook:${jobId}`))
 }
@@ -338,7 +369,7 @@ Deno.serve(async (req) => {
 
       const { data: rec, error: recErr } = await serviceClient
         .from('recordings')
-        .select('id, match_id, status, proxy_uri, raw_uri, capture_profile')
+        .select('id, match_id, status, proxy_uri, raw_uri, capture_profile, device_label')
         .eq('id', recordingId)
         .maybeSingle()
       if (recErr || !rec) {
@@ -370,6 +401,33 @@ Deno.serve(async (req) => {
       } else {
         await releaseLock()
         return json({ error: 'Aucune vidéo R2 ou proxy disponible pour cette tâche.' }, 400)
+      }
+
+      // Mode 2 téléphones : l'autre moitié du terrain est la capture « duo » sœur du même match.
+      // Le worker les synchronise, les assemble en panoramique puis analyse ce panoramique.
+      let sourceUrlB: string | null = null
+      let panoramaKey: string | null = null
+      const isDuo = String((rec as { device_label?: string | null }).device_label ?? '').startsWith('duo:')
+      if (isDuo && !rawUri.endsWith('/panorama.mp4')) {
+        const { data: sibs } = await serviceClient
+          .from('recordings')
+          .select('id, raw_uri, device_label, created_at')
+          .eq('match_id', matchId)
+          .neq('id', recordingId)
+          .like('device_label', 'duo:%')
+          .order('created_at', { ascending: false })
+          .limit(1)
+        const sib = (sibs ?? [])[0] as { raw_uri?: string | null } | undefined
+        const sibRaw = String(sib?.raw_uri ?? '')
+        if (!sibRaw.startsWith('r2://')) {
+          await releaseLock()
+          return json({ error: 'Mode 2 téléphones : la vidéo du second téléphone n’est pas encore envoyée.' }, 409)
+        }
+        sourceUrlB = await presignR2({
+          method: 'GET', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
+          bucket: r2.inputBucket, key: sibRaw.slice(5),
+        })
+        panoramaKey = `matches/${matchId}/${recordingId}/panorama.mp4`
       }
 
       const [{ data: match }, { data: cal }, { data: recCal }] = await Promise.all([
@@ -428,7 +486,7 @@ Deno.serve(async (req) => {
         }
       }
 
-      const fixed = rec.capture_profile === 'fixed_wide'
+      const fixed = rec.capture_profile === 'fixed_wide' || Boolean(sourceUrlB)
       const polygon = cal?.strategy === 'polygon' ? cal.polygon : null
       const highPrecision = requestedSampleFps === 10
       const options = {
@@ -462,6 +520,14 @@ Deno.serve(async (req) => {
         })
       }
 
+      if (sourceUrlB && panoramaKey) {
+        // Le panoramique rejoint les vidéos du match (lisible via presign-r2-upload « get »).
+        putUrls['panorama.mp4'] = await presignR2({
+          method: 'PUT', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
+          bucket: r2.inputBucket, key: panoramaKey,
+        })
+      }
+
       const webhookSig = await signWebhook(webhookSecret, jobId)
       const webhookUrl = `${supabaseUrl}/functions/v1/dispatch-runpod?action=webhook&jobId=${jobId}&sig=${webhookSig}`
 
@@ -472,7 +538,10 @@ Deno.serve(async (req) => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          input: { version: 1, source_url: sourceUrl, options, put_urls: putUrls },
+          input: {
+            version: 1, source_url: sourceUrl, options, put_urls: putUrls,
+            ...(sourceUrlB ? { source_url_b: sourceUrlB } : {}),
+          },
           webhook: webhookUrl,
           policy: { executionTimeout: 14_400_000, ttl: 18_000_000 },
         }),
@@ -564,6 +633,7 @@ Deno.serve(async (req) => {
           recordingId: job.recording_id,
           attemptPrefix,
         })
+        await adoptPanorama(serviceClient, r2, job.match_id, job.recording_id)
         await serviceClient.from('recordings').update({ status: 'ready' }).eq('id', job.recording_id)
         await serviceClient
           .from('jobs')

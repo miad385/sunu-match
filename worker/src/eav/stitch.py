@@ -448,17 +448,68 @@ class Compositor:
         g = self.rig.gains or [[1.0] * 3, [1.0] * 3]
         self.ga = np.float32(g[0])
         self.gb = np.float32(g[1])
+        ramp = np.arange(256, dtype=np.float32)[:, None]
+        self.lut_a = np.clip(ramp * self.ga, 0, 255).astype(np.uint8).reshape(256, 1, 3)
+        self.lut_b = np.clip(ramp * self.gb, 0, 255).astype(np.uint8).reshape(256, 1, 3)
         x, y, w, h = self.rig.crop
         self.crop = (slice(y, y + h), slice(x, x + w))
+        self._build_fast(wb[y:y + h, x:x + w])
+
+    def _build_fast(self, wb: np.ndarray) -> None:
+        """Une seule table pour tout le panoramique + un bandeau de fondu.
+
+        Hors du fondu, chaque pixel vient d'un seul téléphone : on empile les deux images
+        (gauche en haut, droite en dessous) et un unique remap suffit. Seul le bandeau
+        autour de la couture (quelques dizaines de colonnes) mélange les deux vues.
+        """
+        x, y, w, h = self.rig.crop
+        (wa, ha), (wb_w, hb) = [tuple(int(v) for v in s) for s in self.rig.work_size]
+        self.stack_size = (max(wa, wb_w), ha + hb)
+        fx = []
+        for m1, m2 in self.maps:
+            full = cv2.convertMaps(m1, m2, cv2.CV_32FC1)
+            fx.append((full[0][y:y + h, x:x + w], full[1][y:y + h, x:x + w]))
+        use_b = wb >= 0.5
+        mx = np.where(use_b, fx[1][0], fx[0][0]).astype(np.float32)
+        my = np.where(use_b, fx[1][1] + ha, fx[0][1]).astype(np.float32)
+        # Pixels hors de toute vue : pointés hors de l'image empilée (restent noirs).
+        invalid_a = (fx[0][0] < 0) & ~use_b
+        invalid_b = (fx[1][0] < 0) & use_b
+        mx[invalid_a | invalid_b] = -1
+        my[invalid_a | invalid_b] = -1
+        self.fast_maps = cv2.convertMaps(mx, my, cv2.CV_16SC2)
+        band = (wb > 0.0) & (wb < 1.0)
+        cols = np.where(band.any(0))[0]
+        if cols.size:
+            bx0, bx1 = int(cols.min()), int(cols.max()) + 1
+            self.band = (bx0, bx1)
+            self.band_maps = [
+                cv2.convertMaps(np.ascontiguousarray(f[0][:, bx0:bx1]), np.ascontiguousarray(f[1][:, bx0:bx1]),
+                                cv2.CV_16SC2)
+                for f in fx
+            ]
+            self.band_w = np.ascontiguousarray(wb[:, bx0:bx1, None]).astype(np.float32)
+        else:
+            self.band = None
 
     def compose(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
         """Panoramique recadré d'une paire (gauche, droite) déjà synchronisée."""
         assert self.weight is not None
-        wa, wb_ = self.warp_all([left, right])[0]
-        a = wa[self.crop].astype(np.float32) * self.ga
-        b = wb_[self.crop].astype(np.float32) * self.gb
-        w = self.weight[self.crop]
-        return np.clip(a + (b - a) * w, 0, 255).astype(np.uint8)
+        # Gains d'exposition appliqués sur les petites images sources (moins coûteux).
+        la = cv2.LUT(left, self.lut_a)
+        rb = cv2.LUT(right, self.lut_b)
+        sw, sh = self.stack_size
+        stack = np.zeros((sh, sw, 3), np.uint8)
+        stack[:la.shape[0], :la.shape[1]] = la
+        stack[la.shape[0]:la.shape[0] + rb.shape[0], :rb.shape[1]] = rb
+        out = cv2.remap(stack, self.fast_maps[0], self.fast_maps[1], cv2.INTER_LINEAR,
+                        borderMode=cv2.BORDER_CONSTANT)
+        if self.band is not None:
+            bx0, bx1 = self.band
+            pa = cv2.remap(la, *self.band_maps[0], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+            pb = cv2.remap(rb, *self.band_maps[1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(np.float32)
+            out[:, bx0:bx1] = np.clip(pa + (pb - pa) * self.band_w, 0, 255).astype(np.uint8)
+        return out
 
 
 def render_panorama(

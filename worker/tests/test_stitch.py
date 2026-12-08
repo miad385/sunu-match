@@ -113,3 +113,99 @@ def test_deux_videos_decalees_donnent_un_panoramique_et_un_suivi(tmp_path: Path)
     assert fol["frames"] == rep["frames"]
     path = np.array(fol["path"])
     assert path[-1] > path[0]  # la caméra suit le joueur vers la droite
+
+
+def test_compose_rapide_identique_au_melange_de_reference():
+    scene = _texture(1400, 400)
+    left, right = scene[:, :800].copy(), scene[:, 600:].copy()
+    st = cv2.Stitcher_create(cv2.Stitcher_PANORAMA)
+    st.setRegistrationResol(-1)
+    assert st.estimateTransform([left, right]) == cv2.Stitcher_OK
+    cams = st.cameras()
+    sizes = [[800, 400], [800, 400]]
+    rig = stitch.Rig(order=[0, 1], offset_s=0.0, sync_confidence=1.0, work_size=sizes,
+                     focal=[float(c.focal) for c in cams], K=[c.K().astype(np.float32).tolist() for c in cams],
+                     R=[c.R.astype(np.float32).tolist() for c in cams], scale=float(np.median([c.focal for c in cams])),
+                     canvas=[0, 0, 0, 0], crop=[0, 0, 0, 0], gains=[[1.1, 1.0, 0.95], [0.9, 1.0, 1.05]])
+    warper = cv2.PyRotationWarper("cylindrical", rig.scale)
+    rois = [warper.warpRoi((800, 400), np.float32(K), np.float32(R)) for K, R in zip(rig.K, rig.R)]
+    x0, y0 = min(r[0] for r in rois), min(r[1] for r in rois)
+    rig.canvas = [x0, y0, max(r[0] + r[2] for r in rois) - x0, max(r[1] + r[3] for r in rois) - y0]
+    comp = stitch.Compositor(rig)
+    warped, masks = comp.warp_all([left, right])
+    rig.seam_x = stitch._seam(warped, masks, rig.gains)
+    rig.crop = stitch._valid_crop(masks)
+    comp = stitch.Compositor(rig)
+    fast = comp.compose(left, right).astype(np.float32)
+    wa, wb = [w[comp.crop].astype(np.float32) for w in comp.warp_all([left, right])[0]]
+    ref = wa * np.float32(rig.gains[0]) + (wb * np.float32(rig.gains[1]) - wa * np.float32(rig.gains[0])) * comp.weight[comp.crop]
+    assert np.abs(fast - np.clip(ref, 0, 255)).mean() < 2.0
+
+
+@needs_ffmpeg
+def test_handler_runpod_assemble_puis_analyse_le_panoramique(tmp_path: Path, monkeypatch):
+    """Contrat RunPod : source_url_b déclenche l'assemblage, l'analyse voit une caméra fixe."""
+    import json as _json
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "runpod"))
+    monkeypatch.setenv("SUNU_R2_HOST", "acct.r2.cloudflarestorage.com")
+    import handler
+
+    scene = _texture(1600, 480)
+    clicks = [0.8, 1.6, 2.3, 3.1, 3.9, 4.6, 5.4]
+    a, b = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    _write_cam(a, scene, 700, 900, start=0.5, dur=5.5, fps=30, clicks=clicks, gain=0.85)
+    _write_cam(b, scene, 0, 900, start=0.0, dur=6.0, fps=30, clicks=clicks, gain=1.0)
+    files = {"https://acct.r2.cloudflarestorage.com/in/a.mp4?X-Amz-Signature=x": a,
+             "https://acct.r2.cloudflarestorage.com/in/b.mp4?X-Amz-Signature=x": b}
+
+    def fake_download(client, url, target, limit):
+        shutil.copyfile(files[url], target)
+        return target.stat().st_size
+
+    seen = {}
+
+    def fake_analyze(source, output, options):
+        seen["camera"] = options.get("camera")
+        seen["width"] = stitch.probe(source)["width"]
+        output.mkdir(parents=True, exist_ok=True)
+        for name in ("tracks.parquet", "detections.parquet", "web-results.zip"):
+            (output / name).write_bytes(b"x")
+        (output / "summary.json").write_text("{}", encoding="utf-8")
+        return {"ok": True}
+
+    uploads = {}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def put(self, url, content, headers):
+            uploads[url.split("/")[-1].split("?")[0]] = b"".join(content)
+
+            class R:
+                def raise_for_status(self):
+                    return None
+            return R()
+
+    monkeypatch.setattr(handler, "_download", fake_download)
+    monkeypatch.setattr(handler, "analyze", fake_analyze)
+    monkeypatch.setattr(handler.httpx, "Client", FakeClient)
+    put = {n: f"https://acct.r2.cloudflarestorage.com/out/{n}?X-Amz-Signature=y"
+           for n in ("summary.json", "tracks.parquet", "detections.parquet", "web-results.zip", "panorama.mp4")}
+    res = handler.handler({"input": {
+        "version": 1, "source_url": list(files)[0], "source_url_b": list(files)[1],
+        "put_urls": put, "options": {"web_results": True, "camera": "moving", "stitch_fps": 30},
+    }})
+    assert "error" not in res, res
+    assert seen["camera"] == "fixed" and seen["width"] > 1300
+    assert set(res["artifacts"]) >= {"panorama.mp4", "summary.json"}
+    assert len(uploads["panorama.mp4"]) > 10_000
+    summary = _json.loads(uploads["summary.json"])
+    assert summary["stitch"]["sync"]["offset_s"] == pytest.approx(0.5, abs=0.05)

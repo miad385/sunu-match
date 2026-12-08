@@ -12,6 +12,8 @@ export interface LocalCapture {
   nextIdx: number
   durationMs: number
   finished: boolean
+  /** Mode 2 téléphones : « duo:1 » ou « duo:2 » (enregistré dans recordings.device_label). */
+  deviceLabel?: string
 }
 
 const key = (id: string) => 'sunu.capture.' + id
