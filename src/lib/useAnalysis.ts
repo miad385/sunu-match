@@ -12,7 +12,7 @@ export type AnalysisState = 'loading' | 'absent' | 'ready'
 export function useAnalysis(matchId: string, recordingId: string, version: unknown) {
   const [state, setState] = useState<AnalysisState>('loading')
   const [meta, setMeta] = useState<AnalysisMeta | null>(null)
-  const [, setTick] = useState(0)
+  const [tick, setTick] = useState(0)
   const slices = useRef(new Map<number, TimelineRow[]>())
   const pending = useRef(new Set<number>())
   const prefix = `${matchId}/${recordingId}/analyse`
@@ -61,5 +61,24 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
     return slices.current.get(index) ?? []
   }, [meta, loadSlice])
 
-  return { state, meta, rowsAt }
+  /**
+   * Charge toute la frise, une tranche après l'autre (fiabilisation 2D et
+   * statistiques dérivées). Réservé aux matchs courts ou à la demande : la
+   * règle des pages légères reste la norme.
+   */
+  const loadAll = useCallback(async () => {
+    if (!meta) return
+    for (let i = 0; i < meta.timeline.files.length; i++) {
+      if (!slices.current.has(i)) await loadSlice(i)
+    }
+  }, [meta, loadSlice])
+
+  /** Toutes les images déjà chargées, dans l'ordre (nouvelle valeur à chaque tranche reçue). */
+  const loadedRows = useCallback((): TimelineRow[] => {
+    const keys = [...slices.current.keys()].sort((a, b) => a - b)
+    return keys.flatMap((k) => slices.current.get(k) ?? [])
+  }, [])
+
+  const loadedCount = slices.current.size
+  return { state, meta, rowsAt, loadAll, loadedRows, loadedCount, rowsTick: tick }
 }

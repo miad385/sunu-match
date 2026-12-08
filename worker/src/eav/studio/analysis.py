@@ -260,7 +260,14 @@ def classify_actor_roles(
             roles[tid] = "referee" if g == "autres" else "player"
         return updated, roles
 
-    gk_depth = min(23.0, length_m * 0.24)
+    # Lot 5C : gardien = surface de réparation (16,5 m), axe du but, présence
+    # longue, et UN SEUL par but (le meilleur candidat). Avant, tout défenseur
+    # resté 68 % de sa courte piste dans les 23 m devenait « gardien » et prenait
+    # la couleur du camp défendu (7 gardiens sur 4 min de match réel).
+    gk_depth = min(18.0, length_m * 0.18)
+    box_half = min(22.0, width_m * 0.33)
+    n_frames = max(1, max((len(p) for p in local_pos.values()), default=1))
+    gk_candidates: dict[str, list[tuple[float, int]]] = {"A": [], "B": []}
     for tid, (grp, conf) in list(updated.items()):
         pts = local_pos.get(tid)
         if pts is None:
@@ -272,27 +279,39 @@ def classify_actor_roles(
             roles[tid] = "referee" if grp == "autres" else "player"
             continue
         xs, ys = valid[:, 0], valid[:, 1]
+        presence = len(valid) / n_frames
         near_sideline = (np.abs(ys) <= 3.5) | (np.abs(ys - width_m) <= 3.5)
         y_std = float(np.std(ys))
         # Juge de touche : longe la ligne de touche sans rentrer dans l'axe du jeu.
-        if float(np.mean(near_sideline)) >= 0.68 and y_std <= 2.8 and tid not in manual:
+        if (float(np.mean(near_sideline)) >= 0.68 and y_std <= 2.8 and presence >= 0.15
+                and tid not in manual):
             updated[tid] = ("autres", max(conf, 0.72))
             roles[tid] = "assistant_referee"
             continue
 
+        roles[tid] = "referee" if grp == "autres" else "player"
+        if manual.get(tid) == "autres":
+            continue
         med_x = float(np.median(xs))
         med_y = float(np.median(ys))
-        in_left_box = float(np.mean(xs <= gk_depth)) >= 0.68
-        in_right_box = float(np.mean(xs >= length_m - gk_depth)) >= 0.68
-        centered_goal = abs(med_y - width_m / 2.0) <= width_m * 0.42
-        if (in_left_box or in_right_box) and centered_goal:
+        in_left_box = float(np.mean(xs <= gk_depth)) >= 0.8
+        in_right_box = float(np.mean(xs >= length_m - gk_depth)) >= 0.8
+        centered_goal = abs(med_y - width_m / 2.0) <= box_half
+        if (in_left_box or in_right_box) and centered_goal and presence >= 0.2:
             goal_side = "A" if med_x <= length_m / 2.0 else "B"
-            if tid not in manual:
-                updated[tid] = (goal_side, max(conf, 0.78))
-            roles[tid] = "goalkeeper"
-            continue
+            depth = med_x if goal_side == "A" else length_m - med_x
+            # Score : présence longue, proche de la ligne de but et de l'axe.
+            score = presence - 0.02 * depth - 0.01 * abs(med_y - width_m / 2.0)
+            gk_candidates[goal_side].append((score, tid))
 
-        roles[tid] = "referee" if grp == "autres" else "player"
+    for goal_side, cands in gk_candidates.items():
+        if not cands:
+            continue
+        _score, tid = max(cands)
+        grp, conf = updated[tid]
+        if tid not in manual:
+            updated[tid] = (goal_side, max(conf, 0.78))
+        roles[tid] = "goalkeeper"
     return updated, roles
 
 
@@ -518,6 +537,9 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
                 ball_m[k] = m0 + alpha * (m1 - m0)
 
     players_m = {t: local_pos[t] for t in sides}
+    # Positions publiées dans la frise : joueurs A/B + arbitres (jamais « hors »).
+    xy_tracks = {t: local_pos[t] for t, (g, _c) in teams.items()
+                 if t in local_pos and (g in TEAM_LABELS or g == "autres")}
     events: list[dict[str, Any]] = []
     segments: list[Any] = []
     if mf is not None and players_m:
@@ -651,7 +673,8 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             "boxes": by_frame.get(f, []),
             "ball": ball_px.get(f),
             "ball_m": _round_xy(ball_m[k]),
-            "xy": {str(t): _round_xy(p[k]) for t, p in players_m.items()
+            # Lot 5C : arbitres et arbitres de touche aussi, pour la vue 2D.
+            "xy": {str(t): _round_xy(p[k]) for t, p in xy_tracks.items()
                    if np.all(np.isfinite(p[k]))},
             "carrier": int(carrier[k]) if k < len(carrier) else NO_CARRIER,
             "calibrated": bool(fc.calibrated) if fc is not None else False,

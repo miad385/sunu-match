@@ -1,5 +1,21 @@
 # PASSATION — le bâton du relais
 
+## 08/12/2026 (00 h) — Lot 5C : fiabilisation de l'analyse (vue 2D, arbitres, gardiens, phases arrêtées) (Claude)
+
+Diagnostic sur le match `15c4a138` (#596, vidéo panoramique **1280×338**, 4 min, 5 Hz) : 21 boîtes/image en médiane mais 11 positions 2D au 10e centile (détections perdues dans les regroupements), arbitres absents de la 2D (la frise ne publiait les mètres que pour A/B), **7 « gardiens »** (tout défenseur resté 68 % de sa courte piste dans les 23 m devenait GB et prenait la couleur du camp défendu), ballon vu sur **29 %** des images seulement, et seuls passes / passes perdues produites comme événements.
+
+- **`src/lib/analysisRefine.ts` (nouveau, côté lecteur, sans relancer le GPU)** :
+  - correspondance image → terrain apprise sur les couples (pied, mètres) déjà calculés par le worker (régression affine locale ; validation croisée sur le match réel : erreur **médiane 1,7 m, p90 3,2 m**) → arbitres, joueurs sans position et ballon sans position placés sur la 2D ;
+  - raccord des pistes coupées (même équipe, ≤ 8 s, distance couvrable à 7,5 m/s) : 134 → 82 pistes ; trous interpolés (point pâle « position estimée »), maintien 1,5 s sans doublon ;
+  - un seul gardien par équipe (rétrograde les faux GB des analyses déjà publiées, y compris les étiquettes vidéo) ;
+  - événements dérivés de la trajectoire du ballon au sol : **touches, corners, sorties de but, tirs (cadrés/non cadrés, xG distance-angle), buts probables à valider** ; A défend x = 0 (repère worker) ;
+  - mesure sur le match réel : positions 2D par image **p10 16 / médiane 24** (avant 11 / 19), 2-3 arbitres affichés ; construction 97 ms.
+- **`AnalysisSection.tsx`** : 2D fiabilisée (◆ arbitres, contour jaune gardien, points pâles estimés, filtre « Tous (équipes + arbitres) ») ; tableau : Tirs (worker + dérivés), Tirs cadrés, xG, Corners, Touches, Sorties de but, Buts probables, **Fautes et cartons (console arbitre, table `events`)** ; note « ballon vu sur X % » ; frise des événements avec les événements dérivés marqués « trajectoire du ballon ». Frise complète chargée d'office ≤ 40 min, sinon bouton (données mobiles). `useAnalysis` : `loadAll`, `loadedRows`, `loadedCount`.
+- **Worker (effet à la prochaine image RunPod / Studio)** : `classify_actor_roles` — gardien = surface 18 m, axe, présence ≥ 20 %, **un seul par but**, une correction « autres » n'est jamais gardien ; juge de touche exige ≥ 15 % de présence ; la frise publie aussi les mètres des arbitres (`xy`).
+- **Tests** : vitest **23 fichiers / 111 tests** (+`tests/analysis-refine.spec.ts`, 10 tests) ; pytest worker **171 réussis / 5 échecs d'environnement** (`supervision` absent ×3 ByteTrack, variante OpenCV, précision d'appartenance avec cv2 5.0 — échouait déjà avant ce lot, à revérifier sur le PC). Corrigés : 2 tests en retard sur le schéma `role` du Lot 4A et le seuil ballon 0,16. ⚠️ Le rapport du Lot 4A annonçait 176/176 sans pytest installé : ces 3 tests étaient rouges.
+- **Limite honnête** : sur une vidéo 1280×338 les joueurs lointains font ~10 px — la détection perd des joueurs dans les regroupements et le ballon 70 % du temps ; les phases arrêtées non vues ne sont pas comptées. Les fautes ne sont pas détectables par l'image : console arbitre.
+- **Reste** : déployer terrain-alpha ; **reconstruire l'image RunPod** depuis `codex/alpha-terrain` pour les correctifs worker ; filmer/importer en pleine résolution (≥ 1920 de large, idéalement 3840) ; porter `deriveEvents` côté worker (Python) pour que `meta.events` les contienne.
+
 ## 07/12/2026 (nuit+++++) — Lot 5B partie 2 : Compétitions Phase 3 (Claude)
 
 - **`0031_competition_fixtures.sql` — APPLIQUÉE sur `vxhxqqcsumbnazxourqe`** : colonne `matches.competition_round` ; `can_manage_competition` (organizer/admin ou super admin) ; `competition_generate_fixtures(comp, aller_retour, 1er_coup_d_envoi, jours_entre)` — championnat par méthode du cercle (exempt si impair, alternance domicile/extérieur, retour inversé) pour ligue/tournoi/navétanes/série ; coupe = 1er tour tiré au sort ; refuse si un calendrier existe ; audit ; `competition_reset_fixtures` (suppression logique tant qu'aucun match n'a commencé ni de vidéo) ; `competition_insert_fixture` interne (aucun GRANT).

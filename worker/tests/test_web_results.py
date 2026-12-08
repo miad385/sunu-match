@@ -161,7 +161,7 @@ def test_job_stats_recalcule_avec_les_corrections(video: Path, tmp_path: Path,
                               overrides=[{"track_id": int(track), "team": "autres"}])
     assert work_once_gpu(jobs, storage) == "done"
     meta = json.loads(again["proxies/m1/r1/analyse/meta.json"])
-    assert meta["teams"][track] == {"team": "autres", "confidence": 1.0, "source": "validated"}
+    assert meta["teams"][track] == {"team": "autres", "role": "referee", "confidence": 1.0, "source": "validated"}
     jobs.complete.assert_called_once()
 
 

@@ -462,7 +462,8 @@ def test_source_detector_reprend_le_ballon_sur_tuile_ciblee(video: Path) -> None
         assert any(d.cls == "ball" for d in d0)
         d1 = sd.infer_batch([frame], [1])
         assert any(d.cls == "ball" for d in d1)
-        assert 0.22 in inner.confs_seen
+        # Lot 4A : seuil de la passe ciblée abaissé à 0,16 (ballon lointain en 180°).
+        assert 0.16 in inner.confs_seen
         assert inner.conf == pytest.approx(0.35)
     finally:
         sd.close()

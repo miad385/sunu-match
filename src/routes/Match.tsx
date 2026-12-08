@@ -534,6 +534,9 @@ export default function MatchPage() {
           canWrite={canWrite} version={detectJob?.status ?? ''}
           onMeta={setAnalysisMeta}
           onRequestLandmarks={openLandmarksEditor}
+          officialEvents={events
+            .filter((e) => ['foul', 'penalty', 'card_yellow', 'card_red'].includes(e.type))
+            .map((e) => ({ t_ms: Number(e.t_ms), type: e.type, side: e.side }))}
           fallback={
             <ProxyMatchVideo key={`${recording.id}:${profileId ?? ''}:${recording.proxy_uri ?? recording.raw_uri ?? ''}`}
               matchId={match.id} recordingId={recording.id}

@@ -149,7 +149,7 @@ def test_studio_de_bout_en_bout_sur_un_faux_match() -> None:
     fixed = build_studio(result, proxy=None, venue_map=vm, fps=25.0, step_fps=5.0,
                          width=1280, height=720, team_features=feats,
                          team_overrides={4: "autres"})
-    assert fixed["teams"]["4"] == {"team": "autres", "confidence": 1.0, "source": "validated"}
+    assert fixed["teams"]["4"] == {"team": "autres", "role": "referee", "confidence": 1.0, "source": "validated"}
 
 
 def test_studio_sans_terrain_loue_dit_non_mesurable() -> None:
@@ -232,3 +232,30 @@ def test_cluster_teams_resistant_a_un_gardien_isole() -> None:
     assert len({grouped[i][0] for i in range(1, 6)}) == 1
     assert len({grouped[i][0] for i in range(6, 11)}) == 1
     assert grouped[1][0] != grouped[6][0]
+
+
+def test_un_seul_gardien_par_but_et_correction_arbitre_respectee():
+    """Lot 5C : des défenseurs restés dans la surface ne deviennent pas gardiens ;
+    un seul gardien par but ; une piste corrigée en « autres » n'est jamais gardien."""
+    import numpy as np
+
+    from eav.studio.analysis import classify_actor_roles
+
+    n = 100
+    def track(x, y, present=n):
+        arr = np.full((n, 2), np.nan)
+        arr[:present] = [x, y]
+        return arr
+
+    teams = {1: ("A", 0.8), 2: ("A", 0.8), 3: ("A", 0.8), 4: ("B", 0.8), 5: ("autres", 0.9)}
+    pos = {
+        1: track(2.0, 34.0),          # vrai gardien A, tout le match sur sa ligne
+        2: track(9.0, 30.0, 40),      # défenseur A dans la surface
+        3: track(12.0, 38.0, 15),     # défenseur A, piste courte
+        4: track(60.0, 34.0),         # milieu B
+        5: track(3.0, 33.0),          # corrigé en « autres » par l'utilisateur
+    }
+    updated, roles = classify_actor_roles(teams, pos, 105.0, 68.0, overrides={5: "autres"})
+    assert [t for t, r in roles.items() if r == "goalkeeper"] == [1]
+    assert roles[5] == "referee" and updated[5][0] == "autres"
+    assert roles[2] == roles[3] == "player"

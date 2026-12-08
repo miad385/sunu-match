@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { downloadFresh } from '../lib/freshStorage'
@@ -9,6 +9,10 @@ import {
 import { useAnalysis } from '../lib/useAnalysis'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
+import {
+  DERIVED_EVENT_NAMES, ballAt, buildRefinedTimeline, extraStatsAt, positionsAt,
+  type Dot2D, type OfficialEvent, type Pt as GroundPt, type RefinedTimeline,
+} from '../lib/analysisRefine'
 import {
   clampSyncOffsetMs,
   computeBroadcastCrop,
@@ -78,6 +82,8 @@ function drawRadar(
   team2d: TeamFilter,
   groundMetrics: boolean,
   ballTrail: [number, number][] = [],
+  dots: Dot2D[] | null = null,
+  ballPos: GroundPt | null = null,
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
@@ -101,16 +107,38 @@ function drawRadar(
       ctx.stroke()
     }
   }
-  for (const [tid, [x, y]] of Object.entries(row.p ?? {})) {
-    const team = meta.teams[tid]?.team
-    if (team2d !== 'all' && team !== team2d) continue
-    ctx.fillStyle = teamColor(team)
-    ctx.beginPath(); ctx.arc(xf.tx(x), xf.ty(y), 7, 0, 7); ctx.fill()
-    if (row.k === Number(tid)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke() }
+  if (dots) {
+    // Vue fiabilisée : pistes raccordées, trous interpolés, arbitres projetés.
+    for (const d of dots) {
+      if (team2d !== 'all' && d.team !== team2d) continue
+      const referee = d.role === 'referee' || d.role === 'assistant_referee' || d.team === 'autres'
+      ctx.globalAlpha = d.ghost ? 0.45 : 1
+      ctx.fillStyle = teamColor(d.team)
+      ctx.beginPath()
+      if (referee) {
+        const cx = xf.tx(d.x); const cy = xf.ty(d.y)
+        ctx.moveTo(cx, cy - 7); ctx.lineTo(cx + 7, cy); ctx.lineTo(cx, cy + 7); ctx.lineTo(cx - 7, cy); ctx.closePath()
+      } else {
+        ctx.arc(xf.tx(d.x), xf.ty(d.y), 7, 0, 7)
+      }
+      ctx.fill()
+      if (d.role === 'goalkeeper') { ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.stroke() }
+      if (row.k === d.id) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke() }
+      ctx.globalAlpha = 1
+    }
+  } else {
+    for (const [tid, [x, y]] of Object.entries(row.p ?? {})) {
+      const team = meta.teams[tid]?.team
+      if (team2d !== 'all' && team !== team2d) continue
+      ctx.fillStyle = teamColor(team)
+      ctx.beginPath(); ctx.arc(xf.tx(x), xf.ty(y), 7, 0, 7); ctx.fill()
+      if (row.k === Number(tid)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke() }
+    }
   }
-  if (row.om) {
+  const ball = ballPos ?? row.om ?? null
+  if (ball) {
     ctx.fillStyle = '#ffffff'
-    ctx.beginPath(); ctx.arc(xf.tx(row.om[0]), xf.ty(row.om[1]), 5.5, 0, 7); ctx.fill()
+    ctx.beginPath(); ctx.arc(xf.tx(ball[0]), xf.ty(ball[1]), 5.5, 0, 7); ctx.fill()
     ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2.5; ctx.stroke()
   }
 }
@@ -133,6 +161,7 @@ export function AnalysisSection({
   fallback,
   onMeta,
   onRequestLandmarks,
+  officialEvents = [],
 }: {
   matchId: string
   recordingId: string
@@ -146,9 +175,41 @@ export function AnalysisSection({
   fallback: ReactNode
   onMeta?: (meta: AnalysisMeta) => void
   onRequestLandmarks?: () => void
+  /** Décisions saisies par l'arbitre (fautes, cartons) : comptées telles quelles. */
+  officialEvents?: OfficialEvent[]
 }) {
   const [reload, setReload] = useState(0)
-  const { state, meta, rowsAt } = useAnalysis(matchId, recordingId, `${String(version)}:${reload}`)
+  const { state, meta, rowsAt, loadAll, loadedRows, loadedCount } =
+    useAnalysis(matchId, recordingId, `${String(version)}:${reload}`)
+  const totalSlices = meta?.timeline.files.length ?? 0
+  // Matchs ≤ 40 min : frise complète chargée d'office ; au-delà, à la demande (données mobiles).
+  const autoFull = totalSlices > 0 && totalSlices <= 40
+  const [fullRequested, setFullRequested] = useState(false)
+  useEffect(() => {
+    if (meta && (autoFull || fullRequested)) void loadAll()
+  }, [meta, autoFull, fullRequested, loadAll])
+  const fullLoaded = totalSlices > 0 && loadedCount >= totalSlices
+  // Recalcul par paliers (première tranche, toutes les 10, puis frise complète) :
+  // évite de tout recalculer à chaque tranche sur un match de 90 min.
+  const refineKey = loadedCount === 0 ? 'none' : fullLoaded ? 'full' : `p${Math.floor(loadedCount / 10)}`
+  const refined = useMemo<RefinedTimeline | null>(
+    () => {
+      if (!meta || refineKey === 'none') return null
+      const ref = buildRefinedTimeline(meta, loadedRows())
+      if (ref && fullLoaded) {
+        // Étiquettes vidéo cohérentes avec la 2D : un seul « GB » par équipe.
+        const keepers = new Set([...ref.tracks].filter(([, s]) => s.role === 'goalkeeper').map(([id]) => String(id)))
+        for (const [id, info] of Object.entries(meta.teams)) {
+          if (info.role === 'goalkeeper' && !keepers.has(id)) info.role = 'player'
+        }
+      }
+      return ref
+    },
+    // loadedRows lit un ref : refineKey porte le déclencheur.
+    [meta, refineKey, loadedRows, fullLoaded],
+  )
+  const refinedRef = useRef<RefinedTimeline | null>(null)
+  refinedRef.current = refined
   const stageRef = useRef<HTMLDivElement>(null)
   const video = useRef<VideoFrameCallbackVideo>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
@@ -320,7 +381,9 @@ export function AnalysisSection({
       }
 
       if (radar.current) {
-        drawRadar(radar.current, meta, smoothRow, heat, team2d, cov.groundMetrics, trail)
+        const ref = refinedRef.current
+        drawRadar(radar.current, meta, smoothRow, heat, team2d, cov.groundMetrics, trail,
+          ref ? positionsAt(ref, lookupMs) : null, ref ? ballAt(ref, lookupMs) : null)
       }
 
       const s = Math.floor(mediaMs / 1000)
@@ -567,6 +630,15 @@ export function AnalysisSection({
   const hasTeamEvents = meta.events.some((e) => e.side === 'A' || e.side === 'B')
   const showBall = cov.ballMetrics || hasTeamEvents || (cov.ball !== null && cov.ball > 0)
   const ballTag = !cov.ballMetrics && showBall ? ' (indicatif)' : ''
+  const tNowMs = Math.max(0, nowS * 1000 + syncOffsetMs)
+  const extra = refined ? extraStatsAt(refined.events, officialEvents, tNowMs) : null
+  const pending = !fullLoaded && (autoFull || fullRequested)
+  const extraVal = (v: number | undefined) => (pending ? '…' : extra ? String(v ?? 0) : 'non mesurable')
+  const ballSeenPct = cov.ball !== null ? Math.round(cov.ball * 100) : null
+  const timelineEvents = [
+    ...meta.events.map((e) => ({ ...e, derived: false })),
+    ...(refined?.events ?? []).map((e) => ({ ...e, derived: true })),
+  ].sort((a, b) => a.t_ms - b.t_ms)
   const distA = meta.team_stats.A?.distance_m != null ? `${(meta.team_stats.A.distance_m / 1000).toFixed(2)} km` : 'non mesurable'
   const distB = meta.team_stats.B?.distance_m != null ? `${(meta.team_stats.B.distance_m / 1000).toFixed(2)} km` : 'non mesurable'
   const topSpeed = (side: Side) => {
@@ -981,15 +1053,32 @@ export function AnalysisSection({
                   ? <>
                       {row(`Passes réussies${ballTag}`, String(live.A.passes), String(live.B.passes))}
                       {row(`Passes perdues${ballTag}`, String(live.A.passes_failed), String(live.B.passes_failed))}
-                      {row(`Tirs${ballTag}`, String(live.A.shots), String(live.B.shots))}
-                      {row('xG (estimation)', String(live.A.xg), String(live.B.xg))}
+                      {row(`Tirs${ballTag}`, String(live.A.shots + (extra?.A.shots ?? 0)), String(live.B.shots + (extra?.B.shots ?? 0)))}
+                      {row(`Tirs cadrés${ballTag}`, extraVal(extra?.A.on_target), extraVal(extra?.B.on_target))}
+                      {row('xG (estimation)', String(Math.round((live.A.xg + (extra?.A.xg ?? 0)) * 100) / 100), String(Math.round((live.B.xg + (extra?.B.xg ?? 0)) * 100) / 100))}
+                      {row(`Corners${ballTag}`, extraVal(extra?.A.corners), extraVal(extra?.B.corners))}
+                      {row(`Touches${ballTag}`, extraVal(extra?.A.throw_ins), extraVal(extra?.B.throw_ins))}
+                      {row(`Sorties de but${ballTag}`, extraVal(extra?.A.goal_kicks), extraVal(extra?.B.goal_kicks))}
+                      {row('Buts probables (à valider)', extraVal(extra?.A.goals_probable), extraVal(extra?.B.goals_probable))}
                     </>
                   : row('Passes, tirs et xG', 'non mesurable', 'non mesurable')}
+                {row('Fautes (arbitre)', String(extra?.A.fouls ?? officialEvents.filter((e) => e.side === 'A' && (e.type === 'foul' || e.type === 'penalty') && e.t_ms <= tNowMs).length), String(extra?.B.fouls ?? officialEvents.filter((e) => e.side === 'B' && (e.type === 'foul' || e.type === 'penalty') && e.t_ms <= tNowMs).length))}
+                {row('Cartons (J / R)', `${extra?.A.yellow ?? 0} / ${extra?.A.red ?? 0}`, `${extra?.B.yellow ?? 0} / ${extra?.B.red ?? 0}`)}
                 {row('Distance équipe', distA, distB)}
                 {row('Vitesse pointe max', topSpeed('A'), topSpeed('B'))}
               </tbody>
             </table>
-            <p className="mt-1 text-[11px] text-white/45">Chiffres cumulés jusqu’à l’instant lu.</p>
+            <p className="mt-1 text-[11px] text-white/45">
+              Chiffres cumulés jusqu’à l’instant lu.
+              {ballSeenPct !== null && ` Ballon vu sur ${ballSeenPct} % du match : une action où le ballon n’est pas vu n’est pas comptée.`}
+              {' '}Fautes et cartons : saisis dans la console arbitre.
+            </p>
+            {!autoFull && !fullRequested && (
+              <button type="button" className="btn-ghost mt-2 w-full text-xs" onClick={() => setFullRequested(true)}>
+                Calculer corners, touches, tirs et vue 2D complète ({totalSlices} min de frise à télécharger)
+              </button>
+            )}
+            {pending && <p className="mt-1 text-[11px] text-sky-300">Calcul des statistiques détaillées… {loadedCount}/{totalSlices}</p>}
           </div>
 
           <div className="card space-y-2">
@@ -998,7 +1087,7 @@ export function AnalysisSection({
               <div className="flex flex-wrap gap-2">
                 <select aria-label="Filtre joueurs 2D" className="rounded-lg bg-night px-2 py-1 text-sm" value={team2d}
                   onChange={(e) => setTeam2d(e.target.value as TeamFilter)}>
-                  <option value="all">Toutes (A + B)</option>
+                  <option value="all">Tous (équipes + arbitres)</option>
                   <option value="A">Équipe A</option>
                   <option value="B">Équipe B</option>
                 </select>
@@ -1012,6 +1101,12 @@ export function AnalysisSection({
               </div>
             </div>
             <canvas ref={radar} width={900} height={560} className="w-full rounded-xl" />
+            {refined && (
+              <p className="text-[11px] text-white/50">
+                ● joueur · ◆ arbitre · contour jaune : gardien · point pâle : joueur momentanément masqué, position estimée
+                entre deux apparitions (au plus 8 s).
+              </p>
+            )}
             {heat && !cov.groundMetrics && (
               <div className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
                 <p>Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.</p>
@@ -1033,13 +1128,16 @@ export function AnalysisSection({
       <div className="card space-y-1">
         <h3 className="font-semibold">Frise des événements</h3>
         <div className="max-h-64 overflow-auto text-sm">
-          {meta.events.length === 0 && <p className="text-white/50">Aucun événement détecté.</p>}
-          {meta.events.map((e, i) => (
+          {timelineEvents.length === 0 && <p className="text-white/50">Aucun événement détecté.</p>}
+          {timelineEvents.map((e, i) => (
             <button key={i} type="button" onClick={() => seek(e.t_ms)}
               className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-white/5">
               <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: e.side ? teamColor(e.side) : '#9ca3af' }} />
               <span className="tabular-nums text-white/60">{fmtTime(e.t_ms)}</span>
-              <span>{EVENT_NAMES[e.type] ?? e.type}{e.track_id !== null ? ` (#${e.track_id})` : ''}</span>
+              <span>
+                {EVENT_NAMES[e.type] ?? DERIVED_EVENT_NAMES[e.type] ?? e.type}{e.track_id !== null ? ` (#${e.track_id})` : ''}
+                {e.derived && <span className="ml-1 text-[11px] text-white/45">· trajectoire du ballon</span>}
+              </span>
               <span className="ml-auto rounded-full bg-white/10 px-2 text-[11px] text-white/60">
                 {Math.round(e.confidence * 100)} %
               </span>
