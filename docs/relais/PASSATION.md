@@ -1,5 +1,15 @@
 # PASSATION — le bâton du relais
 
+## 08/12/2026 (midi) — Refonte UI/UX de la fiche Analyse du match (Claude, rôle Lead Product Designer)
+
+Spécification : doc « Fiche Analyse du match — spécification UI/UX » (https://claude.ai/artifact/4AkVseo5phYd7FJPLXVh2M) — objectif, wireframes mobile/ordinateur, tokens, états, micro-copy, critères d'acceptation.
+
+- **Nouveaux composants `src/components/analysis/`** : `reliability.ts` (fiabilité bonne / moyenne / faible en mots simples, couleur B éclaircie #60a5fa pour l'AA), `SegmentedTabs` (tablist accessible, flèches, 44 px), `Scoreboard` (noms et couleurs d'équipe, score, minute, pastille de fiabilité + détail et « Poser 4 repères »), `StatsPanel` (Ballon · Phases arrêtées · Discipline · Physique, barres comparées, bascule « Jusqu'à mm:ss / Match entier »), `ActionsList` (filtres Toutes · Tirs et buts · Phases arrêtées · Arbitre · Passes, passes masquées par défaut, décisions d'arbitre incluses, ligne courante surlignée), `MoreMenu` (feuille du bas / menu : cadres, personnes hors terrain, réglage fin de synchro, téléchargements, exports, rapport).
+- **`AnalysisSection.tsx`** : score → lecteur (collé en haut sur téléphone) → onglets Statistiques / Vue 2D / Actions ; une seule barre de lecture (Lire, position, temps, son, plein écran, Plus) dans les deux modes ; bandeau technique, bouton Synchro et case « Hors match » retirés de la surface ; canvas 2D monté en permanence (masqué hors onglet) ; état vide 2D avec « Poser 4 repères ».
+- **Vérifié** au navigateur sans interface (390 px et 1280 px) : aucune cible sous 44 px, aucun débordement horizontal ; corrigés : noms d'équipe tronqués au-dessus des stats, filtres d'actions qui débordaient.
+- **Tests** : vitest 25 fichiers / 127 (+`tests/analysis-ui.spec.ts`, 8 tests). Build OK.
+- **Reste** : déployer terrain-alpha ; recette sur le vrai match (lecteur collé, plein écran, exports) ; panneau « Revue des joueurs » non retouché.
+
 ## 08/12/2026 (fin de matinée) — Lot 5E : phases arrêtées côté moteur, repères en temps d'analyse, tours de coupe (Claude)
 
 - **Worker `events.detect_restarts`** : corners, touches, sorties de but détectés sur la trajectoire du ballon au sol (ballon qui reste dehors ≥ 0,8 s, dernier joueur = porteur des 4 s précédentes sinon joueur A/B à ≤ 6 m, sinon rien ; franchissement dans le cadre laissé à `detect_goals`). Publiés dans `meta.events` (`source: auto`) et `team_stats` (`corners`, `throw_ins`, `goal_kicks`) ; `meta.meta.events_version = 2`. Effet à la prochaine image RunPod.

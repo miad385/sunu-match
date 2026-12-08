@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { downloadFresh } from '../lib/freshStorage'
 import {
-  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, metaCoverage, parseSlice, sliceFile, statsAt, teamColor,
+  calibLabel, fmtPercent, fmtTime, frameAt, interpolateTimelineRow, metaCoverage, parseSlice, sliceFile, statsAt, teamColor,
   type AnalysisMeta, type Side, type TimelineRow,
 } from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
 import {
-  DERIVED_EVENT_NAMES, ballAt, buildRefinedTimeline, countableEvents, extraStatsAt, positionsAt,
+  ballAt, buildRefinedTimeline, countableEvents, extraStatsAt, positionsAt,
   type Dot2D, type OfficialEvent, type Pt as GroundPt, type RefinedTimeline,
 } from '../lib/analysisRefine'
 import { ballPxAt, buildCameraPath, cameraAt, cameraCovers, type CameraPath } from '../lib/ballTrack'
@@ -30,6 +29,12 @@ import {
   type BroadcastPoint,
 } from '../lib/videoExport'
 import { PlayerReviewPanel } from './PlayerReviewPanel'
+import { ActionsList, filterActions, type ActionItem } from './analysis/ActionsList'
+import { MoreMenu } from './analysis/MoreMenu'
+import { Scoreboard } from './analysis/Scoreboard'
+import { SegmentedTabs } from './analysis/SegmentedTabs'
+import { StatsPanel, buildStatGroups } from './analysis/StatsPanel'
+import { reliabilityOf } from './analysis/reliability'
 import { findPlayerFirstTimestampMs } from '../services/playerTagService'
 
 type VideoFrameCallbackVideo = HTMLVideoElement & {
@@ -76,6 +81,7 @@ export function QualityBanner({
 type HeatSelection = '' | 'AB' | Side
 type TeamFilter = 'all' | Side
 type PlayerMode = 'wide' | 'broadcast'
+type DataTab = 'stats' | '2d' | 'actions'
 
 function drawRadar(
   canvas: HTMLCanvasElement,
@@ -247,8 +253,6 @@ export function AnalysisSection({
   const [nowS, setNowS] = useState(0)
   const [showTracking, setShowTracking] = useState(true)
   const [showOut, setShowOut] = useState(false)
-  const [showSyncPanel, setShowSyncPanel] = useState(false)
-  const [showDownloadMenu, setShowDownloadMenu] = useState(false)
   const [syncOffsetMs, setSyncOffsetMs] = useState(() => loadMatchSyncOffset(matchId))
   // Origine des temps de la vidéo (première image à 1,0 s sur certaines caméras) : mesurée au chargement.
   const [mediaOriginMs, setMediaOriginMs] = useState(0)
@@ -260,6 +264,8 @@ export function AnalysisSection({
   const [exportNotice, setExportNotice] = useState<string | null>(null)
   const [heat, setHeat] = useState<HeatSelection>('AB')
   const [team2d, setTeam2d] = useState<TeamFilter>('all')
+  const [tab, setTab] = useState<DataTab>('stats')
+  const [scope, setScope] = useState<'now' | 'full'>('now')
   const [changes, setChanges] = useState<Record<string, string>>({})
   const [teamMsg, setTeamMsg] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -531,7 +537,6 @@ export function AnalysisSection({
 
     const abort = new AbortController()
     exportAbortRef.current = abort
-    setShowDownloadMenu(false)
     setExportNotice(null)
     setExportState({ label: kind === 'broadcast' ? 'Préparation Diffusion TV…' : 'Préparation Suivi IA…', pct: 0 })
 
@@ -695,25 +700,11 @@ export function AnalysisSection({
   const live = statsAt(meta.events, meta.possession, meta.timeline.first_ms, Math.max(0, nowS * 1000 + timeShiftMs))
   const hasTeamEvents = meta.events.some((e) => e.side === 'A' || e.side === 'B')
   const showBall = cov.ballMetrics || hasTeamEvents || (cov.ball !== null && cov.ball > 0)
-  const ballTag = !cov.ballMetrics && showBall ? ' (indicatif)' : ''
   const tNowMs = Math.max(0, nowS * 1000 + timeShiftMs)
   const extra = refined || meta.events.some((e) => e.type === 'corner' || e.type === 'throw_in' || e.type === 'goal_kick')
     ? extraStatsAt(countableEvents(meta, refined), officialEvents, tNowMs)
     : null
   const pending = !fullLoaded && (autoFull || fullRequested)
-  const extraVal = (v: number | undefined) => (pending ? '…' : extra ? String(v ?? 0) : 'non mesurable')
-  const ballSeenPct = cov.ball !== null ? Math.round(cov.ball * 100) : null
-  const timelineEvents = [
-    ...meta.events.map((e) => ({ ...e, derived: false })),
-    ...(refined?.events ?? []).map((e) => ({ ...e, derived: true })),
-  ].sort((a, b) => a.t_ms - b.t_ms)
-  const distA = meta.team_stats.A?.distance_m != null ? `${(meta.team_stats.A.distance_m / 1000).toFixed(2)} km` : 'non mesurable'
-  const distB = meta.team_stats.B?.distance_m != null ? `${(meta.team_stats.B.distance_m / 1000).toFixed(2)} km` : 'non mesurable'
-  const topSpeed = (side: Side) => {
-    const mx = meta.players.filter((p) => p.team === side && p.top_speed_kmh != null)
-      .reduce((m, p) => Math.max(m, p.top_speed_kmh ?? 0), 0)
-    return mx > 0 ? `${mx.toFixed(1)} km/h` : 'non mesurable'
-  }
   const seek = (tMs: number) => {
     if (!video.current) return
     video.current.currentTime = Math.max(0, toVideoSeconds(tMs, mediaOriginMs, syncOffsetMs) - 2)
@@ -774,320 +765,224 @@ export function AnalysisSection({
     void poll()
   }
 
-  const row = (label: string, a: string, b: string) => (
-    <tr key={label} className="border-t border-line">
-      <td className="py-1 text-white/70">{label}</td>
-      <td className="py-1 text-right tabular-nums">{a}</td>
-      <td className="py-1 text-right tabular-nums">{b}</td>
-    </tr>
-  )
-
   const expanded = isFullscreen || isCinema
+  const reliability = reliabilityOf(cov, meta.quality.indicative)
+
+  // Statistiques à l'instant lu ou sur le match entier (bascule du panneau).
+  const statT = scope === 'full' ? meta.timeline.last_ms : tNowMs
+  const liveS = scope === 'full' ? statsAt(meta.events, meta.possession, meta.timeline.first_ms, meta.timeline.last_ms) : live
+  const derivedOk = !pending && Boolean(extra)
+  const ex = extraStatsAt(countableEvents(meta, refined), officialEvents, statT)
+  const pair = (f: (s: Side) => number) => ({ A: f('A'), B: f('B') })
+  const maxSpeed = (side: Side) => {
+    const mx = meta.players.filter((p) => p.team === side && p.top_speed_kmh != null)
+      .reduce((m, p) => Math.max(m, p.top_speed_kmh ?? 0), 0)
+    return mx > 0 ? mx : null
+  }
+  const km = (side: Side) => (meta.team_stats[side]?.distance_m != null ? (meta.team_stats[side]!.distance_m as number) / 1000 : null)
+  const statGroups = buildStatGroups({
+    showBall,
+    possession: liveS.possession,
+    passes: pair((s) => liveS[s].passes),
+    passesFailed: pair((s) => liveS[s].passes_failed),
+    shots: pair((s) => liveS[s].shots + (derivedOk ? ex[s].shots : 0)),
+    onTarget: derivedOk ? pair((s) => ex[s].on_target) : null,
+    xg: pair((s) => Math.round((liveS[s].xg + (derivedOk ? ex[s].xg : 0)) * 100) / 100),
+    goalsProbable: derivedOk ? pair((s) => ex[s].goals_probable) : null,
+    corners: derivedOk ? pair((s) => ex[s].corners) : null,
+    throwIns: derivedOk ? pair((s) => ex[s].throw_ins) : null,
+    goalKicks: derivedOk ? pair((s) => ex[s].goal_kicks) : null,
+    fouls: pair((s) => ex[s].fouls),
+    yellow: pair((s) => ex[s].yellow),
+    red: pair((s) => ex[s].red),
+    distanceKm: { A: km('A'), B: km('B') },
+    topSpeedKmh: { A: maxSpeed('A'), B: maxSpeed('B') },
+  })
+  const actions: ActionItem[] = [
+    ...meta.events.map((e) => ({ t_ms: e.t_ms, type: e.type, side: e.side, track_id: e.track_id, confidence: e.confidence, origin: 'auto' as const })),
+    ...(refined?.events ?? []).map((e) => ({ t_ms: e.t_ms, type: e.type, side: e.side, track_id: e.track_id, confidence: e.confidence, origin: 'derived' as const })),
+    ...officialEvents.map((e) => ({ t_ms: e.t_ms, type: e.type, side: e.side, track_id: null, confidence: null, origin: 'referee' as const })),
+  ].sort((a, b) => a.t_ms - b.t_ms)
+  const actionCount = filterActions(actions, 'all').length
+  const iconBtn = 'grid h-11 w-11 shrink-0 place-items-center rounded-lg text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch disabled:opacity-40'
 
   return (
-    <section className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">Analyse du match</h2>
-        <Link to={`/match/${matchId}/rapport`} className="text-sm text-pitch underline underline-offset-2">
-          Rapport imprimable
-        </Link>
-      </div>
-      <QualityBanner meta={meta} canWrite={canWrite} onRequestLandmarks={onRequestLandmarks} />
+    <section className="space-y-4" aria-labelledby="analysis-title">
+      <h2 id="analysis-title" className="sr-only">Analyse du match</h2>
+      <Scoreboard
+        teamLabelA={teamLabelA}
+        teamLabelB={teamLabelB}
+        scoreA={showBall ? live.A.goals : null}
+        scoreB={showBall ? live.B.goals : null}
+        minute={Math.floor(tNowMs / 60000)}
+        reliability={reliability}
+        onRequestLandmarks={canWrite ? onRequestLandmarks : undefined}
+      />
 
-      <div className="lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start lg:gap-5">
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-xl border border-line bg-night p-1 text-xs" role="tablist" aria-label="Mode d’affichage vidéo">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={playerMode === 'wide'}
-                onClick={() => setPlayerMode('wide')}
-                className={`min-h-[34px] rounded-lg px-3 font-semibold transition ${
-                  playerMode === 'wide' ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'
-                }`}
-              >
-                Vue terrain
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={playerMode === 'broadcast'}
-                onClick={() => setPlayerMode('broadcast')}
-                className={`min-h-[34px] rounded-lg px-3 font-semibold transition ${
-                  playerMode === 'broadcast' ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'
-                }`}
-              >
-                Diffusion TV 16:9
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => { void toggleExpand() }}
-              className="btn-ghost min-h-[36px] px-3 py-1 text-xs"
+      <div className="lg:grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6">
+        <div className="space-y-2">
+          {/* Téléphone : le lecteur reste visible pendant qu'on parcourt les onglets. */}
+          <div className={expanded ? '' : 'sticky top-16 z-20 space-y-2 bg-night pb-2 pt-1 lg:static lg:bg-transparent lg:p-0'}>
+            <SegmentedTabs
+              ariaLabel="Mode d’affichage vidéo"
+              items={[{ id: 'wide', label: 'Vue terrain' }, { id: 'broadcast', label: 'Diffusion TV' }]}
+              value={playerMode}
+              onChange={(m) => setPlayerMode(m as PlayerMode)}
+            />
+            <div
+              ref={stageRef}
+              className={
+                isCinema
+                  ? 'fixed inset-0 z-50 flex flex-col items-center justify-center bg-black p-2 sm:p-5'
+                  : 'relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-line bg-black'
+              }
             >
-              {expanded ? 'Réduire' : 'Agrandir / Plein écran'}
-            </button>
-          </div>
-
-          <div
-            ref={stageRef}
-            className={
-              isCinema
-                ? 'fixed inset-0 z-50 flex flex-col items-center justify-center bg-black p-2 sm:p-5'
-                : 'relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-line bg-black'
-            }
-          >
-            {expanded && (
-              <div className="mb-2 flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-2">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPlayerMode((m) => (m === 'wide' ? 'broadcast' : 'wide'))}
-                    className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white"
-                  >
-                    {playerMode === 'broadcast' ? 'Passer en Vue terrain' : 'Passer en Diffusion TV 16:9'}
+              {expanded && (
+                <div className="mb-2 flex w-full max-w-6xl items-center justify-between gap-2 px-2">
+                  <button type="button" onClick={() => setPlayerMode((m) => (m === 'wide' ? 'broadcast' : 'wide'))}
+                    className="min-h-[44px] rounded-lg border border-white/20 bg-white/10 px-3 text-sm font-semibold text-white">
+                    {playerMode === 'broadcast' ? 'Vue terrain' : 'Diffusion TV'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowTracking((v) => !v)}
-                    className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-xs text-white"
-                  >
-                    {showTracking ? 'Suivi IA : ON' : 'Suivi IA : OFF'}
+                  <button type="button" onClick={() => { void toggleExpand() }}
+                    className="min-h-[44px] rounded-lg bg-white/20 px-3 text-sm font-bold text-white hover:bg-white/30">
+                    ✕ Quitter le plein écran
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => { void toggleExpand() }}
-                  className="rounded-lg bg-white/20 px-3 py-1 text-xs font-bold text-white hover:bg-white/30"
-                >
-                  ✕ Réduire
-                </button>
-              </div>
-            )}
+              )}
 
-            {src ? (
-              <div
-                className="relative w-full"
-                style={
-                  playerMode === 'broadcast'
-                    ? { aspectRatio: '16 / 9', maxHeight: expanded ? '82vh' : undefined }
-                    : { aspectRatio: `${meta.meta.width} / ${meta.meta.height}`, maxHeight: expanded ? '82vh' : undefined }
-                }
-              >
-                <video
-                  ref={video}
-                  src={src}
-                  crossOrigin={allowCors ? 'anonymous' : undefined}
-                  controls={playerMode === 'wide'}
-                  disablePictureInPicture
-                  playsInline
-                  preload="metadata"
-                  onPlay={() => setIsPlaying(true)}
-                  onPause={() => setIsPlaying(false)}
-                  onLoadedMetadata={() => {
-                    if (video.current && Number.isFinite(video.current.duration)) {
-                      setDurationS(video.current.duration)
-                    }
-                  }}
-                  className={
-                    playerMode === 'wide'
-                      ? 'block h-full w-full object-fill'
-                      : 'pointer-events-none absolute h-px w-px opacity-0'
+              {src ? (
+                <div
+                  className="relative w-full"
+                  style={
+                    playerMode === 'broadcast'
+                      ? { aspectRatio: '16 / 9', maxHeight: expanded ? '82vh' : undefined }
+                      : { aspectRatio: `${meta.meta.width} / ${meta.meta.height}`, maxHeight: expanded ? '82vh' : undefined }
                   }
-                  onError={() => {
-                    if (allowCors) {
-                      setAllowCors(false)
-                    } else {
-                      setVideoError(true)
-                    }
-                  }}
-                />
-                {playerMode === 'wide' && showTracking && (
-                  <canvas ref={overlay} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
-                )}
-                {playerMode === 'broadcast' && (
-                  <canvas
-                    ref={broadcastCanvas}
-                    width={1280}
-                    height={720}
+                >
+                  <video
+                    ref={video}
+                    src={src}
+                    crossOrigin={allowCors ? 'anonymous' : undefined}
+                    controls={false}
+                    disablePictureInPicture
+                    playsInline
+                    preload="metadata"
                     onClick={togglePlay}
-                    className="block h-full w-full cursor-pointer rounded-xl bg-black"
+                    onPlay={() => setIsPlaying(true)}
+                    onPause={() => setIsPlaying(false)}
+                    onLoadedMetadata={() => {
+                      if (video.current && Number.isFinite(video.current.duration)) {
+                        setDurationS(video.current.duration)
+                      }
+                    }}
+                    aria-label="Vidéo du match"
+                    className={
+                      playerMode === 'wide'
+                        ? 'block h-full w-full cursor-pointer object-fill'
+                        : 'pointer-events-none absolute h-px w-px opacity-0'
+                    }
+                    onError={() => {
+                      if (allowCors) {
+                        setAllowCors(false)
+                      } else {
+                        setVideoError(true)
+                      }
+                    }}
                   />
-                )}
-              </div>
-            ) : (
-              <p className="grid aspect-video w-full place-items-center px-3 text-center text-sm text-white/70">
-                {videoError ? 'Aperçu vidéo indisponible.' : 'Chargement de l’aperçu vidéo…'}
-              </p>
-            )}
+                  {playerMode === 'wide' && showTracking && (
+                    <canvas ref={overlay} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
+                  )}
+                  {playerMode === 'broadcast' && (
+                    <canvas
+                      ref={broadcastCanvas}
+                      width={1280}
+                      height={720}
+                      onClick={togglePlay}
+                      aria-label="Vidéo du match en Diffusion TV, la caméra suit le ballon"
+                      className="block h-full w-full cursor-pointer bg-black"
+                    />
+                  )}
+                </div>
+              ) : (
+                <div className="grid aspect-video w-full place-items-center gap-3 px-3 text-center text-sm text-white/70">
+                  {videoError ? (
+                    <div className="space-y-2">
+                      <p className="text-alert">La vidéo ne répond plus.</p>
+                      <button type="button" className="btn-ghost min-h-[44px] px-4 py-2 text-sm" onClick={() => setReload((n) => n + 1)}>
+                        Réessayer
+                      </button>
+                    </div>
+                  ) : <p>Chargement de la vidéo…</p>}
+                </div>
+              )}
 
-            {src && playerMode === 'broadcast' && (
-              <div className="mt-2 flex w-full max-w-6xl items-center gap-2 rounded-xl border border-white/15 bg-night/90 px-3 py-1.5 text-xs text-white">
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  className="min-h-[32px] rounded-lg bg-pitch px-2.5 font-semibold text-white"
-                >
-                  {isPlaying ? 'Pause' : 'Lire'}
-                </button>
-                <input
-                  type="range"
-                  aria-label="Position de lecture Diffusion TV"
-                  min={0}
-                  max={Math.max(1, durationS)}
-                  step={0.1}
-                  value={Math.min(durationS || 1, nowS)}
-                  onChange={(e) => {
-                    const nextS = Number(e.target.value)
-                    if (video.current) video.current.currentTime = nextS
-                    setNowS(Math.floor(nextS))
-                  }}
-                  className="h-2 flex-1 accent-pitch"
-                />
-                <span className="tabular-nums text-white/75">{fmtTime(nowS * 1000)} / {fmtTime(durationS * 1000)}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!video.current) return
-                    video.current.muted = !video.current.muted
-                    setIsMuted(video.current.muted)
-                  }}
-                  className="rounded-lg border border-white/15 px-2 py-1 text-[11px] text-white/80"
-                >
-                  {isMuted ? 'Son OFF' : 'Son ON'}
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={`btn-ghost min-h-[38px] px-3 text-xs ${showTracking ? 'border-pitch/50 text-pitch' : ''}`}
-              aria-pressed={showTracking}
-              onClick={() => setShowTracking((visible) => !visible)}
-            >
-              Suivi des joueurs {showTracking ? '✓' : ''}
-            </button>
-            <button
-              type="button"
-              className={`btn-ghost min-h-[38px] px-3 text-xs ${syncOffsetMs !== 0 ? 'border-amber-400/50 text-amber-200' : ''}`}
-              onClick={() => setShowSyncPanel((v) => !v)}
-            >
-              Synchro {syncOffsetMs === 0 ? '0 ms' : `${syncOffsetMs > 0 ? '+' : ''}${syncOffsetMs} ms`}
-            </button>
-            <button
-              type="button"
-              className="btn-ghost min-h-[38px] px-3 text-xs"
-              onClick={() => setShowDownloadMenu((v) => !v)}
-            >
-              Télécharger ▾
-            </button>
-            {showTracking && (
-              <label className="flex items-center gap-1.5 text-xs text-white/70">
-                <input type="checkbox" checked={showOut} onChange={(e) => setShowOut(e.target.checked)} />
-                Hors match
-              </label>
-            )}
-          </div>
-
-          {showSyncPanel && (
-            <div className="card space-y-2.5 border-amber-400/30 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-white">Barre de synchronisation boîtes / vidéo</span>
-                <span className="font-mono font-bold tabular-nums text-amber-200">
-                  {syncOffsetMs > 0 ? `+${syncOffsetMs}` : syncOffsetMs} ms
-                </span>
-              </div>
-              <p className="text-[11px] text-white/60">
-                Réglage fin seulement : le décalage d’origine de la vidéo est corrigé automatiquement
-                {mediaOriginMs > 0 ? ` (${mediaOriginMs} ms détectés sur ce fichier)` : ''}. Si l’encadrement reste en avance, glisse vers la gauche ; en retard, vers la droite. Mémorisé pour ce match.
-              </p>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] tabular-nums text-white/50">-2,5 s</span>
-                <input
-                  type="range"
-                  aria-label="Barre de synchronisation vidéo"
-                  min={-2500}
-                  max={2500}
-                  step={50}
-                  value={syncOffsetMs}
-                  onChange={(e) => updateSyncOffset(Number(e.target.value))}
-                  className="h-2 flex-1 cursor-pointer accent-amber-400"
-                />
-                <span className="text-[11px] tabular-nums text-white/50">+2,5 s</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {[-500, -100, 0, 100, 500].map((delta) => (
-                  <button
-                    key={delta}
-                    type="button"
-                    onClick={() => updateSyncOffset(delta === 0 ? 0 : syncOffsetMs + delta)}
-                    className={`min-h-[32px] rounded-lg border px-2.5 text-xs font-medium ${
-                      delta === 0 && syncOffsetMs === 0
-                        ? 'border-amber-400 bg-amber-400/20 text-amber-200'
-                        : 'border-line bg-night text-white/80 hover:border-white/40'
-                    }`}
-                  >
-                    {delta === 0 ? 'Reset (0 ms)' : `${delta > 0 ? '+' : ''}${delta} ms`}
+              {src && (
+                <div className="flex w-full max-w-6xl items-center gap-1 bg-night/95 px-1.5 py-1 text-white">
+                  <button type="button" onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Lire'} className={iconBtn}>
+                    {isPlaying
+                      ? <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
+                      : <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current"><path d="M8 5l11 7-11 7z" /></svg>}
                   </button>
-                ))}
-              </div>
+                  <input
+                    type="range"
+                    aria-label="Position de lecture"
+                    aria-valuetext={`${fmtTime(nowS * 1000)} sur ${fmtTime(durationS * 1000)}`}
+                    min={0}
+                    max={Math.max(1, durationS)}
+                    step={0.1}
+                    value={Math.min(durationS || 1, nowS)}
+                    onChange={(e) => {
+                      const nextS = Number(e.target.value)
+                      if (video.current) video.current.currentTime = nextS
+                      setNowS(Math.floor(nextS))
+                    }}
+                    className="h-11 min-w-0 flex-1 cursor-pointer accent-pitch"
+                  />
+                  <span className="shrink-0 px-1 text-xs tabular-nums text-white/70">
+                    {fmtTime(nowS * 1000)}<span className="hidden sm:inline"> / {fmtTime(durationS * 1000)}</span>
+                  </span>
+                  <button type="button" aria-label={isMuted ? 'Activer le son' : 'Couper le son'} className={`${iconBtn} hidden sm:grid`}
+                    onClick={() => {
+                      if (!video.current) return
+                      video.current.muted = !video.current.muted
+                      setIsMuted(video.current.muted)
+                    }}>
+                    {isMuted
+                      ? <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current"><path d="M4 9h4l5-4v14l-5-4H4zM16 9l5 6M21 9l-5 6" stroke="currentColor" strokeWidth="2" /></svg>
+                      : <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16 8a5 5 0 010 8" fill="none" stroke="currentColor" strokeWidth="2" /></svg>}
+                  </button>
+                  <button type="button" onClick={() => { void toggleExpand() }} className={iconBtn}
+                    aria-label={expanded ? 'Quitter le plein écran' : 'Plein écran'}>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2">
+                      {expanded ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+                    </svg>
+                  </button>
+                  <MoreMenu
+                    showTracking={showTracking}
+                    onShowTracking={setShowTracking}
+                    showOut={showOut}
+                    onShowOut={setShowOut}
+                    syncOffsetMs={syncOffsetMs}
+                    mediaOriginMs={mediaOriginMs}
+                    onSyncOffset={updateSyncOffset}
+                    videoHref={src}
+                    videoFilename={`sunu-match-${matchId.slice(0, 8)}.mp4`}
+                    exportBusy={Boolean(exportState)}
+                    onExport={(kind) => { void startClientExport(kind) }}
+                    onJson={() => triggerJsonDownload(meta, `sunu-match-stats-${matchId.slice(0, 8)}.json`)}
+                    reportHref={`/match/${matchId}/rapport`}
+                  />
+                </div>
+              )}
             </div>
-          )}
-
-          {showDownloadMenu && (
-            <div className="card space-y-2 border-pitch/35 p-3">
-              <div className="text-xs font-semibold text-white">Téléchargements & Exports</div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {src && (
-                  <a
-                    href={src}
-                    download={`sunu-match-${matchId.slice(0, 8)}.mp4`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-ghost min-h-[40px] justify-center text-xs"
-                  >
-                    Vidéo originale / aperçu (.mp4)
-                  </a>
-                )}
-                <button
-                  type="button"
-                  disabled={!src || Boolean(exportState)}
-                  onClick={() => { void startClientExport('broadcast') }}
-                  className="btn-primary min-h-[40px] text-xs"
-                >
-                  Exporter Diffusion TV 16:9
-                </button>
-                <button
-                  type="button"
-                  disabled={!src || Boolean(exportState)}
-                  onClick={() => { void startClientExport('tracked') }}
-                  className="btn-ghost min-h-[40px] text-xs"
-                >
-                  Exporter Vidéo Suivi IA
-                </button>
-                <button
-                  type="button"
-                  onClick={() => triggerJsonDownload(meta, `sunu-match-stats-${matchId.slice(0, 8)}.json`)}
-                  className="btn-ghost min-h-[40px] text-xs"
-                >
-                  Statistiques complètes (.json)
-                </button>
-              </div>
-            </div>
-          )}
+          </div>
 
           {exportState && (
-            <div className="card space-y-2 border-pitch/40 p-3 text-xs">
-              <div className="flex items-center justify-between">
+            <div role="status" className="card space-y-2 border-pitch/40 p-3 text-sm">
+              <div className="flex items-center justify-between gap-2">
                 <span>{exportState.label}… {exportState.pct} %</span>
-                <button
-                  type="button"
-                  onClick={() => exportAbortRef.current?.abort()}
-                  className="rounded border border-red-400/50 px-2 py-0.5 text-red-200"
-                >
+                <button type="button" onClick={() => exportAbortRef.current?.abort()}
+                  className="min-h-[44px] rounded-lg border border-alert/60 px-3 text-alert">
                   Annuler
                 </button>
               </div>
@@ -1096,122 +991,84 @@ export function AnalysisSection({
               </div>
             </div>
           )}
-          {exportNotice && <p role="status" className="text-xs text-emerald-300">{exportNotice}</p>}
+          {exportNotice && <p role="status" className="text-sm text-emerald-300">{exportNotice}</p>}
           {src && videoError && (
             <p role="status" className="text-sm text-alert">
-              La vidéo ne répond plus. Recharge la fiche pour renouveler l’accès à l’aperçu.
+              La vidéo ne répond plus. Recharge la fiche pour renouveler l’accès.
             </p>
           )}
         </div>
 
-        <div className="mt-3 space-y-3 lg:mt-0">
-          <div className="card">
-            <div className="flex items-center justify-between text-sm text-white/60">
-              <span>En direct</span><span className="tabular-nums">{fmtTime(nowS * 1000)}</span>
-            </div>
-            <div className="my-1 flex justify-around text-3xl font-extrabold tabular-nums">
-              <span style={{ color: teamColor('A') }}>{showBall ? live.A.goals : '—'}</span>
-              <span className="text-white/30">–</span>
-              <span style={{ color: teamColor('B') }}>{showBall ? live.B.goals : '—'}</span>
-            </div>
-            <table className="w-full text-sm">
-              <thead><tr className="text-white/50"><th /><th className="text-right">A</th><th className="text-right">B</th></tr></thead>
-              <tbody>
-                {row(`Possession${ballTag}`, fmtValue(showBall ? live.possession.A : null, '%'), fmtValue(showBall ? live.possession.B : null, '%'))}
-                {showBall
-                  ? <>
-                      {row(`Passes réussies${ballTag}`, String(live.A.passes), String(live.B.passes))}
-                      {row(`Passes perdues${ballTag}`, String(live.A.passes_failed), String(live.B.passes_failed))}
-                      {row(`Tirs${ballTag}`, String(live.A.shots + (extra?.A.shots ?? 0)), String(live.B.shots + (extra?.B.shots ?? 0)))}
-                      {row(`Tirs cadrés${ballTag}`, extraVal(extra?.A.on_target), extraVal(extra?.B.on_target))}
-                      {row('xG (estimation)', String(Math.round((live.A.xg + (extra?.A.xg ?? 0)) * 100) / 100), String(Math.round((live.B.xg + (extra?.B.xg ?? 0)) * 100) / 100))}
-                      {row(`Corners${ballTag}`, extraVal(extra?.A.corners), extraVal(extra?.B.corners))}
-                      {row(`Touches${ballTag}`, extraVal(extra?.A.throw_ins), extraVal(extra?.B.throw_ins))}
-                      {row(`Sorties de but${ballTag}`, extraVal(extra?.A.goal_kicks), extraVal(extra?.B.goal_kicks))}
-                      {row('Buts probables (à valider)', extraVal(extra?.A.goals_probable), extraVal(extra?.B.goals_probable))}
-                    </>
-                  : row('Passes, tirs et xG', 'non mesurable', 'non mesurable')}
-                {row('Fautes (arbitre)', String(extra?.A.fouls ?? officialEvents.filter((e) => e.side === 'A' && (e.type === 'foul' || e.type === 'penalty') && e.t_ms <= tNowMs).length), String(extra?.B.fouls ?? officialEvents.filter((e) => e.side === 'B' && (e.type === 'foul' || e.type === 'penalty') && e.t_ms <= tNowMs).length))}
-                {row('Cartons (J / R)', `${extra?.A.yellow ?? 0} / ${extra?.A.red ?? 0}`, `${extra?.B.yellow ?? 0} / ${extra?.B.red ?? 0}`)}
-                {row('Distance équipe', distA, distB)}
-                {row('Vitesse pointe max', topSpeed('A'), topSpeed('B'))}
-              </tbody>
-            </table>
-            <p className="mt-1 text-[11px] text-white/45">
-              Chiffres cumulés jusqu’à l’instant lu.
-              {ballSeenPct !== null && ` Ballon vu sur ${ballSeenPct} % du match : une action où le ballon n’est pas vu n’est pas comptée.`}
-              {' '}Fautes et cartons : saisis dans la console arbitre.
-            </p>
-            {!autoFull && !fullRequested && (
-              <button type="button" className="btn-ghost mt-2 w-full text-xs" onClick={() => setFullRequested(true)}>
-                Calculer corners, touches, tirs et vue 2D complète ({totalSlices} min de frise à télécharger)
-              </button>
-            )}
-            {pending && <p className="mt-1 text-[11px] text-sky-300">Calcul des statistiques détaillées… {loadedCount}/{totalSlices}</p>}
+        <div className="mt-4 space-y-3 lg:mt-0">
+          <SegmentedTabs
+            stretch
+            ariaLabel="Données du match"
+            panelPrefix="analysis-panel"
+            items={[
+              { id: 'stats', label: 'Statistiques' },
+              { id: '2d', label: 'Vue 2D' },
+              { id: 'actions', label: 'Actions', badge: actionCount },
+            ]}
+            value={tab}
+            onChange={(t) => setTab(t as DataTab)}
+          />
+
+          <div id="analysis-panel-stats" role="tabpanel" aria-labelledby="analysis-panel-tab-stats" hidden={tab !== 'stats'} className="card">
+            <StatsPanel
+              groups={statGroups}
+              teamLabelA={teamLabelA}
+              teamLabelB={teamLabelB}
+              scope={scope}
+              onScopeChange={setScope}
+              timeLabel={fmtTime(tNowMs)}
+              progress={pending ? `Calcul des corners et des tirs… ${loadedCount}/${totalSlices}` : null}
+              onComputeDetails={!autoFull && !fullRequested
+                ? { label: `Calculer les statistiques détaillées (${totalSlices} min de données à télécharger)`, run: () => setFullRequested(true) }
+                : null}
+            />
           </div>
 
-          <div className="card space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold">Vue 2D</h3>
-              <div className="flex flex-wrap gap-2">
-                <select aria-label="Filtre joueurs 2D" className="rounded-lg bg-night px-2 py-1 text-sm" value={team2d}
-                  onChange={(e) => setTeam2d(e.target.value as TeamFilter)}>
-                  <option value="all">Tous (équipes + arbitres)</option>
-                  <option value="A">Équipe A</option>
-                  <option value="B">Équipe B</option>
-                </select>
-                <select aria-label="Carte de chaleur" className="rounded-lg bg-night px-2 py-1 text-sm" value={heat}
-                  onChange={(e) => setHeat(e.target.value as HeatSelection)}>
-                  <option value="AB">Chaleur A + B</option>
-                  <option value="A">Chaleur équipe A</option>
-                  <option value="B">Chaleur équipe B</option>
-                  <option value="">Sans carte de chaleur</option>
-                </select>
-              </div>
-            </div>
-            <canvas ref={radar} width={900} height={560} className="w-full rounded-xl" />
-            {refined && (
-              <p className="text-[11px] text-white/50">
-                ● joueur · ◆ arbitre · contour jaune : gardien · point pâle : joueur momentanément masqué, position estimée
-                entre deux apparitions (au plus 8 s).
-              </p>
-            )}
-            {heat && !cov.groundMetrics && (
-              <div className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">
-                <p>Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.</p>
-                {canWrite && onRequestLandmarks && (
-                  <button
-                    type="button"
-                    onClick={onRequestLandmarks}
-                    className="rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-semibold text-black hover:brightness-110"
-                  >
-                    Poser 4 repères sur l’image
-                  </button>
-                )}
+          {/* Le canvas 2D reste monté (masqué) : la boucle de rendu y dessine en continu. */}
+          <div id="analysis-panel-2d" role="tabpanel" aria-labelledby="analysis-panel-tab-2d" hidden={tab !== '2d'} className="card space-y-3">
+            {cov.groundMetrics ? (
+              <>
+                <canvas ref={radar} width={900} height={560} className="w-full rounded-xl"
+                  aria-label="Vue 2D du terrain : position des joueurs, des arbitres et du ballon à l’instant lu" />
+                <p className="text-xs text-white/70">● joueur · ◆ arbitre · ○ gardien · point pâle : position estimée</p>
+                <div className="space-y-2">
+                  <div role="group" aria-label="Afficher" className="flex flex-wrap items-center gap-2">
+                    <span className="w-16 text-xs text-white/70">Afficher</span>
+                    {([['all', 'Tous'], ['A', teamLabelA], ['B', teamLabelB]] as const).map(([id, label]) => (
+                      <button key={id} type="button" aria-pressed={team2d === id} onClick={() => setTeam2d(id as TeamFilter)}
+                        className={`min-h-[44px] max-w-[11rem] truncate rounded-full border px-3 text-sm ${team2d === id ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/70 hover:border-pitch/60'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div role="group" aria-label="Carte de chaleur" className="flex flex-wrap items-center gap-2">
+                    <span className="w-16 text-xs text-white/70">Chaleur</span>
+                    {([['', 'Aucune'], ['AB', 'Les deux'], ['A', teamLabelA], ['B', teamLabelB]] as const).map(([id, label]) => (
+                      <button key={id || 'none'} type="button" aria-pressed={heat === id} onClick={() => setHeat(id as HeatSelection)}
+                        className={`min-h-[44px] max-w-[11rem] truncate rounded-full border px-3 text-sm ${heat === id ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/70 hover:border-pitch/60'}`}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-3 py-6 text-center text-sm text-white/80">
+                <p>La vue 2D a besoin que le terrain soit repéré.</p>
+                {canWrite && onRequestLandmarks
+                  ? <button type="button" onClick={onRequestLandmarks} className="btn-primary min-h-[44px] px-4 py-2 text-sm">Poser 4 repères</button>
+                  : <p className="text-white/70">Demande à l’organisateur de poser les repères.</p>}
               </div>
             )}
           </div>
-        </div>
-      </div>
 
-      <div className="card space-y-1">
-        <h3 className="font-semibold">Frise des événements</h3>
-        <div className="max-h-64 overflow-auto text-sm">
-          {timelineEvents.length === 0 && <p className="text-white/50">Aucun événement détecté.</p>}
-          {timelineEvents.map((e, i) => (
-            <button key={i} type="button" onClick={() => seek(e.t_ms)}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-white/5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: e.side ? teamColor(e.side) : '#9ca3af' }} />
-              <span className="tabular-nums text-white/60">{fmtTime(e.t_ms)}</span>
-              <span>
-                {EVENT_NAMES[e.type] ?? DERIVED_EVENT_NAMES[e.type] ?? e.type}{e.track_id !== null ? ` (#${e.track_id})` : ''}
-                {e.derived && <span className="ml-1 text-[11px] text-white/45">· trajectoire du ballon</span>}
-              </span>
-              <span className="ml-auto rounded-full bg-white/10 px-2 text-[11px] text-white/60">
-                {Math.round(e.confidence * 100)} %
-              </span>
-            </button>
-          ))}
+          <div id="analysis-panel-actions" role="tabpanel" aria-labelledby="analysis-panel-tab-actions" hidden={tab !== 'actions'} className="card">
+            <ActionsList items={actions} nowMs={tNowMs} teamLabelA={teamLabelA} teamLabelB={teamLabelB} onSeek={seek} />
+          </div>
         </div>
       </div>
 
