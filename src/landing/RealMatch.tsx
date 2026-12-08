@@ -92,6 +92,7 @@ const COPY = {
     splitLabel: "Curseur Brut / Suivi IA",
     badgeCal: "Terrain repéré à 100 %",
     credit: "Vidéo de démonstration : SoccerTrack v2, licence CC BY 4.0.",
+    stillOnly: "Aperçu image",
     oneVsTwoTitle: "1 téléphone aujourd’hui, 2 téléphones bientôt",
     onePhone: "1 téléphone · Plan fixe, caméra TV qui suit le ballon, vue 2D, temps forts 9:16 et suivi des actions dans le champ visible.",
     twoPhones: "2 téléphones (bientôt) · Chaque moitié du terrain filmée de près : joueurs lointains et ballon mieux vus.",
@@ -132,6 +133,7 @@ const COPY = {
     splitLabel: "Raw / AI Split",
     badgeCal: "Pitch mapped at 100%",
     credit: "Demo video: SoccerTrack v2, CC BY 4.0 licence.",
+    stillOnly: "Still preview",
     oneVsTwoTitle: "1 phone today, 2 phones soon",
     onePhone: "1 phone · Fixed wide angle, TV camera following the ball, 2D view, 9:16 highlights and action tracking in frame.",
     twoPhones: "2 phones (coming soon) · Each half of the pitch filmed up close: far players and the ball seen better.",
@@ -271,6 +273,9 @@ export function RealMatch() {
   const [split, setSplit] = useState(55);
   const [playing, setPlaying] = useState(false);
   const [timeMs, setTimeMs] = useState(2000);
+  // Vidéo absente (fichier non publié) : on montre l'image fixe sans bouton « Lire » mort.
+  const [videoMissing, setVideoMissing] = useState(false);
+  const markMissing = () => setVideoMissing(true);
   const [heatTarget, setHeatTarget] = useState<HeatTarget>("AB");
   const [radarFilter, setRadarFilter] = useState<RadarFilter>("all");
 
@@ -482,14 +487,20 @@ export function RealMatch() {
             <div className="p-4 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={togglePlay}
-                    className="inline-flex min-h-9 items-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white"
-                  >
-                    {playing ? <Pause className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
-                    {playing ? c.pause : c.play}
-                  </button>
+                  {videoMissing ? (
+                    <span className="inline-flex min-h-9 items-center rounded-full border border-white/20 px-4 text-xs font-semibold text-white/80">
+                      {c.stillOnly}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={togglePlay}
+                      className="inline-flex min-h-9 items-center gap-2 rounded-full bg-primary px-4 text-xs font-semibold text-white"
+                    >
+                      {playing ? <Pause className="size-3.5" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
+                      {playing ? c.pause : c.play}
+                    </button>
+                  )}
                   {(
                     [
                       ["follow", c.modeFollow],
@@ -542,7 +553,7 @@ export function RealMatch() {
                     className="absolute inset-0 size-full object-contain"
                   >
                     {LANDING_MEDIA["demo-raw"].mp4 ? (
-                      <source src={LANDING_MEDIA["demo-raw"].mp4} type="video/mp4" />
+                      <source onError={markMissing} src={LANDING_MEDIA["demo-raw"].mp4} type="video/mp4" />
                     ) : null}
                   </video>
                   <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${100 - split}%)` }}>
@@ -556,7 +567,7 @@ export function RealMatch() {
                       className="absolute inset-0 size-full object-contain"
                     >
                       {LANDING_MEDIA["demo-tracked"].mp4 ? (
-                        <source src={LANDING_MEDIA["demo-tracked"].mp4} type="video/mp4" />
+                        <source onError={markMissing} src={LANDING_MEDIA["demo-tracked"].mp4} type="video/mp4" />
                       ) : null}
                     </video>
                   </div>
@@ -590,7 +601,7 @@ export function RealMatch() {
                     // Le redressement panoramique laisse des coins noirs à droite : léger zoom ancré à gauche pour les masquer.
                     className={cn("size-full", videoMode === "follow" ? "origin-left scale-[1.18] object-cover" : "object-contain")}
                   >
-                    {singleAsset.mp4 ? <source src={singleAsset.mp4} type="video/mp4" /> : null}
+                    {singleAsset.mp4 ? <source onError={markMissing} src={singleAsset.mp4} type="video/mp4" /> : null}
                   </video>
                 </div>
               )}
@@ -625,7 +636,7 @@ export function RealMatch() {
                     className="size-full object-cover"
                   >
                     {LANDING_MEDIA["demo-follow"].mp4 ? (
-                      <source src={LANDING_MEDIA["demo-follow"].mp4} type="video/mp4" />
+                      <source onError={markMissing} src={LANDING_MEDIA["demo-follow"].mp4} type="video/mp4" />
                     ) : null}
                   </video>
                 </div>

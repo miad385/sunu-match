@@ -27,8 +27,20 @@ const videoModules = import.meta.glob(
   },
 ) as Record<string, string>;
 
+/**
+ * Les .mp4 sont exclus de Git : un déploiement fait depuis un poste qui ne les a
+ * pas les perdait (vidéos de l'accueil muettes). On les sert donc aussi depuis un
+ * dossier public en ligne (bucket Supabase `landing-media`, ou VITE_LANDING_MEDIA_URL).
+ * Si le fichier manque aussi en ligne, la vitrine affiche l'image fixe (voir RealMatch).
+ */
+const REMOTE_MEDIA_BASE: string | undefined =
+  (import.meta.env.VITE_LANDING_MEDIA_URL as string | undefined) ||
+  (import.meta.env.VITE_SUPABASE_URL
+    ? `${String(import.meta.env.VITE_SUPABASE_URL).replace(/\/$/, "")}/storage/v1/object/public/landing-media`
+    : undefined);
+
 function resolveMp4(stem: string): string | undefined {
-  return videoModules[`./assets/media/${stem}.mp4`];
+  return videoModules[`./assets/media/${stem}.mp4`] ?? (REMOTE_MEDIA_BASE ? `${REMOTE_MEDIA_BASE}/${stem}.mp4` : undefined);
 }
 
 export const LANDING_MEDIA = {
