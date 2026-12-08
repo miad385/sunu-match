@@ -1,5 +1,12 @@
 # PASSATION — le bâton du relais
 
+## 08/12/2026 (soir, suite) — Vidéos de démo versionnées + mode 2 téléphones (Claude)
+
+- **Vidéos de l'accueil** : les 6 mp4 étaient sur le PC de Miad ; ré-encodés (41 → 8,5 Mo) et versionnés par exception dans `.gitignore`. Tout déploiement les embarque. Migration 0033 et redéploiement de `dispatch-runpod` toujours en attente d'un accord explicite (refusés par le garde-fou).
+- **Mode 2 téléphones** (ADR 010) : `worker/src/eav/stitch.py` + `tests/test_stitch.py` (4 tests). Prouvé sur le test réel de Miad (`OneDrive\Desktop\SUNU MATCH\2 telephone mode`) : synchro audio 0,734 s (confiance 0,50), ordre gauche/droite trouvé, 4K 60 i/s retourné + 1024×576 30 i/s assemblés sans bord noir ni scintillement, version suivie 16:9. Résultats dans `Downloads\sunu-2tel-work` (panorama.mp4, suivi.mp4, rig.json).
+- **Usage** : `python -m eav.stitch gauche.mp4 droite.mp4 --out sortie/` (ordre indifférent).
+- **Suite** : téléversement double dans « Nouveau match », tâche `stitch` dans le worker RunPod, remap ffmpeg/GPU pour 90 min en 4K, contrôle de dérive si un téléphone bouge.
+
 ## 08/12/2026 (soir) — Vidéos de démo, inscription guidée multi-rôles, préparation alpha (Claude)
 
 - **Vidéos de l'accueil** : cause trouvée, les mp4 de démo sont ignorés par git, le bundle déployé n'en contient aucun. `landing/media.ts` lit désormais le bucket public Supabase `landing-media` (ou `VITE_LANDING_MEDIA_URL`) ; sans vidéo, la démo affiche « Aperçu image » au lieu d'un bouton mort. Migration `0033_landing_media_bucket.sql` **écrite, non appliquée** (le garde-fou a refusé l'écriture en production sans accord explicite de Miad). `scripts/retrouver-videos-accueil.ps1` retrouve les 6 mp4 sur le PC.
