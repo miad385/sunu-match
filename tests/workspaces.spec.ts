@@ -105,3 +105,14 @@ describe('« À faire maintenant »', () => {
     expect(pickNextAction('player', base, d)).toBeNull()
   })
 })
+
+import { convocationText } from '../src/services/dashboardService'
+
+describe('convocation', () => {
+  it('contient les équipes, l’heure et le lien du match', () => {
+    const t = convocationText({ home: 'Yakaar', away: 'Gorée', kickoff_at: '2026-12-13T16:30:00Z' }, 'https://x.app', 'm9')
+    expect(t).toContain('Yakaar – Gorée')
+    expect(t).toContain('https://x.app/match/m9')
+    expect(convocationText({ home: 'A', away: 'B', kickoff_at: null }, 'o', 'm')).toContain('date à confirmer')
+  })
+})

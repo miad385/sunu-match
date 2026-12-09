@@ -1,5 +1,12 @@
 # PASSATION — le bâton du relais
 
+## 09/12/2026 (matin) — Effectif du coach, page publique de compétition, convocations (Claude)
+
+- **Coach** : `/effectif` (stats de saison par joueur, membres sans match et invités inclus, tri par colonne avec `aria-sort`, comparaison de deux joueurs en barres, export CSV « ; » pour Excel), `squadLines` / `sortSquad` / `squadCsv` testés. Rubrique « Effectif et comparaisons » dans l’espace Coach.
+- **Organisateur** : **migration 0038 appliquée** — `public_competition(slug)` (anon) : classement, résultats et matchs à venir des compétitions publiques, aucun nom de joueur ni d’arbitre, seuls les matchs publics. Page `/c/<slug>` (sans compte) et bloc « Page publique » dans la compétition (rendre publique / privée, copier, WhatsApp).
+- **Responsable / coach** : bloc « Prochain match » avec « Convoquer sur WhatsApp » (`convocationText`).
+- Les vidéos de test terrain ne sont pas encore faites : le travail sur le mode 2 téléphones reste en attente.
+
 ## 09/12/2026 (2 h 30) — Console super admin dans la coque, « Mes stats » (Claude)
 
 - **Super admin** : la console suit la même logique que les autres espaces. Menu latéral par section, une URL chacune : `/admin` (vue d’ensemble), `/admin/file-gpu`, `/admin/matchs`, `/admin/clients-alpha`, `/admin/utilisateurs`, `/admin/roles`, `/admin/audit` (`ADMIN_SECTIONS` dans `routes/Admin.tsx`). Vue d’ensemble : « À faire maintenant » (`adminNextAction` : échecs 24 h, analyses en attente du PC, file chargée), tuiles de santé, raccourcis, et « Mes autres espaces » (le super admin garde ses rôles métier, ouverts sans le mode admin). Bannière super admin masquée dans la console (le mode admin est dans l’en-tête).

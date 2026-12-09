@@ -15,7 +15,7 @@ import { useWorkspace } from '../components/shell/AppShell'
 import { fetchDesignations, fetchInbox, inboxBadge, respondDesignation, type Designation } from '../services/ecosystemService'
 import {
   MATCH_STATUS, canManageTeam, followedTeams, matchesWithoutReferee, myCompetitions, myTeams, nextMatch, pickNextAction,
-  recentMatches, teamInviteText, type CompetitionCard, type ManagedTeam, type MatchCard, type NextAction,
+  recentMatches, teamInviteText, convocationText, type CompetitionCard, type ManagedTeam, type MatchCard, type NextAction,
 } from '../services/dashboardService'
 
 interface Hero { title: string; text: string; cta: { label: string; to: string; icon: typeof Plus } }
@@ -184,6 +184,7 @@ export default function WorkspaceHome() {
   const [comps, setComps] = useState<CompetitionCard[] | null>(null)
   const [pending, setPending] = useState(0)
   const [todo, setTodo] = useState<NextAction | null | undefined>(undefined)
+  const [upcoming, setUpcoming] = useState<MatchCard | null>(null)
   const uid = session?.user.id
 
   useEffect(() => {
@@ -198,6 +199,7 @@ export default function WorkspaceHome() {
         id === 'organizer' ? myCompetitions(uid) : Promise.resolve([]),
       ])
       setPending(inboxBadge(inbox))
+      setUpcoming(next)
       const noRef = id === 'organizer' ? await matchesWithoutReferee(comps.map((c) => c.id)) : []
       setTodo(pickNextAction(id, { invitations: inbox.invitations, toReview: inbox.to_review.length, designations: desig, next, noReferee: noRef }, when))
     })()
@@ -245,6 +247,21 @@ export default function WorkspaceHome() {
           <span className="flex-1 text-sm font-medium text-ink">{pending} demande{pending > 1 ? 's' : ''} ou invitation{pending > 1 ? 's' : ''} en attente</span>
           <ArrowRight className="h-4 w-4 text-ink/60" aria-hidden />
         </Link>
+      )}
+
+      {(id === 'team_manager' || id === 'coach') && upcoming && (
+        <Section title="Prochain match">
+          <div className="card flex flex-wrap items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-ink">{upcoming.home} – {upcoming.away}</p>
+              <p className="text-sm text-ink/60">{when(upcoming.kickoff_at)}</p>
+            </div>
+            <a href={`https://wa.me/?text=${encodeURIComponent(convocationText(upcoming, window.location.origin, upcoming.id))}`} target="_blank" rel="noreferrer" className="btn-primary min-h-[44px] px-4 text-sm">
+              <Share2 className="h-4 w-4" aria-hidden /> Convoquer sur WhatsApp
+            </a>
+            <Link to={`/match/${upcoming.id}`} className="btn-ghost min-h-[44px] px-4 text-sm">Fiche du match</Link>
+          </div>
+        </Section>
       )}
 
       {id === 'referee' && <Section title="Matchs à arbitrer"><Designations /></Section>}

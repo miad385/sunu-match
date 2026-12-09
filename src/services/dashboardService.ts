@@ -226,3 +226,12 @@ export function pickNextAction(space: string, ctx: {
   }
   return null
 }
+
+/** Message de convocation WhatsApp pour un match (responsable d'équipe). */
+export function convocationText(m: { home: string; away: string; kickoff_at: string | null }, origin: string, matchId: string): string {
+  const d = m.kickoff_at ? new Date(m.kickoff_at) : null
+  const when = d
+    ? `${d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+    : 'date à confirmer'
+  return `Convocation : ${m.home} – ${m.away}, ${when}. Rendez-vous 45 min avant. Confirme ta présence en répondant à ce message. Fiche du match : ${origin}/match/${matchId}`
+}
