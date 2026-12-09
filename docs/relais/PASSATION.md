@@ -1,5 +1,14 @@
 # PASSATION — le bâton du relais
 
+## 09/12/2026 (11 h) — Audit QA, sécurité et stabilité (Claude Code, gardien)
+
+- Rapport complet : `docs/qa/AUDIT-2026-12-09.md` — verdict **Prêt avec réserves** (alpha privée).
+- **CI GitHub rouge depuis ≥ 20 commits** (web, worker, secrets) : lint, import du client Supabase sans `.env`, faux positif gitleaks et ruff corrigés sur `claude/compassionate-newton-ovs8xd` (`bcc5610`). Vitest 183 verts / 0 échec (304 collectés), test ajouté `tests/supabase-client.spec.ts`. **À fusionner dans `main`** (Miad).
+- Reste rouge : `test_membership_precision_recall` (0,959 < 0,97), antérieur aux lots 7 (E-057).
+- Sécurité : aucun secret dans tout l'historique ni dans le bundle ; code des 3 edge functions en production identique au dépôt ; RLS active partout ; gate GPU (droits + liste alpha à 2 entrées + 3/jour) vérifié dans le code.
+- **En attente de Miad** : brouillon `supabase/_brouillons/0039_profiles_public_age_inconnu.sql` (E-058, profils d'âge inconnu exposés sans compte) ; nettoyage de 30 comptes de test en production (E-059).
+- Claude a désormais un accès en lecture au projet Supabase via le connecteur (E-054 levé pour la lecture).
+
 ## 09/12/2026 (9 h) — Refonte de la page d'accueil publique (Claude)
 
 - **Nouvelle section « Pour qui »** (`landing/Platform.tsx`, ancre `#pour-qui`, lien dans l’en-tête) : onglets accessibles (flèches, Début/Fin) pour 9 rôles ; à gauche titre + 3 bénéfices + « Ouvrir mon espace », à droite un aperçu stylisé de l’espace (barre latérale, « À faire maintenant », 3 tuiles, libellé « Illustration »). Bandeau des liens de l’écosystème (codes d’équipe, invitations, accord parental, désignations, page publique, contacts tracés).
