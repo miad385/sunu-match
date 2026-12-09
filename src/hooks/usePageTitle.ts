@@ -19,6 +19,7 @@ export function routeTitle(pathname: string, loggedIn: boolean): string | null {
   if (pathname === '/matchs') return 'Mes matchs'
   if (pathname.startsWith('/demandes')) return 'Demandes'
   if (pathname.startsWith('/materiel')) return 'Matériel et placement'
+  if (pathname.startsWith('/mes-stats')) return 'Mes stats'
   if (pathname.startsWith('/e/')) return 'Tableau de bord'
   if (pathname === '/match/nouveau') return 'Nouveau match'
   if (/^\/match\/[^/]+\/rapport$/.test(pathname)) return 'Rapport de match'

@@ -20,7 +20,7 @@ export interface NavItem {
 
 export type NavIcon =
   | 'home' | 'matches' | 'plus' | 'users' | 'inbox' | 'search' | 'trophy' | 'flag'
-  | 'video' | 'building' | 'heart' | 'user' | 'shield' | 'share' | 'clipboard' | 'ruler' | 'cpu' | 'usercog'
+  | 'video' | 'building' | 'heart' | 'user' | 'shield' | 'share' | 'clipboard' | 'ruler' | 'cpu' | 'usercog' | 'chart'
 
 export interface Workspace {
   id: WorkspaceId
@@ -43,7 +43,7 @@ export const WORKSPACES: Record<WorkspaceId, Workspace> = {
   },
   player: {
     id: 'player', label: 'Joueur', hint: 'Mes matchs, mes stats, mon équipe',
-    nav: [HOME('player'), { to: '/matchs', label: 'Mes matchs', short: 'Matchs', icon: 'matches' },
+    nav: [HOME('player'), { to: '/mes-stats', label: 'Mes stats', short: 'Stats', icon: 'chart' }, { to: '/matchs', label: 'Mes matchs', short: 'Matchs', icon: 'matches' },
       { to: '/demandes?onglet=rejoindre', label: 'Rejoindre une équipe', short: 'Rejoindre', icon: 'search' }, INBOX,
       { to: '/profil', label: 'Ma carte sportive', short: 'Profil', icon: 'user' }],
   },

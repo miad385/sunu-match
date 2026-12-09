@@ -35,6 +35,7 @@ import { readLastWorkspace } from './lib/workspaces'
 const WorkspaceHome = lazy(() => import('./routes/WorkspaceHome'))
 const Requests = lazy(() => import('./routes/Requests'))
 const Equipment = lazy(() => import('./routes/Equipment'))
+const MyStats = lazy(() => import('./routes/MyStats'))
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
@@ -236,6 +237,7 @@ export default function App() {
         <Route path="/matchs" element={<Protected offline><Home /></Protected>} />
         <Route path="/demandes" element={<Protected><Requests /></Protected>} />
         <Route path="/materiel" element={<Equipment />} />
+        <Route path="/mes-stats" element={<Protected><MyStats /></Protected>} />
         <Route path="/login" element={<Login />} />
         <Route path="/complexes/nouveau" element={<Protected><VenueMap /></Protected>} />
         <Route path="/match/nouveau" element={<Protected offline><NewMatch /></Protected>} />

@@ -1,5 +1,10 @@
 # PASSATION — le bâton du relais
 
+## 09/12/2026 (2 h 30) — Console super admin dans la coque, « Mes stats » (Claude)
+
+- **Super admin** : la console suit la même logique que les autres espaces. Menu latéral par section, une URL chacune : `/admin` (vue d’ensemble), `/admin/file-gpu`, `/admin/matchs`, `/admin/clients-alpha`, `/admin/utilisateurs`, `/admin/roles`, `/admin/audit` (`ADMIN_SECTIONS` dans `routes/Admin.tsx`). Vue d’ensemble : « À faire maintenant » (`adminNextAction` : échecs 24 h, analyses en attente du PC, file chargée), tuiles de santé, raccourcis, et « Mes autres espaces » (le super admin garde ses rôles métier, ouverts sans le mode admin). Bannière super admin masquée dans la console (le mode admin est dans l’en-tête).
+- **Joueur** : page `/mes-stats` (totaux, ratios, distance par 90 min, vitesse max, fiabilité pondérée par les minutes, détail par match), `lib/playerStats.ts` testé ; rubrique « Mes stats » dans l’espace Joueur.
+
 ## 09/12/2026 (2 h) — Appairage, « À faire maintenant », recruteurs, accord parental (Claude)
 
 - **Appairage des 2 téléphones** (`components/capture/DuoLink.tsx`) : canal Supabase Realtime `duo:<match>` (diffusion, rien stocké ; vérifié entre deux clients). Chaque téléphone annonce sa moitié, envoie une miniature 160 × 90 toutes les 3 s ; `lib/duoOverlap.ts` estime la zone commune (corrélation de gradients, tests synthétiques) et conseille ; le téléphone 1 démarre et arrête les deux enregistrements. Sans réseau : filmer quand même.
