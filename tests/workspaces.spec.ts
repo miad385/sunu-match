@@ -1,0 +1,78 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+
+// Environnement Node : petit stockage en mémoire à la place de localStorage.
+const store = new Map<string, string>()
+globalThis.localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => { store.set(k, String(v)) },
+  removeItem: (k: string) => { store.delete(k) },
+  clear: () => store.clear(),
+  key: () => null,
+  length: 0,
+} as Storage
+import {
+  WORKSPACES, activeNavTo, availableWorkspaces, bottomNav, isWorkspaceId, pickWorkspace, rememberWorkspace,
+} from '../src/lib/workspaces'
+import { inboxBadge, normalizeInbox } from '../src/services/ecosystemService'
+import { teamInviteText } from '../src/services/dashboardService'
+
+describe('espaces par rôle', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('propose « Mon espace » sans rôle, la console en plus pour le super admin', () => {
+    expect(availableWorkspaces([], false)).toEqual(['general'])
+    expect(availableWorkspaces(['coach', 'referee'], true)).toEqual(['coach', 'referee', 'admin'])
+  })
+
+  it('choisit l’espace demandé s’il est permis, sinon le dernier, sinon le premier', () => {
+    const av = availableWorkspaces(['coach', 'referee'], false)
+    expect(pickWorkspace(av, 'referee')).toBe('referee')
+    expect(pickWorkspace(av, 'admin')).toBe('coach')
+    rememberWorkspace('referee')
+    expect(pickWorkspace(av, null)).toBe('referee')
+    expect(pickWorkspace(av, 'inconnu')).toBe('referee')
+  })
+
+  it('reconnaît les identifiants d’espace', () => {
+    expect(isWorkspaceId('organizer')).toBe(true)
+    expect(isWorkspaceId('toString')).toBe(false)
+    expect(isWorkspaceId(42)).toBe(false)
+  })
+
+  it('chaque espace a un accueil, la boîte de réception et au plus 7 rubriques', () => {
+    for (const ws of Object.values(WORKSPACES)) {
+      expect(ws.nav.length).toBeLessThanOrEqual(7)
+      expect(ws.nav.some((n) => n.inbox)).toBe(true)
+    }
+  })
+
+  it('sélectionne la rubrique la plus précise, sans tenir compte de la requête', () => {
+    const nav = WORKSPACES.player.nav
+    expect(activeNavTo(nav, '/demandes')).toBe('/demandes')
+    expect(activeNavTo(nav, '/e/player')).toBe('/e/player')
+    expect(activeNavTo(nav, '/demandes', '?onglet=rejoindre')).toBe('/demandes?onglet=rejoindre')
+    expect(activeNavTo(nav, '/match/123')).toBeNull()
+  })
+
+  it('barre du bas : 4 rubriques, le reste dans « Plus »', () => {
+    const { main, more } = bottomNav(WORKSPACES.team_manager.nav)
+    expect(main).toHaveLength(4)
+    expect(main.length + more.length).toBe(WORKSPACES.team_manager.nav.length)
+  })
+})
+
+describe('boîte de réception', () => {
+  it('normalise une réponse incomplète', () => {
+    expect(normalizeInbox(null)).toEqual({ invitations: [], my_requests: [], to_review: [] })
+    expect(normalizeInbox({ invitations: 'x' }).invitations).toEqual([])
+  })
+
+  it('compte ce qui attend une action (invitations + demandes à valider)', () => {
+    const inbox = normalizeInbox({ invitations: [{}, {}], to_review: [{}], my_requests: [{}, {}, {}] })
+    expect(inboxBadge(inbox)).toBe(3)
+  })
+
+  it('message d’invitation WhatsApp avec le code', () => {
+    expect(teamInviteText('ASC Yakaar', 'AB12CD', 'https://x.app')).toContain('AB12CD')
+  })
+})
