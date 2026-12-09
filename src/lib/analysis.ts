@@ -92,6 +92,8 @@ export interface TimelineRow {
   b?: [number, number, number, number, number, TeamLabel][]
   o?: [number, number, number, number]
   om?: [number, number]
+  /** Ballon en l'air : `om` est alors sa trace au sol reconstruite. */
+  oa?: 1
   p?: Record<string, [number, number]>
   k?: number
 }

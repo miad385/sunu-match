@@ -89,6 +89,12 @@ function getR2Config() {
 }
 
 const MAX_WEB_BYTES = 400_000
+/** Budget de détection d'une tâche RunPod (s) ; au-delà, pause et reprise automatique. */
+const RUN_BUDGET_S = 12_600
+/** Durée de validité des URL d'envoi : couvre une tâche entière (5 h) avec marge. */
+const URL_TTL_S = 21_600
+/** Reprises automatiques au plus par analyse (garde-fou de dépense). */
+const MAX_CONTINUATIONS = 4
 const MAX_ZIP_BYTES = 8_000_000
 
 async function publishRunpodOutput(opts: {
@@ -195,14 +201,14 @@ function safeEqualHex(a: string, b: string): boolean {
 
 /**
  * QA-09 : temps GPU facturé (s) et coût estimé en centimes de dollar, d'après `executionTime`
- * (ms) renvoyé par RunPod. Tarif par défaut : 0,00031 $/s (GPU 24 Go en serverless flex),
+ * (ms) renvoyé par RunPod. Tarif par défaut : 0,000208 $/s (GPU 24 Go RunPod, 0,75 $/h constaté le 09/12/2026),
  * à ajuster avec SUNU_GPU_USD_PER_SECOND. Rien n'est écrit si RunPod ne donne pas la durée.
  */
 export function gpuUsage(executionMs: unknown, usdPerSecond?: string | null): { gpu_seconds?: number; cost_cents?: number } {
   const ms = Number(executionMs)
   if (!Number.isFinite(ms) || ms <= 0) return {}
   const rate = Number(usdPerSecond)
-  const perSecond = Number.isFinite(rate) && rate > 0 ? rate : 0.00031
+  const perSecond = Number.isFinite(rate) && rate > 0 ? rate : 0.000208
   const seconds = Math.round(ms / 10) / 100
   return { gpu_seconds: seconds, cost_cents: Math.round(seconds * perSecond * 100 * 10000) / 10000 }
 }
@@ -351,7 +357,17 @@ Deno.serve(async (req) => {
 
     const serviceClient = createClient(supabaseUrl, serviceKey)
 
-    if (action === 'dispatch') {
+    /**
+     * Soumet (ou poursuit) une analyse sur RunPod. `continuation` > 0 : reprise automatique
+     * d'un match long après une pause au budget de temps (point de reprise sur R2).
+     */
+    const startRun = async (
+      jobId: number,
+      requestedSampleFps: 5 | 10,
+      tilesRequireRoi: boolean,
+      resume: boolean,
+      continuation: number,
+    ): Promise<Response> => {
       const { data: claims, error: claimErr } = await serviceClient.rpc('claim_runpod_dispatch', { p_job_id: jobId })
       if (claimErr) return json({ error: claimErr.message }, claimErr.code === 'P0002' ? 404 : 500)
       const claim = (Array.isArray(claims) ? claims[0] : claims) as {
@@ -519,10 +535,14 @@ Deno.serve(async (req) => {
         landmarks: landmarks.length ? landmarks : null,
         roi: true,
         tiles: true,
-        tiles_require_roi: typeof bodyPayload?.tilesRequireRoi === 'boolean' ? bodyPayload.tilesRequireRoi : true,
+        tiles_require_roi: tilesRequireRoi,
         tile_every: highPrecision ? 2 : 3,
         batch_size: highPrecision ? 8 : 4,
         reference_ms: recCal?.reference_ms ?? cal?.reference_ms ?? 0,
+        // Matchs longs : détection bornée à 3 h 30 par tâche, point de reprise toutes les 10 min.
+        time_budget_s: RUN_BUDGET_S,
+        checkpoint_every_s: 600,
+        resume,
         pitch: match?.pitch_profiles ?? {},
         match_format: match?.format ?? '11v11',
       }
@@ -537,14 +557,25 @@ Deno.serve(async (req) => {
           secretKey: r2.secretKey,
           bucket: r2.outputBucket,
           key: attemptPrefix + name,
+          expiresSec: URL_TTL_S, // l'envoi final arrive jusqu'à 5 h après le départ
         })
       }
+      // Point de reprise : même clé pour toutes les tentatives de cette tâche.
+      const checkpointKey = `netlify/jobs/${jobId}/checkpoint.json.gz`
+      putUrls['checkpoint.json.gz'] = await presignR2({
+        method: 'PUT', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
+        bucket: r2.outputBucket, key: checkpointKey, expiresSec: URL_TTL_S,
+      })
+      const checkpointUrl = await presignR2({
+        method: 'GET', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
+        bucket: r2.outputBucket, key: checkpointKey, expiresSec: 3600,
+      })
 
       if (sourceUrlB && panoramaKey) {
         // Le panoramique rejoint les vidéos du match (lisible via presign-r2-upload « get »).
         putUrls['panorama.mp4'] = await presignR2({
           method: 'PUT', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
-          bucket: r2.inputBucket, key: panoramaKey,
+          bucket: r2.inputBucket, key: panoramaKey, expiresSec: URL_TTL_S,
         })
       }
 
@@ -559,11 +590,12 @@ Deno.serve(async (req) => {
         },
         body: JSON.stringify({
           input: {
-            version: 1, source_url: sourceUrl, options, put_urls: putUrls,
+            version: 1, source_url: sourceUrl, options, put_urls: putUrls, checkpoint_url: checkpointUrl,
             ...(sourceUrlB ? { source_url_b: sourceUrlB } : {}),
           },
           webhook: webhookUrl,
-          policy: { executionTimeout: 14_400_000, ttl: 18_000_000 },
+          // 5 h au plus par tâche (détection bornée à 3 h 30 + suivi, statistiques, envois).
+          policy: { executionTimeout: 18_000_000, ttl: 21_600_000 },
         }),
       })
       const rpRaw = await rpRes.text()
@@ -595,7 +627,8 @@ Deno.serve(async (req) => {
           error: null,
           started_at: new Date().toISOString(),
           finished_at: null,
-          locked_until: new Date(Date.now() + 4 * 3600_000).toISOString(),
+          locked_until: new Date(Date.now() + 6 * 3600_000).toISOString(),
+          payload: { sample_fps: requestedSampleFps, tiles_require_roi: tilesRequireRoi, continuation },
         })
         .eq('id', jobId)
 
@@ -608,13 +641,31 @@ Deno.serve(async (req) => {
       })
     }
 
+    if (action === 'dispatch') {
+      const { data: prev } = await serviceClient.from('jobs').select('status').eq('id', jobId).maybeSingle()
+      // Relance après un échec : on repart du point de reprise s'il existe ; après une
+      // analyse terminée (moteur amélioré, autres réglages), on repart de zéro.
+      const resume = (prev as { status?: string } | null)?.status !== 'done'
+      const tiles = typeof bodyPayload?.tilesRequireRoi === 'boolean' ? bodyPayload.tilesRequireRoi : true
+      return await startRun(jobId, requestedSampleFps, tiles, resume, 0)
+    }
+
     // action === 'poll'
     const { data: job, error: jobErr } = await serviceClient
       .from('jobs')
-      .select('id, match_id, recording_id, attempts, status')
+      .select('id, match_id, recording_id, attempts, status, gpu_seconds, cost_cents, payload')
       .eq('id', jobId)
       .maybeSingle()
     if (jobErr || !job) return json({ error: jobErr?.message || `Tâche #${jobId} introuvable` }, 404)
+    // Coût cumulé de la tâche : une analyse longue enchaîne plusieurs passages RunPod.
+    const addUsage = (executionMs: unknown) => {
+      const u = gpuUsage(executionMs, Deno.env.get('SUNU_GPU_USD_PER_SECOND'))
+      if (u.gpu_seconds === undefined) return {}
+      return {
+        gpu_seconds: Math.round((Number(job.gpu_seconds || 0) + u.gpu_seconds) * 100) / 100,
+        cost_cents: Math.round((Number(job.cost_cents || 0) + (u.cost_cents ?? 0)) * 10000) / 10000,
+      }
+    }
 
     const { data: disp } = await serviceClient
       .from('runpod_dispatch')
@@ -643,12 +694,62 @@ Deno.serve(async (req) => {
       /** Durée d'exécution facturée par RunPod (ms) et attente en file (ms). */
       executionTime?: number
       delayTime?: number
+      output?: {
+        partial?: boolean
+        error?: string
+        progress?: { ratio?: number; last_frame?: number; total_frames?: number }
+      }
     }
     if (!stRes.ok || !stJson.status) {
       return json({ error: `Statut RunPod indisponible (${stRes.status})`, remoteId }, 502)
     }
 
     const attemptPrefix = `netlify/jobs/${job.id}/${Number(job.attempts || 0)}/`
+
+    if (stJson.status === 'COMPLETED' && stJson.output?.error && job.status !== 'done') {
+      // Le worker a refusé proprement (source trop lourde, URL invalide…) : échec lisible.
+      const errMsg = `Analyse refusée par le worker : ${String(stJson.output.error).slice(0, 160)}`
+      await serviceClient.from('jobs')
+        .update({ status: 'failed', error: errMsg, finished_at: new Date().toISOString(), ...addUsage(stJson.executionTime) })
+        .eq('id', job.id).eq('status', 'running')
+      return json({ ok: false, jobId: job.id, remoteId, runpodStatus: 'COMPLETED', jobStatus: 'failed', error: errMsg })
+    }
+
+    if (stJson.status === 'COMPLETED' && stJson.output?.partial) {
+      // Match long : le worker a fait une pause au budget de temps et déposé son point
+      // de reprise sur R2. On relance aussitôt la suite, sans repartir de zéro.
+      const payload = (job.payload ?? {}) as { sample_fps?: number; tiles_require_roi?: boolean; continuation?: number }
+      const continuation = Number(payload.continuation || 0) + 1
+      const usage = addUsage(stJson.executionTime)
+      const maxCents = Number(Deno.env.get('SUNU_MAX_JOB_COST_CENTS') ?? 1500) || 1500
+      const ratio = Math.round(Number(stJson.output.progress?.ratio ?? 0) * 100)
+      const overBudget = Number(usage.cost_cents ?? job.cost_cents ?? 0) >= maxCents
+      if (continuation > MAX_CONTINUATIONS || overBudget) {
+        const errMsg = overBudget
+          ? `Plafond de coût atteint (${(maxCents / 100).toFixed(2)} $ HT) à ${ratio} % : relance manuelle possible, elle reprendra au même endroit.`
+          : `Trop de reprises automatiques (${MAX_CONTINUATIONS}) à ${ratio} % : relance manuelle possible, elle reprendra au même endroit.`
+        await serviceClient.from('jobs')
+          .update({ status: 'failed', error: errMsg, finished_at: new Date().toISOString(), ...usage })
+          .eq('id', job.id).eq('status', 'running')
+        return json({ ok: false, jobId: job.id, remoteId, runpodStatus: 'PARTIAL', jobStatus: 'failed', error: errMsg })
+      }
+      // Une seule reprise même si le webhook et le navigateur interrogent en même temps.
+      const { data: won } = await serviceClient.from('jobs')
+        .update({ status: 'failed', error: `Reprise automatique ${continuation} à ${ratio} %`, ...usage })
+        .eq('id', job.id).eq('status', 'running').select('id')
+      if (!won || !won.length) {
+        return json({ ok: true, jobId: job.id, remoteId, runpodStatus: 'PARTIAL', jobStatus: job.status })
+      }
+      const sampleFps: 5 | 10 = payload.sample_fps === 10 ? 10 : 5
+      const next = await startRun(job.id, sampleFps, payload.tiles_require_roi !== false, true, continuation)
+      if (!next.ok) {
+        await serviceClient.from('jobs')
+          .update({ error: `Reprise automatique impossible à ${ratio} % : relance manuelle.` })
+          .eq('id', job.id).eq('status', 'failed')
+      }
+      return json({ ok: next.ok, jobId: job.id, remoteId, runpodStatus: 'PARTIAL', jobStatus: next.ok ? 'running' : 'failed',
+                    progress: ratio, continuation })
+    }
 
     if (stJson.status === 'COMPLETED') {
       if (job.status !== 'done') {
@@ -663,7 +764,7 @@ Deno.serve(async (req) => {
         await serviceClient.from('recordings').update({ status: 'ready' }).eq('id', job.recording_id)
         // QA-09 : temps GPU réellement facturé par RunPod et coût estimé (centimes USD),
         // pour vérifier le coût par match. Tarif par seconde réglable : SUNU_GPU_USD_PER_SECOND.
-        const usage = gpuUsage(stJson.executionTime, Deno.env.get('SUNU_GPU_USD_PER_SECOND'))
+        const usage = addUsage(stJson.executionTime)
         await serviceClient
           .from('jobs')
           .update({ status: 'done', error: null, finished_at: new Date().toISOString(), ...usage })
@@ -679,7 +780,7 @@ Deno.serve(async (req) => {
           .from('jobs')
           .update({
             status: 'failed', error: errMsg, finished_at: new Date().toISOString(),
-            ...gpuUsage(stJson.executionTime, Deno.env.get('SUNU_GPU_USD_PER_SECOND')),
+            ...addUsage(stJson.executionTime),
           })
           .eq('id', job.id)
       }

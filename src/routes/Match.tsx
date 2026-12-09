@@ -1,3 +1,4 @@
+import { runpodNeedsReload } from '../lib/runpodStatus'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getEnginePreference, requestCloudAnalysis, setEnginePreference } from '../lib/cloudDispatch'
@@ -131,6 +132,12 @@ export default function MatchPage() {
     }
   }, [match])
 
+  // Statut RunPod affiché : effacé dès que la tâche n'est plus en cours (sinon
+  // « IN_PROGRESS » restait affiché sous une analyse interrompue, #634).
+  useEffect(() => {
+    if (detectJob?.status !== 'running') setRunpodStatus((prev) => (prev && prev.ok ? null : prev))
+  }, [detectJob?.status])
+
   // Synchronisation automatique du statut RunPod lorsque le calcul distant est actif
   // (tout responsable du match ; le webhook serveur finalise aussi app fermée).
   useEffect(() => {
@@ -145,7 +152,7 @@ export default function MatchPage() {
         .then((res) => {
           if (!active) return
           setRunpodStatus({ ok: res.ok, text: res.message, jobId })
-          if (res.runpodStatus === 'COMPLETED' || res.runpodStatus === 'FAILED') void reload()
+          if (runpodNeedsReload(res.runpodStatus, res.ok)) void reload()
         })
         .catch(() => undefined)
     }, 15_000)
@@ -473,7 +480,7 @@ export default function MatchPage() {
                             .then(({ pollRunpodJob }) => pollRunpodJob(targetJob))
                             .then((res) => {
                               setRunpodStatus({ ok: res.ok, text: res.message, jobId: res.jobId })
-                              if (res.runpodStatus === 'COMPLETED' || res.runpodStatus === 'FAILED') void reload()
+                              if (runpodNeedsReload(res.runpodStatus, res.ok)) void reload()
                             })
                             .finally(() => setRunpodBusy(false))
                         }}

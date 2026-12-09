@@ -146,9 +146,21 @@ function drawRadar(
   }
   const ball = ballPos ?? row.om ?? null
   if (ball) {
-    ctx.fillStyle = '#ffffff'
-    ctx.beginPath(); ctx.arc(xf.tx(ball[0]), xf.ty(ball[1]), 5.5, 0, 7); ctx.fill()
-    ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2.5; ctx.stroke()
+    const bx = xf.tx(ball[0])
+    const by = xf.ty(ball[1])
+    if (row.oa) {
+      // Ballon en l'air : ombre au sol (trace reconstruite) + ballon au-dessus, trait pointillé.
+      ctx.fillStyle = 'rgba(0,0,0,0.45)'
+      ctx.beginPath(); ctx.ellipse(bx, by, 6, 3, 0, 0, 7); ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath(); ctx.arc(bx, by - 9, 5.5, 0, 7); ctx.fill()
+      ctx.setLineDash([3, 2]); ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2; ctx.stroke()
+      ctx.setLineDash([])
+    } else {
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath(); ctx.arc(bx, by, 5.5, 0, 7); ctx.fill()
+      ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2.5; ctx.stroke()
+    }
   }
 }
 

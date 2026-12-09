@@ -1,3 +1,4 @@
+import { runpodStatusLabel } from './runpodStatus'
 import { supabase } from './supabase'
 
 export const LOCAL_STUDIO_URL = 'http://127.0.0.1:48763'
@@ -84,8 +85,16 @@ export async function pollRunpodJob(jobId: number): Promise<RunpodLaunchResult> 
     runpodStatus?: string
     jobStatus?: string
     error?: string
+    progress?: number
+    continuation?: number
   } | null
   if (!res) return { ok: false, jobId, message: 'Réponse RunPod vide.' }
+  if (res.runpodStatus === 'PARTIAL' && res.ok) {
+    return {
+      ok: true, jobId, remoteId: res.remoteId, runpodStatus: 'PARTIAL',
+      message: `Match long : ${res.progress ?? '—'} % analysés, la suite repart automatiquement (reprise ${res.continuation ?? ''}).`,
+    }
+  }
   if (res.jobStatus === 'done') {
     return { ok: true, jobId, remoteId: res.remoteId, runpodStatus: 'COMPLETED', message: 'Analyse RunPod terminée et publiée ✓' }
   }
@@ -97,6 +106,7 @@ export async function pollRunpodJob(jobId: number): Promise<RunpodLaunchResult> 
     jobId,
     remoteId: res.remoteId,
     runpodStatus: res.runpodStatus,
-    message: `RunPod #${jobId} (${res.remoteId ?? '—'}) · statut : ${res.runpodStatus ?? 'en file'}`,
+    message: `Analyse #${jobId} · ${runpodStatusLabel(res.runpodStatus)}`,
   }
 }
+

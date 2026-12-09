@@ -835,3 +835,18 @@ D-14 réserve la mise en production à un accord explicite.
 - **QA-10 réglé (09/12)** : les 6 vidéos sont dans le bucket public `landing-media` (envoyées par le tableau de bord Supabase avec la session de Miad) ; les 6 adresses répondent 200.
 - **QA-08 déjà réglé** : Netlify est relié à `github.com/miad385/sunu-match`, branche de production `main` (constaté dans Project configuration).
 - **Base de test** : les branches Supabase exigent l'offre Pro (refus « PaymentRequired »). Alternative gratuite : un 2ᵉ projet Free `sunu-match-tests` dans l'organisation « miad bis » ; sa création par Claude a été refusée par le garde-fou → à créer par Miad.
+
+## 09/12/2026 soir — Match de 90 min interrompu sur RunPod (#634) : diagnostic et correctifs (Claude)
+
+**Diagnostic (journaux RunPod + base)** : vidéo panoramique de 99 min (caméra tactique, `fixed_wide`, 8 repères), 5 i/s → ~29 800 images analysées. Téléchargement 1 min ; détection 3 h 49 (13:26 → 17:15) ; suivi et statistiques tués à 17:25 par la limite de 4 h (`executionTimeout exceeded`). Rien n'était gardé : 4 h de GPU perdues (14 407 s, ~3 $ au tarif 24 Go de 0,75 $/h).
+Causes : (1) ~0,46 s par image car une vue panoramique fait ~10 passages RF-DETR par image (3 bandes + tuiles + recherche du ballon) ; (2) RF-DETR tournait sans prédicteur optimisé (avertissement « Model is not optimized for inference ») ; (3) aucune reprise possible ni budget de temps ; (4) le point de reprise local était réécrit en entier toutes les 24 images.
+
+**Correctifs** :
+- worker : prédicteur RF-DETR optimisé (`model.inference(compile=False, dtype=fp16)`), vérifié sur le premier lot contre le modèle d'origine (repli automatique) ; désactivable par `SUNU_RFDETR_OPTIMIZE=0`.
+- worker : budget de détection (`time_budget_s`, 3 h 30), pause propre (`DetectionPaused`), point de reprise toutes les 10 min envoyé sur R2 (`netlify/jobs/<id>/checkpoint.json.gz`, gzip) avec l'état du recalage ; reprise exacte (testée : mêmes détections qu'une passe continue).
+- `dispatch-runpod` : URL de reprise, URL d'envoi valables 6 h, limite par tâche 5 h ; résultat « partiel » → reprise automatique (4 au plus, plafond 15 $ HT par analyse, secret `SUNU_MAX_JOB_COST_CENTS`) ; coût GPU cumulé sur la tâche ; refus propre du worker affiché ; tarif par défaut corrigé à 0,000208 $/s (24 Go, 0,75 $/h).
+- Relance manuelle après un échec : reprend au point de reprise ; après une analyse terminée : repart de zéro.
+- Ballon : ballon en l'air reconnu (saut au sol > 42 m/s ou sortie du terrain juste après le sol) ; sa position au sol devient la trace reconstruite entre départ et retombée ; trous de détection d'un ballon roulant comblés jusqu'à 4 s à vitesse plausible. Vue 2D : ballon levé dessiné avec son ombre (champ `oa`).
+- Fiche du match : statut RunPod en mots simples, effacé quand la tâche n'est plus en cours, rechargement aussi sur échec et reprise.
+
+**Reste ouvert** : la qualité de calage de cette vidéo (78 % des images recalées, géométrie douteuse sur 16 592 images) ; un vrai modèle ballon entraîné reste la piste de fond.
