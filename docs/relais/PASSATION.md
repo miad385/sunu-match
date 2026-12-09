@@ -822,3 +822,12 @@ D-14 réserve la mise en production à un accord explicite.
 1. Miad : `powershell -ExecutionPolicy Bypass -File C:\dev\sunu-match-web\scripts\c12-appliquer-0021.ps1` (après `git worktree`, fait par le script lui-même depuis `C:\dev\sunu-match`).
 2. Claude contrôle la sortie, puis le bout en bout réel se fait après la fusion des deux pistes (C11 puis C12), avec le worker GPU.
 
+
+## 09/12/2026 — Suite de l'audit QA (Claude)
+
+- **QA-01 (fusion)** : `main` avancé en avance rapide sur la branche de revue (`3a370d7`), sans PR (main était un ancêtre strict ; le jeton `gh` est invalide).
+- **QA-09 (coût GPU)** : `dispatch-runpod` (v12, déployée) écrit enfin `jobs.gpu_seconds` (d'après `executionTime` de RunPod, en s) et `jobs.cost_cents` (centimes USD) à la fin d'une analyse, réussie ou en échec. Tarif par défaut 0,00031 $/s, réglable par le secret `SUNU_GPU_USD_PER_SECOND`. Les analyses passées restent à 0 (RunPod ne garde pas l'historique ici).
+- **QA-10 (vidéos d'accueil 400)** : le bucket public `landing-media` est vide. Les 6 fichiers compressés (`demo-raw`, `demo-tracked`, `demo-follow`, `feat-raw`, `feat-tracking`, `feat-wide` en `.mp4`) sont à glisser par Miad dans Supabase > Storage > landing-media. Une fonction d'envoi temporaire a été refusée par le garde-fou ; non retentée.
+- **QA-11 (année de naissance)** : décision proposée — figée une fois saisie ; correction seulement par le tuteur validé ou le super admin (à coder au prochain lot).
+- **QA-05** : non assoupli, au constructeur du moteur. **QA-08** : liaison Netlify ↔ GitHub à faire par Miad.
+- **Tests RLS** : en attente de l'accord de Miad sur le coût d'une branche Supabase.

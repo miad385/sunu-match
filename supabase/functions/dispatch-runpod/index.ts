@@ -193,6 +193,20 @@ function safeEqualHex(a: string, b: string): boolean {
   return diff === 0
 }
 
+/**
+ * QA-09 : temps GPU facturé (s) et coût estimé en centimes de dollar, d'après `executionTime`
+ * (ms) renvoyé par RunPod. Tarif par défaut : 0,00031 $/s (GPU 24 Go en serverless flex),
+ * à ajuster avec SUNU_GPU_USD_PER_SECOND. Rien n'est écrit si RunPod ne donne pas la durée.
+ */
+export function gpuUsage(executionMs: unknown, usdPerSecond?: string | null): { gpu_seconds?: number; cost_cents?: number } {
+  const ms = Number(executionMs)
+  if (!Number.isFinite(ms) || ms <= 0) return {}
+  const rate = Number(usdPerSecond)
+  const perSecond = Number.isFinite(rate) && rate > 0 ? rate : 0.00031
+  const seconds = Math.round(ms / 10) / 100
+  return { gpu_seconds: seconds, cost_cents: Math.round(seconds * perSecond * 100 * 10000) / 10000 }
+}
+
 /** Liste d'e-mails autorisés pendant l'alpha (minuscules) ; vide = tout compte connecté. */
 export function parseAllowlist(raw: string | undefined | null): Set<string> {
   return new Set((raw ?? '').split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))
@@ -623,7 +637,13 @@ Deno.serve(async (req) => {
     const stRes = await fetch(`https://api.runpod.ai/v2/${endpointId}/status/${remoteId}`, {
       headers: { Authorization: `Bearer ${apiKey}` },
     })
-    const stJson = (await stRes.json().catch(() => ({}))) as { status?: string; error?: string }
+    const stJson = (await stRes.json().catch(() => ({}))) as {
+      status?: string
+      error?: string
+      /** Durée d'exécution facturée par RunPod (ms) et attente en file (ms). */
+      executionTime?: number
+      delayTime?: number
+    }
     if (!stRes.ok || !stJson.status) {
       return json({ error: `Statut RunPod indisponible (${stRes.status})`, remoteId }, 502)
     }
@@ -641,9 +661,12 @@ Deno.serve(async (req) => {
         })
         await adoptPanorama(serviceClient, r2, job.match_id, job.recording_id)
         await serviceClient.from('recordings').update({ status: 'ready' }).eq('id', job.recording_id)
+        // QA-09 : temps GPU réellement facturé par RunPod et coût estimé (centimes USD),
+        // pour vérifier le coût par match. Tarif par seconde réglable : SUNU_GPU_USD_PER_SECOND.
+        const usage = gpuUsage(stJson.executionTime, Deno.env.get('SUNU_GPU_USD_PER_SECOND'))
         await serviceClient
           .from('jobs')
-          .update({ status: 'done', error: null, finished_at: new Date().toISOString() })
+          .update({ status: 'done', error: null, finished_at: new Date().toISOString(), ...usage })
           .eq('id', job.id)
       }
       return json({ ok: true, jobId: job.id, remoteId, runpodStatus: 'COMPLETED', jobStatus: 'done' })
@@ -654,7 +677,10 @@ Deno.serve(async (req) => {
       if (job.status !== 'failed') {
         await serviceClient
           .from('jobs')
-          .update({ status: 'failed', error: errMsg, finished_at: new Date().toISOString() })
+          .update({
+            status: 'failed', error: errMsg, finished_at: new Date().toISOString(),
+            ...gpuUsage(stJson.executionTime, Deno.env.get('SUNU_GPU_USD_PER_SECOND')),
+          })
           .eq('id', job.id)
       }
       return json({ ok: false, jobId: job.id, remoteId, runpodStatus: stJson.status, jobStatus: 'failed', error: errMsg })
