@@ -87,7 +87,7 @@ export function ActionsList({
         {ACTION_FILTERS.map((f) => (
           <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}
             className={`min-h-[44px] shrink-0 rounded-full border px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pitch ${
-              filter === f.id ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/70 hover:border-pitch/60'
+              filter === f.id ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/70 hover:border-pitch/60'
             }`}>
             {f.label} <span className="tabular-nums text-ink/60">({count(f.id)})</span>
           </button>

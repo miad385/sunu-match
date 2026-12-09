@@ -444,7 +444,7 @@ export default function Admin() {
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${adminActive ? 'bg-emerald-500/20 text-ok' : 'bg-amber-500/20 text-warn'}`}>
               {adminActive ? 'Mode Admin actif' : 'Mode utilisateur'}
             </span>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${r2Ready ? 'bg-pitch/20 text-pitch' : 'bg-white/10 text-white/60'}`}>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${r2Ready ? 'bg-pitch/20 text-pitch' : 'bg-ink/10 text-ink/60'}`}>
               {r2Ready ? 'Cloudflare R2 actif' : 'R2 désactivé'}
             </span>
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${runpodEnvEnabled ? 'bg-sky-500/20 text-info' : 'bg-ink/10 text-ink/60'}`}>
@@ -479,7 +479,7 @@ export default function Admin() {
             type="button"
             onClick={() => setTab(key)}
             className={`min-h-[44px] rounded-full border px-4 text-sm transition ${
-              tab === key ? 'border-pitch bg-pitch/20 font-semibold text-white' : 'border-line text-white/65 hover:text-white'
+              tab === key ? 'border-pitch bg-pitch/20 font-semibold text-ink' : 'border-line text-ink/65 hover:text-ink'
             }`}
           >
             {label}

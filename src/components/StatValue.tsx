@@ -31,7 +31,7 @@ export function StatValue({ label, value, unit, confidence, decimals = 0, hint, 
         <span className="text-sm text-ink/60">{label}</span>
         {typeof confidence === 'number' && !unmeasured && (
           <span
-            className={clsx('rounded-full px-2 py-0.5 text-xs', low ? 'bg-white/10 text-white/50' : 'bg-pitch/20 text-pitch')}
+            className={clsx('rounded-full px-2 py-0.5 text-xs', low ? 'bg-ink/10 text-ink/50' : 'bg-pitch/20 text-pitch')}
             title={`Confiance : ${Math.round(confidence * 100)} %`}
           >
             {Math.round(confidence * 100)} %

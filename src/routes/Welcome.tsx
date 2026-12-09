@@ -217,7 +217,7 @@ export default function Welcome() {
                   {([['right', 'Droit'], ['left', 'Gauche'], ['both', 'Les deux']] as const).map(([v, l]) => (
                     <button key={v} type="button" aria-pressed={profile.preferred_foot === v}
                       onClick={() => set('preferred_foot', v as PreferredFoot)}
-                      className={`min-h-[44px] flex-1 rounded-lg border text-sm ${profile.preferred_foot === v ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/80'}`}>
+                      className={`min-h-[44px] flex-1 rounded-lg border text-sm ${profile.preferred_foot === v ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/80'}`}>
                       {l}
                     </button>
                   ))}

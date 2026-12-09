@@ -175,7 +175,7 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
               aria-selected={active}
               onClick={() => setFilter(tab.id)}
               className={`min-h-[44px] rounded-lg border px-2.5 text-xs font-medium transition ${
-                active ? 'border-pitch bg-pitch/20 text-white' : 'border-line bg-night/50 text-white/65 hover:text-white'
+                active ? 'border-pitch bg-pitch/20 text-ink' : 'border-line bg-night/50 text-ink/65 hover:text-ink'
               }`}
             >
               {tab.label}
@@ -280,7 +280,7 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                             }
                             className={`min-h-[44px] rounded-md border px-2 text-xs font-semibold transition ${
                               selected
-                                ? 'border-pitch bg-pitch/25 text-white'
+                                ? 'border-pitch bg-pitch/25 text-ink'
                                 : 'border-line bg-surface text-ink/60 hover:text-ink'
                             }`}
                           >

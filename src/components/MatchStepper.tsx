@@ -15,7 +15,7 @@ function stepBadgeClass(state: ProgressStepState): string {
     case 'done':
       return 'border-emerald-500/45 bg-emerald-500/15 text-ok'
     case 'current':
-      return 'border-pitch bg-pitch/20 text-white'
+      return 'border-pitch bg-pitch/20 text-ink'
     case 'warning':
       return 'border-amber-400/60 bg-amber-500/15 text-warn'
     case 'error':

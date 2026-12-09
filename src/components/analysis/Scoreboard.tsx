@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { teamTextColor, type Reliability } from './reliability'
 
 const TONE: Record<Reliability['level'], { dot: string; text: string; panel: string }> = {
-  good: { dot: 'bg-pitch', text: 'text-white', panel: 'border-pitch/40 bg-pitch/10' },
+  good: { dot: 'bg-pitch', text: 'text-ink', panel: 'border-pitch/40 bg-pitch/10' },
   medium: { dot: 'bg-teranga', text: 'text-teranga', panel: 'border-teranga/40 bg-teranga/10' },
   low: { dot: 'bg-alert', text: 'text-alert', panel: 'border-alert/40 bg-alert/10' },
 }

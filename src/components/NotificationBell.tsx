@@ -157,7 +157,7 @@ export function NotificationBell({ userId }: { userId: string }) {
                     className={`w-full rounded-xl border p-2.5 text-left text-xs transition ${
                       n.read_at
                         ? 'border-line/40 bg-night/40 text-ink/65 hover:border-line'
-                        : 'border-pitch/40 bg-pitch/10 text-white hover:bg-pitch/15'
+                        : 'border-pitch/40 bg-pitch/10 text-ink hover:bg-pitch/15'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 font-semibold">

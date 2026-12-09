@@ -59,7 +59,7 @@ export function QualityBanner({
   return (
     <div className={indicative
       ? 'rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-warn'
-      : 'rounded-xl border border-pitch/40 bg-pitch/10 px-3 py-2 text-sm text-white/90'}>
+      : 'rounded-xl border border-pitch/40 bg-pitch/10 px-3 py-2 text-sm text-ink/90'}>
       <b>{indicative ? 'Chiffres indicatifs.' : 'Données fiables.'}</b>{' '}
       Terrain recalé sur {fmtPercent(cov.terrain)} des images ({calibLabel(q.calibration_method)}).
       {cov.ball !== null && ` Ballon détecté sur ${fmtPercent(cov.ball)} des images`}
@@ -1040,7 +1040,7 @@ export function AnalysisSection({
                     <span className="w-16 text-xs text-ink/70">Afficher</span>
                     {([['all', 'Tous'], ['A', teamLabelA], ['B', teamLabelB]] as const).map(([id, label]) => (
                       <button key={id} type="button" aria-pressed={team2d === id} onClick={() => setTeam2d(id as TeamFilter)}
-                        className={`min-h-[44px] max-w-[11rem] truncate rounded-full border px-3 text-sm ${team2d === id ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/70 hover:border-pitch/60'}`}>
+                        className={`min-h-[44px] max-w-[11rem] truncate rounded-full border px-3 text-sm ${team2d === id ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/70 hover:border-pitch/60'}`}>
                         {label}
                       </button>
                     ))}
@@ -1049,7 +1049,7 @@ export function AnalysisSection({
                     <span className="w-16 text-xs text-ink/70">Chaleur</span>
                     {([['', 'Aucune'], ['AB', 'Les deux'], ['A', teamLabelA], ['B', teamLabelB]] as const).map(([id, label]) => (
                       <button key={id || 'none'} type="button" aria-pressed={heat === id} onClick={() => setHeat(id as HeatSelection)}
-                        className={`min-h-[44px] max-w-[11rem] truncate rounded-full border px-3 text-sm ${heat === id ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/70 hover:border-pitch/60'}`}>
+                        className={`min-h-[44px] max-w-[11rem] truncate rounded-full border px-3 text-sm ${heat === id ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/70 hover:border-pitch/60'}`}>
                         {label}
                       </button>
                     ))}

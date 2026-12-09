@@ -119,7 +119,7 @@ export default function Spaces() {
                 onClick={() => setSpaceKey(s.key)}
                 className={`min-h-[42px] rounded-full border px-4 text-sm transition ${
                   current?.key === s.key
-                    ? 'border-pitch bg-pitch/20 font-semibold text-white'
+                    ? 'border-pitch bg-pitch/20 font-semibold text-ink'
                     : 'border-line text-ink/65 hover:border-ink/30 hover:text-ink'
                 }`}
               >

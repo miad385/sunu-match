@@ -124,7 +124,7 @@ export default function NewMatch() {
       <nav aria-label="Étapes de création" className="grid grid-cols-3 gap-2">
         {stages.map((name, i) => <button type="button" key={name} aria-current={i === step ? 'step' : undefined}
           onClick={() => { patch({step: i}); setMessage('') }}
-          className={`rounded-xl border px-2 py-2.5 text-xs sm:text-sm transition ${i === step ? 'border-pitch bg-pitch/25 font-bold text-white' : 'border-line text-white/70 hover:border-white/30'}`}>{i + 1}. {name}</button>)}
+          className={`rounded-xl border px-2 py-2.5 text-xs sm:text-sm transition ${i === step ? 'border-pitch bg-pitch/25 font-bold text-ink' : 'border-line text-ink/70 hover:border-ink/30'}`}>{i + 1}. {name}</button>)}
       </nav>
 
       {step === 0 && <div className="space-y-4">
@@ -142,7 +142,7 @@ export default function NewMatch() {
                   type="button"
                   onClick={() => patch({ source: preset.source, position: preset.position, camera: preset.camera })}
                   className={`rounded-xl border p-3 text-left transition ${
-                    active ? 'border-pitch bg-pitch/15 text-white' : 'border-line bg-night/50 text-white/75 hover:border-white/30'
+                    active ? 'border-pitch bg-pitch/15 text-ink' : 'border-line bg-night/50 text-ink/75 hover:border-ink/30'
                   }`}
                 >
                   <div className="text-sm font-semibold">{preset.label}</div>

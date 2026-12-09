@@ -149,7 +149,7 @@ export function RefereePanel(props: RefereePanelProps) {
               type="button"
               onClick={() => setSide('A')}
               className={`min-h-[44px] rounded-xl border px-2 text-xs font-semibold ${
-                side === 'A' ? 'border-pitch bg-pitch/20 text-white' : 'border-line bg-night text-white/65'
+                side === 'A' ? 'border-pitch bg-pitch/20 text-ink' : 'border-line bg-night text-ink/65'
               }`}
             >
               {props.teamALabel}

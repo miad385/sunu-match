@@ -406,11 +406,11 @@ export default function Record() {
           </p>
           <div role="group" aria-label="Nombre de téléphones" className="grid grid-cols-2 gap-2">
             <button type="button" aria-pressed={!duoMode} onClick={() => setDuoMode(false)}
-              className={`min-h-[44px] rounded-xl border text-sm font-semibold ${!duoMode ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/75'}`}>
+              className={`min-h-[44px] rounded-xl border text-sm font-semibold ${!duoMode ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/75'}`}>
               1 vidéo
             </button>
             <button type="button" aria-pressed={duoMode} onClick={() => setDuoMode(true)}
-              className={`min-h-[44px] rounded-xl border text-sm font-semibold ${duoMode ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/75'}`}>
+              className={`min-h-[44px] rounded-xl border text-sm font-semibold ${duoMode ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/75'}`}>
               2 téléphones · panoramique
             </button>
           </div>
