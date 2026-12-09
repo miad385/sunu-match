@@ -603,11 +603,11 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       {instant !== null && (
         <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-night/80 p-2 text-xs">
           <button type="button" onClick={() => setTool('place')}
-            className={`min-h-[44px] rounded-lg px-2.5 font-medium ${tool === 'place' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+            className={`min-h-[44px] rounded-lg px-2.5 font-medium ${tool === 'place' ? 'bg-pitch text-white' : 'text-ink/70'}`}>
             Placer
           </button>
           <button type="button" onClick={() => setTool('pan')}
-            className={`min-h-[44px] rounded-lg px-2.5 font-medium ${tool === 'pan' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+            className={`min-h-[44px] rounded-lg px-2.5 font-medium ${tool === 'pan' ? 'bg-pitch text-white' : 'text-ink/70'}`}>
             Déplacer
           </button>
           <button type="button" onClick={() => zoomStep(1.3)} className="min-h-[44px] rounded-lg border border-line px-2.5 font-bold">+</button>

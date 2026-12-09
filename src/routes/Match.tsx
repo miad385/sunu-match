@@ -391,11 +391,11 @@ export default function MatchPage() {
                 <span className="font-semibold text-ink/85">Super Admin · moteur d’analyse</span>
                 <div className="inline-flex rounded-lg border border-line p-0.5" role="group" aria-label="Moteur d’analyse">
                   <button type="button" onClick={() => setSuperExecMode('runpod')}
-                    className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'runpod' ? 'bg-pitch text-white' : 'text-white/65'}`}>
+                    className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'runpod' ? 'bg-pitch text-white' : 'text-ink/65'}`}>
                     En ligne · RunPod
                   </button>
                   <button type="button" onClick={() => setSuperExecMode('local')}
-                    className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'local' ? 'bg-pitch text-white' : 'text-white/65'}`}>
+                    className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'local' ? 'bg-pitch text-white' : 'text-ink/65'}`}>
                     Local PC (RTX)
                   </button>
                 </div>

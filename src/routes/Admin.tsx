@@ -511,11 +511,11 @@ export default function Admin() {
               <h2 className="font-semibold">Moteur de traitement vidéo (ton choix pour tes lancements ; les autres comptes sont toujours sur RunPod)</h2>
               <div role="radiogroup" aria-label="Mode d'exécution" className="inline-flex rounded-xl border border-line bg-night p-1 text-xs">
                 <button type="button" onClick={() => setExecMode('local')}
-                  className={`rounded-lg px-3 py-1.5 font-semibold ${execMode === 'local' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+                  className={`rounded-lg px-3 py-1.5 font-semibold ${execMode === 'local' ? 'bg-pitch text-white' : 'text-ink/70'}`}>
                   Local · PC RTX
                 </button>
                 <button type="button" onClick={() => setExecMode('runpod')}
-                  className={`rounded-lg px-3 py-1.5 font-semibold ${execMode === 'runpod' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+                  className={`rounded-lg px-3 py-1.5 font-semibold ${execMode === 'runpod' ? 'bg-pitch text-white' : 'text-ink/70'}`}>
                   En ligne · RunPod
                 </button>
               </div>

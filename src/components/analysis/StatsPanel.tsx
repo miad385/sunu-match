@@ -137,7 +137,7 @@ export function StatsPanel({
         {(['now', 'full'] as const).map((s) => (
           <button key={s} type="button" aria-pressed={scope === s} onClick={() => onScopeChange(s)}
             className={`min-h-[44px] flex-1 rounded-lg px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pitch ${
-              scope === s ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'
+              scope === s ? 'bg-pitch text-white' : 'text-ink/70 hover:text-ink'
             }`}>
             {s === 'now' ? `Jusqu’à ${timeLabel}` : 'Match entier'}
           </button>

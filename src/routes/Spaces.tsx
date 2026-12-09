@@ -170,7 +170,7 @@ export default function Spaces() {
                   key={kind}
                   type="button"
                   onClick={() => { setNewKind(kind); setNewSubkind(defaultSub) }}
-                  className={`rounded-lg px-3 py-1.5 font-semibold ${newKind === kind ? 'bg-pitch text-white' : 'text-white/65'}`}
+                  className={`rounded-lg px-3 py-1.5 font-semibold ${newKind === kind ? 'bg-pitch text-white' : 'text-ink/65'}`}
                 >
                   {label}
                 </button>

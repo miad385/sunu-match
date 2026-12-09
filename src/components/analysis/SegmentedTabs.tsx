@@ -59,7 +59,7 @@ export function SegmentedTabs<T extends string>({
             onKeyDown={(e) => move(e, i)}
             className={`min-h-[44px] rounded-lg px-3 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pitch ${
               stretch ? 'flex-1' : ''
-            } ${selected ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'}`}
+            } ${selected ? 'bg-pitch text-white' : 'text-ink/70 hover:text-ink'}`}
           >
             {it.label}
             {typeof it.badge === 'number' && (

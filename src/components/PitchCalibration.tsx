@@ -382,11 +382,11 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-night/80 p-2 text-xs">
             <button type="button" onClick={() => setTool('place')}
-              className={`rounded-lg px-2.5 py-1 font-medium ${tool === 'place' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+              className={`rounded-lg px-2.5 py-1 font-medium ${tool === 'place' ? 'bg-pitch text-white' : 'text-ink/70'}`}>
               Placer / Glisser
             </button>
             <button type="button" onClick={() => setTool('pan')}
-              className={`rounded-lg px-2.5 py-1 font-medium ${tool === 'pan' ? 'bg-pitch text-white' : 'text-white/70'}`}>
+              className={`rounded-lg px-2.5 py-1 font-medium ${tool === 'pan' ? 'bg-pitch text-white' : 'text-ink/70'}`}>
               Naviguer
             </button>
             <button type="button" onClick={() => zoomStep(1.25)} className="rounded-lg border border-line px-2 py-1">+</button>

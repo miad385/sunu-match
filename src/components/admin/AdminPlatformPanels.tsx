@@ -163,7 +163,7 @@ export function GpuQueuePanel({ ensureAdminMode }: { ensureAdminMode: () => Prom
         <div className="inline-flex rounded-xl border border-line bg-night p-1 text-xs">
           {([['active', 'En file / en cours'], ['failed', 'Échecs'], ['all', 'Toutes']] as const).map(([key, label]) => (
             <button key={key} type="button" onClick={() => setFilter(key)}
-              className={`rounded-lg px-3 py-1 font-semibold ${filter === key ? 'bg-pitch text-white' : 'text-white/70'}`}>
+              className={`rounded-lg px-3 py-1 font-semibold ${filter === key ? 'bg-pitch text-white' : 'text-ink/70'}`}>
               {label}
             </button>
           ))}
