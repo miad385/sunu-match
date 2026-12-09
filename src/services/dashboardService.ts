@@ -123,3 +123,106 @@ export async function myCompetitions(profileId: string): Promise<CompetitionCard
 export function teamInviteText(teamName: string, code: string, origin: string): string {
   return `Rejoins ${teamName} sur SUNU MATCH : ouvre ${origin}/demandes?onglet=rejoindre et saisis le code ${code}.`
 }
+
+/** Nom affiché à côté de chaque espace dans le sélecteur (« Coach · ASC Jaraaf U17 »). */
+export async function scopeLabels(profileId: string): Promise<Partial<Record<string, string>>> {
+  const [{ data: tm }, { data: om }, { data: cs }] = await Promise.all([
+    supabase.from('team_members').select('team_id, roles').eq('profile_id', profileId).eq('status', 'active'),
+    supabase.from('org_members').select('org_id, role').eq('profile_id', profileId),
+    supabase.from('competition_staff').select('competition_id, role').eq('profile_id', profileId),
+  ])
+  const teams = (tm ?? []) as { team_id: string; roles: string[] | null }[]
+  const orgs = (om ?? []) as { org_id: string; role: string }[]
+  const comps = (cs ?? []) as { competition_id: string; role: string }[]
+  const [tn, on, cn] = await Promise.all([
+    teams.length ? supabase.from('teams').select('id, name').in('id', teams.map((t) => t.team_id)) : Promise.resolve({ data: [] }),
+    orgs.length ? supabase.from('organizations').select('id, name').in('id', orgs.map((o) => o.org_id)) : Promise.resolve({ data: [] }),
+    comps.length ? supabase.from('competitions').select('id, name').in('id', comps.map((c) => c.competition_id)) : Promise.resolve({ data: [] }),
+  ])
+  const name = (rows: unknown, id?: string) => ((rows ?? []) as { id: string; name: string }[]).find((r) => r.id === id)?.name
+  const teamWith = (roles: string[]) => teams.find((t) => (t.roles ?? []).some((r) => roles.includes(r)))?.team_id
+  const more = (n: number) => (n > 1 ? ` +${n - 1}` : '')
+  const out: Partial<Record<string, string>> = {}
+  const coachTeam = teamWith(['coach']) ?? teams[0]?.team_id
+  const managerTeam = teamWith(['manager', 'captain'])
+  if (coachTeam) out.coach = name(tn.data, coachTeam)
+  if (managerTeam) out.team_manager = name(tn.data, managerTeam)
+  if (teams[0]) out.player = (name(tn.data, teams[0].team_id) ?? '') + more(teams.length)
+  const adminOrg = orgs.find((o) => ['owner', 'admin'].includes(o.role)) ?? orgs[0]
+  if (adminOrg) out.club = name(on.data, adminOrg.org_id)
+  const orgComp = comps.find((c) => ['organizer', 'admin'].includes(c.role))
+  if (orgComp) out.organizer = (name(cn.data, orgComp.competition_id) ?? '') + more(comps.filter((c) => ['organizer', 'admin'].includes(c.role)).length)
+  const refComp = comps.find((c) => c.role === 'referee')
+  if (refComp) out.referee = name(cn.data, refComp.competition_id)
+  return out
+}
+
+export interface NextAction {
+  kind: 'invitation' | 'review' | 'designation' | 'match' | 'no_referee'
+  title: string
+  detail?: string
+  to: string
+}
+
+/** Prochain match programmé visible par l'utilisateur. */
+export async function nextMatch(): Promise<MatchCard | null> {
+  const { data } = await supabase
+    .from('matches')
+    .select('id, status, kickoff_at, created_at, score_a, score_b')
+    .is('deleted_at', null)
+    .gt('kickoff_at', new Date(Date.now() - 2 * 3600_000).toISOString())
+    .order('kickoff_at', { ascending: true })
+    .limit(1)
+  const [m] = await withTeams((data ?? []) as Omit<MatchCard, 'home' | 'away'>[])
+  return m ?? null
+}
+
+/** Matchs à venir de mes compétitions sans arbitre accepté ni proposé. */
+export async function matchesWithoutReferee(compIds: string[]): Promise<MatchCard[]> {
+  if (!compIds.length) return []
+  const { data } = await supabase
+    .from('matches')
+    .select('id, status, kickoff_at, created_at, score_a, score_b')
+    .in('competition_id', compIds)
+    .is('deleted_at', null)
+    .gt('kickoff_at', new Date().toISOString())
+    .order('kickoff_at', { ascending: true })
+    .limit(50)
+  const rows = (data ?? []) as Omit<MatchCard, 'home' | 'away'>[]
+  if (!rows.length) return []
+  const { data: staff } = await supabase.from('match_staff').select('match_id, status').eq('role', 'referee').in('match_id', rows.map((r) => r.id))
+  const covered = new Set(((staff ?? []) as { match_id: string; status: string }[]).filter((s) => s.status !== 'declined').map((s) => s.match_id))
+  return withTeams(rows.filter((r) => !covered.has(r.id)))
+}
+
+/**
+ * « À faire maintenant » : une seule action, la plus urgente pour cet espace.
+ * Ordre : invitation reçue, désignation à accepter, demandes à valider, matchs sans arbitre,
+ * prochain match (à filmer, à jouer, à suivre).
+ */
+export function pickNextAction(space: string, ctx: {
+  invitations: { scope_name: string | null }[]
+  toReview: number
+  designations: { match_id: string; status: string; home: string | null; away: string | null; kickoff_at: string | null }[]
+  next: MatchCard | null
+  noReferee: MatchCard[]
+}, fmtDate: (iso: string | null) => string): NextAction | null {
+  const inv = ctx.invitations[0]
+  if (inv) return { kind: 'invitation', title: `Invitation : ${inv.scope_name ?? 'nouvel espace'}`, detail: ctx.invitations.length > 1 ? `et ${ctx.invitations.length - 1} autre(s)` : 'Accepte ou refuse en un geste.', to: '/demandes?onglet=invitations' }
+  if (space === 'referee') {
+    const d = ctx.designations.find((x) => x.status === 'proposed')
+    if (d) return { kind: 'designation', title: `Désignation : ${d.home ?? 'Équipe A'} – ${d.away ?? 'Équipe B'}`, detail: fmtDate(d.kickoff_at), to: `/e/referee` }
+  }
+  if (ctx.toReview > 0 && ['team_manager', 'club', 'organizer', 'coach', 'general'].includes(space)) {
+    return { kind: 'review', title: `${ctx.toReview} demande${ctx.toReview > 1 ? 's' : ''} à valider`, detail: 'Des joueurs ou des équipes veulent vous rejoindre.', to: '/demandes?onglet=traiter' }
+  }
+  if (space === 'organizer' && ctx.noReferee.length) {
+    const m = ctx.noReferee[0]
+    return { kind: 'no_referee', title: `${ctx.noReferee.length} match${ctx.noReferee.length > 1 ? 's' : ''} sans arbitre`, detail: `Le premier : ${m.home} – ${m.away}, ${fmtDate(m.kickoff_at)}`, to: `/match/${m.id}` }
+  }
+  if (ctx.next && space !== 'recruiter') {
+    const verb = space === 'camera' ? 'À filmer' : space === 'player' ? 'Ton prochain match' : space === 'fan' ? 'Prochain match' : 'Prochain match'
+    return { kind: 'match', title: `${verb} : ${ctx.next.home} – ${ctx.next.away}`, detail: fmtDate(ctx.next.kickoff_at), to: space === 'camera' ? `/match/${ctx.next.id}/filmer` : `/match/${ctx.next.id}` }
+  }
+  return null
+}

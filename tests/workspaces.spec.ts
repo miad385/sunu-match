@@ -76,3 +76,27 @@ describe('boîte de réception', () => {
     expect(teamInviteText('ASC Yakaar', 'AB12CD', 'https://x.app')).toContain('AB12CD')
   })
 })
+
+import { pickNextAction } from '../src/services/dashboardService'
+
+describe('« À faire maintenant »', () => {
+  const base = { invitations: [], toReview: 0, designations: [], next: null, noReferee: [] }
+  const d = () => 'sam. 14 déc.'
+  const m = { id: 'm1', status: 'draft', kickoff_at: '2026-12-14T16:00:00Z', created_at: '', score_a: 0, score_b: 0, home: 'Jaraaf', away: 'Gorée' }
+  it('une invitation passe avant tout', () => {
+    expect(pickNextAction('coach', { ...base, invitations: [{ scope_name: 'ASC Yakaar' }], next: m }, d)!.kind).toBe('invitation')
+  })
+  it('arbitre : désignation proposée', () => {
+    const a = pickNextAction('referee', { ...base, designations: [{ match_id: 'x', status: 'proposed', home: 'A', away: 'B', kickoff_at: null }] }, d)!
+    expect(a.kind).toBe('designation')
+  })
+  it('organisateur : matchs sans arbitre avant le prochain match', () => {
+    expect(pickNextAction('organizer', { ...base, noReferee: [m], next: m }, d)!.title).toBe('1 match sans arbitre')
+  })
+  it('filmeur : lien direct vers l’écran Filmer', () => {
+    expect(pickNextAction('camera', { ...base, next: m }, d)!.to).toBe('/match/m1/filmer')
+  })
+  it('rien à faire : null', () => {
+    expect(pickNextAction('player', base, d)).toBeNull()
+  })
+})

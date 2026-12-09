@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import {
   ArrowRight, CalendarDays, Check, Copy, Flag, Heart, Inbox, KeyRound, Loader2, Plus, Search, Share2,
-  Smartphone, Trophy, Users, Video, X,
+  Smartphone, Trophy, Users, Video, X, Zap,
 } from 'lucide-react'
 import { useApp } from '../store'
 import { usePageTitle } from '../hooks/usePageTitle'
@@ -14,8 +14,8 @@ import { WORKSPACES, isWorkspaceId, type WorkspaceId } from '../lib/workspaces'
 import { useWorkspace } from '../components/shell/AppShell'
 import { fetchDesignations, fetchInbox, inboxBadge, respondDesignation, type Designation } from '../services/ecosystemService'
 import {
-  MATCH_STATUS, canManageTeam, followedTeams, myCompetitions, myTeams, recentMatches, teamInviteText,
-  type CompetitionCard, type ManagedTeam, type MatchCard,
+  MATCH_STATUS, canManageTeam, followedTeams, matchesWithoutReferee, myCompetitions, myTeams, nextMatch, pickNextAction,
+  recentMatches, teamInviteText, type CompetitionCard, type ManagedTeam, type MatchCard, type NextAction,
 } from '../services/dashboardService'
 
 interface Hero { title: string; text: string; cta: { label: string; to: string; icon: typeof Plus } }
@@ -183,12 +183,24 @@ export default function WorkspaceHome() {
   const [follows, setFollows] = useState<{ id: string; name: string }[] | null>(null)
   const [comps, setComps] = useState<CompetitionCard[] | null>(null)
   const [pending, setPending] = useState(0)
+  const [todo, setTodo] = useState<NextAction | null | undefined>(undefined)
   const uid = session?.user.id
 
   useEffect(() => {
     if (!uid) return
     void recentMatches(id === 'player' || id === 'fan' ? 4 : 5).then(setMatches)
-    void fetchInbox().then((i) => setPending(inboxBadge(i)))
+    // « À faire maintenant » : une seule action, calculée à partir de tout ce qui attend.
+    void (async () => {
+      const [inbox, next, desig, comps] = await Promise.all([
+        fetchInbox(),
+        id === 'recruiter' ? Promise.resolve(null) : nextMatch(),
+        id === 'referee' ? fetchDesignations() : Promise.resolve([]),
+        id === 'organizer' ? myCompetitions(uid) : Promise.resolve([]),
+      ])
+      setPending(inboxBadge(inbox))
+      const noRef = id === 'organizer' ? await matchesWithoutReferee(comps.map((c) => c.id)) : []
+      setTodo(pickNextAction(id, { invitations: inbox.invitations, toReview: inbox.to_review.length, designations: desig, next, noReferee: noRef }, when))
+    })()
     if (['coach', 'team_manager', 'club', 'player', 'general', 'camera'].includes(id)) void myTeams(uid).then(setTeams)
     if (id === 'fan') void followedTeams(uid).then(setFollows)
     if (id === 'organizer') void myCompetitions(uid).then(setComps)
@@ -204,6 +216,17 @@ export default function WorkspaceHome() {
 
   return (
     <div className="space-y-7">
+      {todo && (
+        <Link to={todo.to} className="sm-enter group flex min-h-[72px] items-center gap-4 rounded-2xl border border-pitch/40 bg-pitch/10 px-4 py-3 transition hover:bg-pitch/15">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pitch text-white"><Zap className="h-5 w-5" aria-hidden /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-pitch">À faire maintenant</span>
+            <span className="block font-semibold leading-snug text-ink [overflow-wrap:anywhere]">{todo.title}</span>
+            {todo.detail && <span className="block truncate text-sm text-ink/65">{todo.detail}</span>}
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0 text-ink/50 transition group-hover:translate-x-0.5" aria-hidden />
+        </Link>
+      )}
       <section className="sm-enter relative overflow-hidden rounded-3xl border border-line bg-card p-5 sm:p-7">
         <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-pitch/15 blur-3xl" />
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-pitch">{ws.label}</p>
@@ -216,7 +239,7 @@ export default function WorkspaceHome() {
         </Link>
       </section>
 
-      {pending > 0 && (
+      {pending > 0 && todo?.kind !== 'invitation' && todo?.kind !== 'review' && (
         <Link to="/demandes" className="sm-enter flex min-h-[56px] items-center gap-3 rounded-2xl border border-alert/30 bg-alert/10 px-4 py-3 transition hover:bg-alert/15">
           <Inbox className="h-5 w-5 text-alert" aria-hidden />
           <span className="flex-1 text-sm font-medium text-ink">{pending} demande{pending > 1 ? 's' : ''} ou invitation{pending > 1 ? 's' : ''} en attente</span>

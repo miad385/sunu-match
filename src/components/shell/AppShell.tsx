@@ -17,6 +17,7 @@ import {
   type NavIcon, type WorkspaceId,
 } from '../../lib/workspaces'
 import { fetchInbox, inboxBadge } from '../../services/ecosystemService'
+import { scopeLabels } from '../../services/dashboardService'
 import { NotificationBell } from '../NotificationBell'
 import { ThemeSwitch } from '../ui/ThemeSwitch'
 import { PersonaIcon } from '../ui/PersonaIcon'
@@ -73,7 +74,7 @@ function Badge({ n }: { n: number }) {
 }
 
 /** Sélecteur d'espace : liste déroulante accessible au clavier (Échap ferme). */
-function WorkspaceSwitcher({ current, available, compact = false }: { current: WorkspaceId; available: WorkspaceId[]; compact?: boolean }) {
+function WorkspaceSwitcher({ current, available, compact = false, scopes = {} }: { current: WorkspaceId; available: WorkspaceId[]; compact?: boolean; scopes?: Partial<Record<string, string>> }) {
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
@@ -102,7 +103,7 @@ function WorkspaceSwitcher({ current, available, compact = false }: { current: W
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-ink">{ws.label}</span>
-          {!compact && <span className="block truncate text-xs text-ink/60">{ws.hint}</span>}
+          {!compact && <span className="block truncate text-xs text-ink/60">{scopes[current] ?? ws.hint}</span>}
         </span>
         {!single && <ChevronsUpDown className="h-4 w-4 shrink-0 text-ink/50" aria-hidden />}
       </button>
@@ -118,7 +119,7 @@ function WorkspaceSwitcher({ current, available, compact = false }: { current: W
                 <WorkspaceGlyph id={id} className="h-4 w-4 text-pitch" />
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{WORKSPACES[id].label}</span>
-                  <span className="block truncate text-xs text-ink/55">{WORKSPACES[id].hint}</span>
+                  <span className="block truncate text-xs text-ink/55">{scopes[id] ?? WORKSPACES[id].hint}</span>
                 </span>
               </button>
             </li>
@@ -142,6 +143,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const active = activeNavTo(ws.nav, pathname, search)
   const badge = useInboxBadge(Boolean(session))
   const [moreOpen, setMoreOpen] = useState(false)
+  const [scopes, setScopes] = useState<Partial<Record<string, string>>>({})
+  const uidForScopes = session?.user.id
+  useEffect(() => { if (uidForScopes) void scopeLabels(uidForScopes).then(setScopes).catch(() => undefined) }, [uidForScopes])
   const mainRef = useRef<HTMLElement>(null)
   const { main, more } = bottomNav(ws.nav)
 
@@ -167,7 +171,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-pitch text-xs font-black text-white" aria-hidden>S</span>
           SUNU&nbsp;MATCH
         </Link>
-        <WorkspaceSwitcher current={current} available={available} />
+        <WorkspaceSwitcher current={current} available={available} scopes={scopes} />
         <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
           {ws.nav.map((item) => {
             const Icon = ICONS[item.icon]
@@ -198,7 +202,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {/* En-tête : téléphone et tablette (sélecteur compact), cloche partout */}
         <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-night/90 px-4 py-2.5 backdrop-blur lg:justify-end lg:px-8">
           <div className="min-w-0 flex-1 lg:hidden">
-            <WorkspaceSwitcher current={current} available={available} compact />
+            <WorkspaceSwitcher current={current} available={available} compact scopes={scopes} />
           </div>
           <NotificationBell userId={userId} />
         </header>
