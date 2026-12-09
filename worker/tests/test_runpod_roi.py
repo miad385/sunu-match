@@ -68,3 +68,14 @@ def test_handler_source_url_autorise_r2_et_supabase(monkeypatch):
         allowed_source_url(evil_url)
     with pytest.raises(ValueError):
         signed_r2_url(supa_url)
+
+
+def test_recalage_translation_ou_homographie(monkeypatch):
+    """Lot 7C : un point se ramène au cadre de référence par décalage ou par homographie."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "runpod"))
+    from engine import to_reference
+
+    pts = np.array([[100.0, 200.0], [300.0, 50.0]])
+    np.testing.assert_allclose(to_reference(pts, (10, -5)), [[90, 205], [290, 55]])
+    H = np.array([[1, 0, -10], [0, 1, 5], [0, 0, 1]], dtype=np.float64)
+    np.testing.assert_allclose(to_reference(pts, H), [[90, 205], [290, 55]], atol=1e-4)

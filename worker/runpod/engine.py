@@ -25,6 +25,7 @@ from eav.detect import (
 from eav.detect_worker import PitchSpec, landmarks_to_frames, run_detect
 from eav.geometry import project_to_pitch
 from eav.ingest import probe
+from eav.motion import MotionWatch
 from eav.track import bytetrack_available, tracks_to_table
 
 
@@ -50,6 +51,8 @@ class BatchedDetector(Detector):
         self.polygon = normalized_polygon(options.get("polygon", options.get("corners")))
         self.crop_hull = cv2.convexHull(self.polygon).reshape(-1, 2) if self.polygon is not None else None
         self.anchor = None
+        self.watch = None          # lot 7C : recalage par homographie si le cadre a bougé
+        self.recovered_frames = 0
         self.window = cv2.createHanningWindow((160, 90), cv2.CV_32F)
         if self.crop_hull is not None and options.get("camera") == "fixed":
             cap = cv2.VideoCapture(str(source))
@@ -58,6 +61,8 @@ class BatchedDetector(Detector):
                 ok, image = cap.read()
                 if ok:
                     self.anchor = thumbnail(image)
+                    self.watch = MotionWatch(size=(image.shape[1], image.shape[0]), fps=fps)
+                    self.watch.measure(image)  # image de référence
             finally:
                 cap.release()
         self.frames_seen = 0
@@ -86,12 +91,22 @@ class BatchedDetector(Detector):
         current = thumbnail(frame)
         (dx, dy), response = cv2.phaseCorrelate(self.anchor.copy(), current, self.window)
         if response < 0.35 or abs(dx) > 2.5 or abs(dy) > 2.5:
-            return whole, None
-        shift = (dx * width / 160, dy * height / 90)
-        self.anchored_frames[index] = shift
-        if not self.use_roi:
-            return whole, None
-        polygon = self.crop_hull * [width, height] + shift
+            # Le téléphone a bougé au-delà d'une petite translation (rotation, choc) :
+            # on cherche l'homographie qui ramène l'image dans le cadre de référence.
+            H = self._recover(frame)
+            if H is None:
+                return whole, None
+            self.anchored_frames[index] = H
+            if not self.use_roi:
+                return whole, None
+            hull = (self.crop_hull * [width, height]).astype(np.float32).reshape(-1, 1, 2)
+            polygon = cv2.perspectiveTransform(hull, np.linalg.inv(H)).reshape(-1, 2)
+        else:
+            shift = (dx * width / 160, dy * height / 90)
+            self.anchored_frames[index] = shift
+            if not self.use_roi:
+                return whole, None
+            polygon = self.crop_hull * [width, height] + shift
         margin = round(max(width, height) * 0.055)
         left, top = np.floor(polygon.min(axis=0)).astype(int) - margin
         right, bottom = np.ceil(polygon.max(axis=0)).astype(int) + margin
@@ -101,6 +116,16 @@ class BatchedDetector(Detector):
         self.roi_frames += 1
         self.roi_fraction += (region[2] - region[0]) * (region[3] - region[1]) / (width * height)
         return region, polygon
+
+    def _recover(self, frame):
+        """Homographie image courante → référence, ou None si le décor n'est plus reconnu."""
+        if self.watch is None:
+            return None
+        H, shift, _ = self.watch.measure(frame)
+        if H is None or shift > 0.25:  # au-delà d'un quart d'image : autre cadrage, pas un recalage
+            return None
+        self.recovered_frames += 1
+        return H
 
     def _predict(self, items, threshold=None):
         import torch
@@ -270,6 +295,14 @@ def normalized_corners(options):
     return np.roll(corners, -int(np.argmin(corners.sum(axis=1))), axis=0)
 
 
+def to_reference(points, anchor):
+    """Ramène des points image dans le cadre de référence : translation ou homographie (lot 7C)."""
+    points = np.asarray(points, dtype=np.float32).reshape(-1, 2)
+    if isinstance(anchor, np.ndarray) and anchor.shape == (3, 3):
+        return cv2.perspectiveTransform(points.reshape(-1, 1, 2), anchor).reshape(-1, 2)
+    return points - np.asarray(anchor, dtype=np.float32)
+
+
 def project_fixed(result, detector, options, info):
     """Projette en mètres les pistes d'images où le cadre fixe reste fiable."""
     pitch = options.get("pitch", {})
@@ -284,8 +317,9 @@ def project_fixed(result, detector, options, info):
     for track in result.tracks:
         points = np.asarray([((x1 + x2) / 2, y2) for x1, _, x2, y2 in track.boxes])
         valid = np.array([frame in detector.anchored_frames for frame in track.frames], dtype=bool)
-        shifts = [detector.anchored_frames.get(frame, (0, 0)) for frame in track.frames]
-        projected = project_to_pitch(matrix, points - shifts)
+        anchors = [detector.anchored_frames.get(frame, (0, 0)) for frame in track.frames]
+        reference = np.vstack([to_reference(p, a) for p, a in zip(points, anchors)]) if len(points) else points
+        projected = project_to_pitch(matrix, reference)
         projected[~valid] = np.nan
         positions[track.track_id] = projected
         confidences[track.track_id] = [0.6 if ok else 0.0 for ok in valid]
@@ -346,6 +380,7 @@ def analyze(source: Path, output: Path, options: dict) -> dict:
         "sampled_frames": detector.frames_seen, "roi_frames": detector.roi_frames,
         "mean_roi_area": detector.roi_fraction / detector.roi_frames if detector.roi_frames else None,
         "active_tiles": detector.tiles_sent, "duration_s": info.duration_s,
+        "recovered_frames": detector.recovered_frames,
     }
     result.summary_path.write_text(json.dumps(result.summary, allow_nan=False), encoding="utf-8")
     return result.summary

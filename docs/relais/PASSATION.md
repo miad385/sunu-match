@@ -10,7 +10,8 @@
 - **Vidéos de démo** : déjà en ligne, embarquées par chaque déploiement Netlify fait depuis ce dépôt (les mp4 sont dans le dossier de travail, hors Git). Le dépôt dans le bucket reste utile pour un déploiement depuis un autre poste ; non fait (récupérer la clé de service via le tableau de bord a été refusé par le garde-fou, à juste titre).
 - **Déployé** (deploy 6b18b263). Tests : vitest 30 fichiers / 158.
 - **7D** : vidéo explicative animée de 50 s (`public/media/mode-2-telephones.mp4`, source `docs/video/`, rendu Playwright + ffmpeg), intégrée en tête de `/materiel` ; aucune personne réelle, aucun détail de la technique d'assemblage. Protocole de test terrain : `docs/etudes/protocole-test-terrain-2-telephones.md` (3 sessions : futsal, 7/8, 11).
-- **Reste** : mener les tests terrain (Miad), afficher les événements de mouvement dans la fiche match, détection de mouvement aussi en mode 1 téléphone.
+- **Suite (même nuit)** : la fiche match affiche, en mode 2 téléphones, la fiabilité du calage et les téléphones qui ont bougé (minute, recalage) depuis `summary.stitch` (`StitchDetails`). En mode 1 téléphone fixe, `runpod/engine.py` ne perd plus le cadre quand le téléphone pivote : au-delà de la petite translation (corrélation de phase), `MotionWatch.measure` retrouve l'homographie vers l'image de référence ; ROI et projection au sol l'utilisent (`to_reference`), compteur `inference.recovered_frames`. pytest worker : 170 OK, 6 échecs d'environnement connus (supervision, variante OpenCV, membership) inchangés.
+- **Reste** : mener les tests terrain (Miad, protocole ci-dessus).
 
 ## 09/12/2026 — Thèmes, coque par espace, écosystème (lots 6A à 6H, Claude)
 
