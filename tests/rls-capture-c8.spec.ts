@@ -92,6 +92,7 @@ async function makeRecording(): Promise<string> {
 }
 
 beforeAll(async () => {
+  if (!envReady) return
   for (const k of ['owner', 'player'] as const) {
     const { data, error } = await admin.auth.admin.createUser({
       email: EMAILS[k], password: PASSWORD, email_confirm: true,
@@ -109,6 +110,7 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
+  if (!envReady) return
   await admin.from('jobs').delete().eq('match_id', fx.match)
   await admin.from('recordings').delete().eq('match_id', fx.match)
   await admin.from('matches').delete().eq('id', fx.match)

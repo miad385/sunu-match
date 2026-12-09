@@ -113,6 +113,7 @@ async function createUser(email: string, displayName: string): Promise<string> {
 }
 
 beforeAll(async () => {
+  if (!envReady) return
   // --- Quatre comptes : le déclencheur handle_new_user crée leurs profils,
   //     100 crédits de bienvenue et un abonnement 'free' à chacun.
   ids.owner = await createUser(EMAILS.owner, 'Proprio Test')
@@ -206,6 +207,7 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
+  if (!envReady) return
   // Nettoyage dans l'ordre des dépendances.
   await admin.from('matches').delete().in('id', [ids.matchPrivate, ids.matchMinor, ids.matchLink])
   await admin.from('teams').delete().eq('id', ids.team)
@@ -333,6 +335,7 @@ describeDb('C5 · aperçu privé', () => {
   let path: string | undefined
 
   beforeAll(async () => {
+  if (!envReady) return
     path = `${ids.matchPrivate}/${ids.recording}/${RUN}-proxy.mp4`
     const { error } = await admin.storage.from('proxies').upload(
       path, Buffer.from('Aperçu synthétique pour vérifier les droits', 'utf8'),
@@ -342,6 +345,7 @@ describeDb('C5 · aperçu privé', () => {
   }, T)
 
   afterAll(async () => {
+  if (!envReady) return
     if (!path) return
     const { error } = await admin.storage.from('proxies').remove([path])
     if (error) throw new Error(error.message)
@@ -580,6 +584,7 @@ describeDb('0025 · Durcissement sécurité Alpha (1A)', () => {
   let clipId = ''
 
   afterAll(async () => {
+  if (!envReady) return
     if (clipId) await admin.from('clips').delete().eq('id', clipId)
     if (realClipPath) await admin.storage.from('clips').remove([realClipPath])
   }, T)
@@ -690,7 +695,7 @@ describeDb('0025 · Durcissement sécurité Alpha (1A)', () => {
   }, T)
 })
 
-describe('0026 · Tagging pistes & réclamation joueur (2B)', () => {
+describeDb('0026 · Tagging pistes & réclamation joueur (2B)', () => {
   test('seul le responsable tague une piste, anon refusé et place réclamée protégée', async () => {
     const deniedTag = await outsiderC.rpc('tag_player_track', {
       p_match_id: ids.matchLink,
@@ -734,7 +739,7 @@ describe('0026 · Tagging pistes & réclamation joueur (2B)', () => {
   }, T)
 })
 
-describe('0027 · Profils & Arbitre (3A)', () => {
+describeDb('0027 · Profils & Arbitre (3A)', () => {
   test('seul le responsable ou arbitre assigné enregistre un carton et valide le score', async () => {
     const anonEvent = await anonC.rpc('record_referee_event', {
       p_match_id: ids.matchLink,
@@ -797,7 +802,7 @@ describe('0027 · Profils & Arbitre (3A)', () => {
   }, T)
 })
 
-describe('0028 · Clubs, Stades & Recruteurs (3B)', () => {
+describeDb('0028 · Clubs, Stades & Recruteurs (3B)', () => {
   test('paramètres club réservés au staff org et annuaire recruteurs protégé contre les mineurs', async () => {
     const anonScout = await anonC.rpc('scout_players', { p_search: RUN })
     expect(anonScout.error).not.toBeNull()

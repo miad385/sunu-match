@@ -49,14 +49,14 @@ class MotionWatch:
     def __post_init__(self) -> None:
         w, h = self.size
         self._k = ANALYSIS_W / float(w)
-        self._small = (ANALYSIS_W, max(2, int(round(h * self._k))))
+        self._small = (ANALYSIS_W, max(2, round(h * self._k)))
         self._orb = cv2.ORB_create(1500)
         self._matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
         self._ref: tuple[list, np.ndarray] | None = None
         self._H: np.ndarray | None = None        # correction courante (taille réelle)
         self._moved = False
         self._n = 0
-        self._step = max(1, int(round(self.every_s * self.fps)))
+        self._step = max(1, round(self.every_s * self.fps))
 
     def _features(self, frame: np.ndarray) -> tuple[list, np.ndarray | None]:
         g = cv2.cvtColor(cv2.resize(frame, self._small, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
@@ -98,10 +98,10 @@ class MotionWatch:
         if self._n % self._step == 0:
             H, shift, inl = self.measure(frame)
             if H is None:
-                if self._moved or self._ref is not None:
-                    # Trop peu de repères (nuit, pluie, objectif masqué) : on garde la dernière correction.
-                    if not self.events or self.events[-1].kind != "lost":
-                        self.events.append(MotionEvent(t=round(t, 2), shift=0.0, kind="lost", inliers=inl))
+                # Trop peu de repères (nuit, pluie, objectif masqué) : on garde la dernière correction.
+                if (self._moved or self._ref is not None) and (
+                        not self.events or self.events[-1].kind != "lost"):
+                    self.events.append(MotionEvent(t=round(t, 2), shift=0.0, kind="lost", inliers=inl))
             elif shift > MOVE_THRESHOLD:
                 self._H = H
                 if not self._moved:

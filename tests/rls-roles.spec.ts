@@ -117,6 +117,7 @@ async function createUser(email: string, displayName: string): Promise<string> {
 }
 
 beforeAll(async () => {
+  if (!envReady) return
   // --- Comptes de test (le déclencheur handle_new_user crée les profils).
   for (const r of ROLES) ids[r] = await createUser(EMAILS[r], `Test ${r} ${RUN}`)
   await admin.from('profiles').update({ birth_year: new Date().getFullYear() - 15 }).eq('id', ids.minor)
@@ -235,6 +236,7 @@ beforeAll(async () => {
 }, 180_000)
 
 afterAll(async () => {
+  if (!envReady) return
   // Nettoyage dans l'ordre des dépendances.
   await admin.from('invitations').delete().in('created_by', [ids.owner, ids.organizer])
   await admin.from('admin_sessions').delete().eq('profile_id', ids.superadmin)
@@ -528,6 +530,7 @@ describeDb('D-13 · signature des segments privés', () => {
   let path: string | undefined
 
   beforeAll(async () => {
+  if (!envReady) return
     const { error: membershipError } = await admin.from('org_members').insert({
       org_id: fx.org, profile_id: ids.orgadmin, role: 'admin',
     })
@@ -577,6 +580,7 @@ describeDb('D-13 · signature des segments privés', () => {
   }, T)
 
   afterAll(async () => {
+  if (!envReady) return
     if (path) {
       const { error } = await admin.storage.from('segments').remove([path])
       if (error) throw error

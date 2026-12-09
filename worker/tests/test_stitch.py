@@ -11,7 +11,7 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
-from eav import stitch  # noqa: E402
+from eav import stitch
 
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg absent")
 
@@ -200,7 +200,7 @@ def test_handler_runpod_assemble_puis_analyse_le_panoramique(tmp_path: Path, mon
     put = {n: f"https://acct.r2.cloudflarestorage.com/out/{n}?X-Amz-Signature=y"
            for n in ("summary.json", "tracks.parquet", "detections.parquet", "web-results.zip", "panorama.mp4")}
     res = handler.handler({"input": {
-        "version": 1, "source_url": list(files)[0], "source_url_b": list(files)[1],
+        "version": 1, "source_url": next(iter(files)), "source_url_b": list(files)[1],
         "put_urls": put, "options": {"web_results": True, "camera": "moving", "stitch_fps": 30},
     }})
     assert "error" not in res, res

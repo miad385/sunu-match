@@ -19,6 +19,7 @@ from datetime import datetime
 from http.server import ThreadingHTTPServer
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from uuid import UUID
 
@@ -337,13 +338,13 @@ class StudioApp:
             try:
                 s3.download_file(out_bucket, prefix + "web-results.zip", str(tdir / "web-results.zip"))
                 shutil.copyfile(tdir / "web-results.zip", folder / "web-results.zip")
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001 — archive web facultative, l'analyse reste utilisable
+                LOG.warning("web-results.zip non récupéré depuis R2 : %s", exc)
         if not (folder / "studio.json").is_file():
-            from .analysis import build_studio
             from ..calibration import VenueMap
             from ..detect_worker import DetectResult
             from .__main__ import _write_outputs
+            from .analysis import build_studio
 
             vm = VenueMap.from_json(cfg["venue"]) if cfg.get("venue") else None
             res = DetectResult(detect_dir / "detections.parquet", detect_dir / "tracks.parquet",

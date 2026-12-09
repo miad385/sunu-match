@@ -82,9 +82,9 @@ export default function Equipment() {
     : PITCHES.find((p) => p.id === pitchId) ?? PITCHES[0]
   const lens = LENSES.find((l) => l.id === lensId) ?? LENSES[0]
 
-  const rec = useMemo(() => recommendHeight(pitch, lens, phones), [pitch.length, pitch.width, lens.id, phones]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rec = useMemo(() => recommendHeight(pitch, lens, phones), [pitch.length, pitch.width, lens.id, phones])
   const h = height ?? rec?.height ?? 6
-  const pl = useMemo(() => minSetback(pitch, h, lens, phones), [pitch.length, pitch.width, lens.id, phones, h]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pl = useMemo(() => minSetback(pitch, h, lens, phones), [pitch.length, pitch.width, lens.id, phones, h])
   const v = verdict(pl)
 
   return (

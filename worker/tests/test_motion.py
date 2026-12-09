@@ -6,7 +6,7 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")
 
-from eav import motion, stitch  # noqa: E402
+from eav import motion, stitch
 
 
 def _scene(w: int = 960, h: int = 540, seed: int = 3) -> np.ndarray:

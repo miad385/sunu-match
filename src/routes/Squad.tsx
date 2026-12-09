@@ -18,7 +18,7 @@ const COLS: { key: SquadSort; label: string; short: string }[] = [
   { key: 'goals', label: 'Buts', short: 'B' },
   { key: 'assists', label: 'Passes décisives', short: 'PD' },
   { key: 'passAccuracy', label: 'Passes réussies', short: '% P' },
-  { key: 'distanceKmPer90', label: 'Distance / 90 min', short: 'km/90' },
+  { key: 'distanceKmPer90', label: 'Distance / 90 min', short: 'km/90' }, // gitleaks:allow (libellé de colonne, pas un secret)
 ]
 
 const TONE = { ok: 'text-ok', warn: 'text-warn', mute: 'text-ink/50' }

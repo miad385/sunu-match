@@ -166,7 +166,7 @@ def audio_offset(a: np.ndarray, b: np.ndarray, rate: int = AUDIO_RATE, max_shift
     if a.size < rate or b.size < rate:
         return 0.0, 0.0
     ea, eb = _envelope(a, rate), _envelope(b, rate)
-    n = 1 << int(math.ceil(math.log2(ea.size + eb.size)))
+    n = 1 << math.ceil(math.log2(ea.size + eb.size))
     corr = np.fft.irfft(np.fft.rfft(eb, n) * np.conj(np.fft.rfft(ea, n)), n)
     lags = np.arange(n)
     lags = np.where(lags > n // 2, lags - n, lags)
@@ -224,13 +224,13 @@ class Rig:
         return json.dumps(asdict(self))
 
     @staticmethod
-    def from_json(s: str) -> "Rig":
+    def from_json(s: str) -> Rig:
         return Rig(**json.loads(s))
 
 
 def _work_size(info: dict, target_h: int) -> tuple[int, int]:
     h = min(target_h, info["height"] or target_h)
-    w = int(round((info["width"] or 16) * h / max(1, info["height"] or 9) / 2)) * 2
+    w = round((info["width"] or 16) * h / max(1, info["height"] or 9) / 2) * 2
     return w, int(h // 2 * 2)
 
 
@@ -452,7 +452,7 @@ class Compositor:
         return out, masks
 
     def _build_weight(self) -> None:
-        cw, ch = self.size
+        cw, _ch = self.size
         ones = [np.full((int(h), int(w)), 255, np.uint8) for w, h in self.rig.work_size]
         masks = [cv2.remap(o, m1, m2, cv2.INTER_NEAREST) > 0 for o, (m1, m2) in zip(ones, self.maps)]
         xs = np.arange(cw, dtype=np.float32)[None, :]
@@ -663,7 +663,7 @@ def render_follow(pano_path: str | Path, out_path: str | Path, out_size: tuple[i
             f = rd.read()
             if f is None:
                 break
-            x0 = int(round(path[n] - view_w / 2))
+            x0 = int(round(path[n] - view_w / 2))  # noqa: RUF046 (path peut être un scalaire numpy 1.x)
             crop = f[y0:y0 + view_h, x0:x0 + view_w]
             wr.write(cv2.resize(crop, out_size, interpolation=cv2.INTER_AREA))
             n += 1

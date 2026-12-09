@@ -67,7 +67,6 @@ export default function Requests() {
     if (inbox.invitations.length) return 'invitations'
     if (inbox.my_requests.length) return 'mes-demandes'
     return 'rejoindre'
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, inbox])
 
   const counts: Record<Tab, number> = {

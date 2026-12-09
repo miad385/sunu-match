@@ -83,7 +83,6 @@ export function PlatformOverview({ onMetrics }: { onMetrics?: (m: PlatformMetric
       else { setMetrics(data as PlatformMetrics); onMetrics?.(data as PlatformMetrics) }
     })
     return () => { active = false }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   if (error) return <p className="text-sm text-warn">Métriques indisponibles : {error}</p>
