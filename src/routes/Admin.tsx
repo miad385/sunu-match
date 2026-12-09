@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
+import { Activity, ArrowRight, Cpu, Film, ScrollText, ShieldCheck, UserCog, Users, Zap } from 'lucide-react'
+import { adminNextAction, type PlatformMetrics } from '../components/admin/AdminPlatformPanels'
+import { WORKSPACES, availableWorkspaces } from '../lib/workspaces'
+import { personasOf } from '../lib/onboarding'
+import { PersonaIcon } from '../components/ui/PersonaIcon'
+import type { Persona } from '../lib/onboarding'
 import RolePreview, { type PreviewCustomRole } from '../components/RolePreview'
 import { AlphaAccessPanel, GpuQueuePanel, PlatformOverview, UsersCreditsPanel } from '../components/admin/AdminPlatformPanels'
 import { getEnginePreference, setEnginePreference } from '../lib/cloudDispatch'
@@ -9,7 +15,17 @@ import { supabase } from '../lib/supabase'
 import { r2UploadEnabled } from '../lib/upload-limit'
 import { useApp } from '../store'
 
-type Tab = 'queue' | 'matches' | 'users' | 'roles' | 'audit'
+type Tab = 'overview' | 'queue' | 'matches' | 'alpha' | 'users' | 'roles' | 'audit'
+
+/** Sections de la console, une URL chacune (/admin/<section>), reprises dans le menu latéral. */
+export const ADMIN_SECTIONS: Record<string, Tab> = {
+  '': 'overview', 'file-gpu': 'queue', matchs: 'matches', 'clients-alpha': 'alpha', utilisateurs: 'users', roles: 'roles', audit: 'audit',
+}
+
+const SECTION_TITLE: Record<Tab, string> = {
+  overview: 'Vue d’ensemble', queue: 'File GPU et relances', matches: 'Matchs et moteur IA', alpha: 'Clients alpha',
+  users: 'Utilisateurs et crédits', roles: 'Rôles et espaces', audit: 'Sessions et journal d’audit',
+}
 type RoleScope = 'platform' | 'org' | 'competition' | 'team' | 'match'
 
 interface AdminSessionRow {
@@ -99,7 +115,9 @@ const STATUS_BADGE: Record<string, string> = {
 export default function Admin() {
   const { session } = useApp()
   const [params] = useSearchParams()
-  const [tab, setTab] = useState<Tab>('queue')
+  const { section = '' } = useParams()
+  const tab: Tab | undefined = ADMIN_SECTIONS[section]
+  const [metrics, setMetrics] = useState<PlatformMetrics | null>(null)
   const [isSuper, setIsSuper] = useState<boolean | null>(null)
   const [roleFor, setRoleFor] = useState<string | null>(null)
 
@@ -425,10 +443,12 @@ export default function Admin() {
   if (isSuper === null || roleFor !== session.user.id) return <p className="text-ink/50">Chargement…</p>
   if (!isSuper) return <p className="text-ink/50">Cette console est réservée au super administrateur.</p>
 
+  if (!tab) return <Navigate to="/admin" replace />
+
   if (params.get('vue') === 'roles') {
     return (
       <div className="space-y-4">
-        <Link className="btn-ghost" to="/admin">Retour à l’administration</Link>
+        <Link className="btn-ghost" to="/admin/roles">Retour aux rôles</Link>
         <RolePreview customRoles={customRoles} />
       </div>
     )
@@ -436,72 +456,42 @@ export default function Admin() {
 
   return (
     <div className="space-y-5">
-      {/* En-tête console & état plateforme */}
-      <section className="card flex flex-wrap items-center justify-between gap-4 border-pitch/30 bg-gradient-to-br from-surface to-night">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold">Console Super Admin</h1>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${adminActive ? 'bg-emerald-500/20 text-ok' : 'bg-amber-500/20 text-warn'}`}>
-              {adminActive ? 'Mode Admin actif' : 'Mode utilisateur'}
+      {/* En-tête de section : titre, état de la plateforme, mode administrateur */}
+      <section className="sm-enter flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-pitch">Super admin</p>
+          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{SECTION_TITLE[tab]}</h1>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${adminActive ? 'bg-ok/15 text-ok' : 'bg-warn/15 text-warn'}`}>
+              {adminActive ? 'Mode admin actif' : 'Lecture seule'}
             </span>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${r2Ready ? 'bg-pitch/20 text-pitch' : 'bg-ink/10 text-ink/60'}`}>
-              {r2Ready ? 'Cloudflare R2 actif' : 'R2 désactivé'}
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${r2Ready ? 'bg-pitch/15 text-pitch' : 'bg-ink/10 text-ink/60'}`}>
+              {r2Ready ? 'R2 actif' : 'R2 désactivé'}
             </span>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${runpodEnvEnabled ? 'bg-sky-500/20 text-info' : 'bg-ink/10 text-ink/60'}`}>
-              {runpodEnvEnabled ? 'RunPod intégré' : 'RunPod RPC prêt'}
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${runpodEnvEnabled ? 'bg-info/15 text-info' : 'bg-ink/10 text-ink/60'}`}>
+              {runpodEnvEnabled ? 'RunPod intégré' : 'RunPod prêt'}
             </span>
           </div>
-          <p className="text-xs text-ink/60">
-            Pilote la plateforme : file GPU (RunPod par défaut, PC local pour tes tests), matchs, utilisateurs et crédits, rôles et audit.
-          </p>
         </div>
-
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={adminBusy} onClick={() => void toggleAdminMode()}
-            className={adminActive ? 'btn-ghost text-xs' : 'btn-primary text-xs'}>
-            {adminBusy ? '…' : adminActive ? 'Désactiver le mode Admin' : 'Activer le mode Admin (2 h)'}
+            className={`${adminActive ? 'btn-ghost' : 'btn-primary'} min-h-[44px] px-4 text-sm`}>
+            <ShieldCheck className="h-4 w-4" aria-hidden />
+            {adminBusy ? '…' : adminActive ? 'Quitter le mode admin' : 'Activer le mode admin (2 h)'}
           </button>
-          <Link className="btn-ghost text-xs" to="/admin?vue=roles">Aperçu parcours</Link>
+          {tab === 'roles' && <Link className="btn-ghost min-h-[44px] px-4 text-sm" to="/admin/roles?vue=roles">Aperçu des parcours</Link>}
         </div>
       </section>
 
-      {/* Onglets de la console */}
-      <nav aria-label="Sections d'administration" className="flex flex-wrap gap-2">
-        {([
-          ['queue', 'File GPU & Relances'],
-          ['matches', `Matchs & Moteur IA (${matches.length})`],
-          ['users', 'Utilisateurs & Crédits'],
-          ['roles', `Rôles & Espaces (${customRoles.length})`],
-          ['audit', `Sessions & Audit (${audit.length})`],
-        ] as [Tab, string][]).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            className={`min-h-[44px] rounded-full border px-4 text-sm transition ${
-              tab === key ? 'border-pitch bg-pitch/20 font-semibold text-ink' : 'border-line text-ink/65 hover:text-ink'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-
       {dispatchMsg && (
-        <p role="status" className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-sm text-ok">
-          {dispatchMsg}
-        </p>
+        <p role="status" className="rounded-xl border border-ok/35 bg-ok/10 px-3 py-2 text-sm text-ok">{dispatchMsg}</p>
       )}
 
-      <PlatformOverview />
+      {tab === 'overview' && <AdminOverview metrics={metrics} onMetrics={setMetrics} isSuper />}
 
       {tab === 'queue' && <GpuQueuePanel ensureAdminMode={ensureAdminMode} />}
-      {tab === 'users' && (
-        <div className="space-y-5">
-          <AlphaAccessPanel ensureAdminMode={ensureAdminMode} />
-          <UsersCreditsPanel ensureAdminMode={ensureAdminMode} />
-        </div>
-      )}
+      {tab === 'alpha' && <AlphaAccessPanel ensureAdminMode={ensureAdminMode} />}
+      {tab === 'users' && <UsersCreditsPanel ensureAdminMode={ensureAdminMode} />}
 
       {/* ONGLET : Matchs, Suppression & Calcul IA */}
       {tab === 'matches' && (
@@ -858,6 +848,73 @@ export default function Admin() {
           </section>
         </div>
       )}
+    </div>
+  )
+}
+
+
+const SHORTCUTS: { to: string; label: string; hint: string; icon: typeof Cpu }[] = [
+  { to: '/admin/file-gpu', label: 'File GPU', hint: 'Relancer, basculer sur le PC', icon: Cpu },
+  { to: '/admin/matchs', label: 'Matchs et moteur IA', hint: 'Supprimer, relancer, moteur', icon: Film },
+  { to: '/admin/clients-alpha', label: 'Clients alpha', hint: 'Qui peut lancer des analyses', icon: Users },
+  { to: '/admin/utilisateurs', label: 'Utilisateurs et crédits', hint: 'Comptes, crédits, rôles plateforme', icon: UserCog },
+  { to: '/admin/roles', label: 'Rôles et espaces', hint: 'Rôles personnalisés, attributions', icon: Activity },
+  { to: '/admin/audit', label: 'Journal d’audit', hint: 'Sessions admin et actions', icon: ScrollText },
+]
+
+/** Vue d'ensemble : priorité, santé de la plateforme, raccourcis, autres espaces du compte. */
+function AdminOverview({ metrics, onMetrics }: { metrics: PlatformMetrics | null; onMetrics: (m: PlatformMetrics) => void; isSuper: boolean }) {
+  const { session } = useApp()
+  const todo = adminNextAction(metrics)
+  const others = availableWorkspaces(personasOf(session), false)
+  return (
+    <div className="space-y-7">
+      {todo && (
+        <Link to={todo.to} className="sm-enter group flex min-h-[72px] items-center gap-4 rounded-2xl border border-alert/35 bg-alert/10 px-4 py-3 transition hover:bg-alert/15">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-alert text-white"><Zap className="h-5 w-5" aria-hidden /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-alert">À faire maintenant</span>
+            <span className="block font-semibold text-ink">{todo.title}</span>
+            <span className="block text-sm text-ink/65">{todo.detail}</span>
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0 text-ink/50" aria-hidden />
+        </Link>
+      )}
+      <PlatformOverview onMetrics={onMetrics} />
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold text-ink">Piloter</h2>
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {SHORTCUTS.map(({ to, label, hint, icon: Icon }) => (
+            <li key={to}>
+              <Link to={to} className="card flex min-h-[72px] items-center gap-3 transition hover:border-ink/20">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pitch/10 text-pitch"><Icon className="h-5 w-5" aria-hidden /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-ink">{label}</span>
+                  <span className="block truncate text-xs text-ink/60">{hint}</span>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-ink/40" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold text-ink">Mes autres espaces</h2>
+        <p className="text-sm text-ink/65">Tu gardes tes rôles métier : chaque espace s’ouvre sans le mode admin.</p>
+        <ul className="flex flex-wrap gap-2">
+          {others.map((id) => (
+            <li key={id}>
+              <Link to={`/e/${id}`} className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-line bg-card px-4 text-sm text-ink hover:border-ink/20">
+                {id === 'general' ? null : <PersonaIcon persona={id as Persona} className="h-4 w-4 text-pitch" />}
+                {WORKSPACES[id].label}
+              </Link>
+            </li>
+          ))}
+          <li>
+            <Link to="/bienvenue" className="inline-flex min-h-[44px] items-center rounded-full border border-dashed border-line px-4 text-sm text-ink/70">Ajouter un rôle</Link>
+          </li>
+        </ul>
+      </section>
     </div>
   )
 }

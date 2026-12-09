@@ -9,7 +9,7 @@ import { supabase } from '../../lib/supabase'
  * `is_super_admin()` (lecture) et `admin_mode_active()` (écriture) côté serveur.
  */
 
-interface PlatformMetrics {
+export interface PlatformMetrics {
   users: number
   users_7d: number
   matches: number
@@ -61,8 +61,17 @@ function fmtDate(iso: string | null): string {
   return new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
+/** Priorité du super admin (« À faire maintenant ») d'après la santé de la plateforme. */
+export function adminNextAction(m: PlatformMetrics | null): { title: string; detail: string; to: string } | null {
+  if (!m) return null
+  if (m.jobs_failed_24h > 0) return { title: `${m.jobs_failed_24h} analyse${m.jobs_failed_24h > 1 ? 's' : ''} en échec (24 h)`, detail: 'Relance sur RunPod ou bascule sur le PC local.', to: '/admin/file-gpu' }
+  if (m.local_waiting > 0) return { title: `${m.local_waiting} analyse${m.local_waiting > 1 ? 's' : ''} attend${m.local_waiting > 1 ? 'ent' : ''} ton PC`, detail: 'Allume le studio local ou renvoie sur RunPod.', to: '/admin/file-gpu' }
+  if (m.jobs_queued >= 5) return { title: `File GPU chargée : ${m.jobs_queued} analyses`, detail: 'Vérifie que RunPod suit le rythme.', to: '/admin/file-gpu' }
+  return null
+}
+
 /** Tuiles de santé de la plateforme (utilisateurs, matchs, file GPU). */
-export function PlatformOverview() {
+export function PlatformOverview({ onMetrics }: { onMetrics?: (m: PlatformMetrics) => void } = {}) {
   const [metrics, setMetrics] = useState<PlatformMetrics | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -71,9 +80,10 @@ export function PlatformOverview() {
     void supabase.rpc('admin_platform_metrics').then(({ data, error: err }) => {
       if (!active) return
       if (err) setError(err.message)
-      else setMetrics(data as PlatformMetrics)
+      else { setMetrics(data as PlatformMetrics); onMetrics?.(data as PlatformMetrics) }
     })
     return () => { active = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   if (error) return <p className="text-sm text-warn">Métriques indisponibles : {error}</p>

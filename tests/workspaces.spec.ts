@@ -39,11 +39,16 @@ describe('espaces par rôle', () => {
     expect(isWorkspaceId(42)).toBe(false)
   })
 
-  it('chaque espace a un accueil, la boîte de réception et au plus 7 rubriques', () => {
+  it('chaque espace métier a la boîte de réception ; au plus 7 rubriques partout', () => {
     for (const ws of Object.values(WORKSPACES)) {
       expect(ws.nav.length).toBeLessThanOrEqual(7)
-      expect(ws.nav.some((n) => n.inbox)).toBe(true)
+      if (ws.id !== 'admin') expect(ws.nav.some((n) => n.inbox)).toBe(true)
     }
+  })
+
+  it('console : une rubrique par section, la plus précise est active', () => {
+    expect(activeNavTo(WORKSPACES.admin.nav, '/admin/file-gpu')).toBe('/admin/file-gpu')
+    expect(activeNavTo(WORKSPACES.admin.nav, '/admin')).toBe('/admin')
   })
 
   it('sélectionne la rubrique la plus précise, sans tenir compte de la requête', () => {

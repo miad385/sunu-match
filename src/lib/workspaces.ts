@@ -20,7 +20,7 @@ export interface NavItem {
 
 export type NavIcon =
   | 'home' | 'matches' | 'plus' | 'users' | 'inbox' | 'search' | 'trophy' | 'flag'
-  | 'video' | 'building' | 'heart' | 'user' | 'shield' | 'share' | 'clipboard' | 'ruler'
+  | 'video' | 'building' | 'heart' | 'user' | 'shield' | 'share' | 'clipboard' | 'ruler' | 'cpu' | 'usercog'
 
 export interface Workspace {
   id: WorkspaceId
@@ -93,7 +93,15 @@ export const WORKSPACES: Record<WorkspaceId, Workspace> = {
   },
   admin: {
     id: 'admin', label: 'Super admin', hint: 'Console de la plateforme',
-    nav: [{ to: '/admin', label: 'Console', icon: 'shield' }, { to: '/matchs', label: 'Matchs', icon: 'matches' }, INBOX, PROFILE],
+    nav: [
+      { to: '/admin', label: 'Vue d’ensemble', short: 'Accueil', icon: 'home' },
+      { to: '/admin/file-gpu', label: 'File GPU', short: 'GPU', icon: 'cpu' },
+      { to: '/admin/matchs', label: 'Matchs et moteur IA', short: 'Matchs', icon: 'matches' },
+      { to: '/admin/clients-alpha', label: 'Clients alpha', short: 'Alpha', icon: 'users' },
+      { to: '/admin/utilisateurs', label: 'Utilisateurs et crédits', short: 'Comptes', icon: 'usercog' },
+      { to: '/admin/roles', label: 'Rôles et espaces', short: 'Rôles', icon: 'shield' },
+      { to: '/admin/audit', label: 'Journal d’audit', short: 'Audit', icon: 'clipboard' },
+    ],
   },
 }
 

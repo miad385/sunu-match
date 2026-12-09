@@ -249,7 +249,7 @@ export default function App() {
         <Route path="/inviter" element={<Protected><Invite /></Protected>} />
         <Route path="/inviter/:token" element={<AcceptInvite />} />
         <Route
-          path="/admin"
+          path="/admin/:section?"
           element={<Protected><AdminGate><Admin /></AdminGate></Protected>}
         />
         <Route path="*" element={<NotFound />} />
@@ -265,9 +265,10 @@ function AppShellFrame({ children }: { children: React.ReactNode }) {
   const loc = useLocation()
   return (
     <AppShell>
-      {isSuperAdmin && (
+      {/* Dans la console, l'en-tête porte déjà le mode admin : pas de bannière en double. */}
+      {isSuperAdmin && !loc.pathname.startsWith('/admin') && (
         <Suspense fallback={null}>
-          <AdminBanner />
+          <div className="mb-5"><AdminBanner /></div>
         </Suspense>
       )}
       <ErrorBoundary key={loc.pathname}>{children}</ErrorBoundary>
