@@ -204,3 +204,59 @@ export async function fetchDesignations(): Promise<Designation[]> {
   const { data } = await supabase.rpc('my_designations')
   return (data ?? []) as Designation[]
 }
+
+// ---------- Lot 0037 : accord parental, recruteurs ----------
+
+export interface GuardianReview {
+  id: string
+  kind: JoinKind
+  scope_name: string | null
+  child: string | null
+  created_at: string
+}
+
+export interface ContactsBox {
+  received: { id: string; status: 'pending' | 'accepted' | 'declined'; message: string; recruiter: string | null; recruiter_city: string | null; created_at: string }[]
+  sent: { id: string; status: 'pending' | 'accepted' | 'declined'; player: string | null; phone: string | null; created_at: string }[]
+}
+
+/** Demandes d'un enfant à approuver comme représentant légal. */
+export async function fetchGuardianReviews(): Promise<GuardianReview[]> {
+  const { data } = await supabase.rpc('my_guardian_reviews')
+  return Array.isArray(data) ? (data as GuardianReview[]) : []
+}
+
+export async function guardianDecide(id: string, accept: boolean): Promise<string | null> {
+  const { error } = await supabase.rpc('guardian_decide', { p_id: id, p_accept: accept })
+  return message(error)
+}
+
+export async function fetchContacts(): Promise<ContactsBox> {
+  const { data } = await supabase.rpc('my_contacts')
+  const r = (data ?? {}) as Partial<ContactsBox>
+  return { received: Array.isArray(r.received) ? r.received : [], sent: Array.isArray(r.sent) ? r.sent : [] }
+}
+
+/** Demande de contact d'un recruteur (joueur majeur, profil ouvert ; tracée, 20 par jour). */
+export async function requestContact(playerId: string, msg: string): Promise<string | null> {
+  if (msg.trim().length < 10) return 'Présente-toi en quelques mots (10 caractères au moins).'
+  const { error } = await supabase.rpc('request_contact', { p_player: playerId, p_message: msg.trim() })
+  return message(error)
+}
+
+export async function respondContact(id: string, accept: boolean): Promise<string | null> {
+  const { error } = await supabase.rpc('respond_contact', { p_id: id, p_accept: accept })
+  return message(error)
+}
+
+export async function listFavorites(recruiterId: string): Promise<Set<string>> {
+  const { data } = await supabase.from('recruiter_favorites').select('player_id').eq('recruiter_id', recruiterId)
+  return new Set(((data ?? []) as { player_id: string }[]).map((r) => r.player_id))
+}
+
+export async function setFavorite(recruiterId: string, playerId: string, on: boolean): Promise<string | null> {
+  const { error } = on
+    ? await supabase.from('recruiter_favorites').insert({ recruiter_id: recruiterId, player_id: playerId })
+    : await supabase.from('recruiter_favorites').delete().eq('recruiter_id', recruiterId).eq('player_id', playerId)
+  return error && error.code !== '23505' ? error.message : null
+}

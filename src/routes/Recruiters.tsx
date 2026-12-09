@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { PLAYER_POSITIONS } from '../services/profileService'
 import { scoutFootLabel, searchScoutPlayers, type ScoutPlayerRow } from '../services/clubScoutService'
+import { Heart, Send } from 'lucide-react'
+import { useApp } from '../store'
+import { listFavorites, requestContact, setFavorite } from '../services/ecosystemService'
 
 /** Annuaire Recruteurs B2B : profils adultes opt-in et statistiques vérifiées (CDP / RGPD). */
 export default function Recruiters() {
@@ -13,6 +16,29 @@ export default function Recruiters() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [players, setPlayers] = useState<ScoutPlayerRow[]>([])
+  const { session } = useApp()
+  const me = session?.user.id
+  const [favs, setFavs] = useState<Set<string>>(new Set())
+  const [onlyFavs, setOnlyFavs] = useState(false)
+  const [contactFor, setContactFor] = useState<string | null>(null)
+  const [contactMsg, setContactMsg] = useState('')
+  const [contactState, setContactState] = useState<Record<string, { ok: boolean; text: string }>>({})
+
+  useEffect(() => { if (me) void listFavorites(me).then(setFavs) }, [me])
+
+  async function toggleFav(id: string) {
+    if (!me) return
+    const on = !favs.has(id)
+    setFavs((f) => { const n = new Set(f); if (on) n.add(id); else n.delete(id); return n })
+    const err = await setFavorite(me, id, on)
+    if (err) setFavs((f) => { const n = new Set(f); if (on) n.delete(id); else n.add(id); return n })
+  }
+
+  async function sendContact(id: string) {
+    const err = await requestContact(id, contactMsg)
+    setContactState((m) => ({ ...m, [id]: err ? { ok: false, text: err } : { ok: true, text: 'Demande envoyée : le joueur décide de partager son numéro ou non.' } }))
+    if (!err) { setContactFor(null); setContactMsg('') }
+  }
 
   const loadPlayers = useCallback(async () => {
     setLoading(true)
@@ -93,6 +119,11 @@ export default function Recruiters() {
         </p>
       )}
 
+      <label className="flex min-h-[44px] items-center gap-2 text-sm text-ink/80">
+        <input type="checkbox" checked={onlyFavs} onChange={(e) => setOnlyFavs(e.target.checked)} className="h-5 w-5 accent-[rgb(11,122,59)]" />
+        Seulement mes favoris ({favs.size})
+      </label>
+
       {loading ? (
         <p className="text-sm text-ink/60">Recherche des profils ouverts aux recruteurs…</p>
       ) : players.length === 0 ? (
@@ -104,7 +135,7 @@ export default function Recruiters() {
         </section>
       ) : (
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {players.map((p) => (
+          {players.filter((p) => !onlyFavs || favs.has(p.profile_id)).map((p) => (
             <article key={p.profile_id} className="card flex flex-col justify-between space-y-3">
               <div className="space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
@@ -112,6 +143,11 @@ export default function Recruiters() {
                     <h2 className="font-bold text-ink">{p.display_name}</h2>
                     <p className="text-xs text-pitch">{p.position || 'Poste polyvalent'}</p>
                   </div>
+                  <button type="button" onClick={() => void toggleFav(p.profile_id)} aria-pressed={favs.has(p.profile_id)}
+                    aria-label={favs.has(p.profile_id) ? `Retirer ${p.display_name} des favoris` : `Ajouter ${p.display_name} aux favoris`}
+                    className={`ml-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${favs.has(p.profile_id) ? 'border-alert/40 bg-alert/10 text-alert' : 'border-line text-ink/55'}`}>
+                    <Heart className="h-4 w-4" fill={favs.has(p.profile_id) ? 'currentColor' : 'none'} aria-hidden />
+                  </button>
                   {p.preferred_shirt_number ? (
                     <span className="rounded-lg border border-pitch/40 bg-pitch/15 px-2 py-0.5 text-xs font-extrabold text-pitch">
                       #{p.preferred_shirt_number}
@@ -144,6 +180,21 @@ export default function Recruiters() {
                   </div>
                 </div>
               </div>
+              {contactFor === p.profile_id ? (
+                <div className="space-y-2">
+                  <label htmlFor={`msg-${p.profile_id}`} className="text-xs text-ink/65">Ton message (club, poste recherché, essai…)</label>
+                  <textarea id={`msg-${p.profile_id}`} value={contactMsg} onChange={(e) => setContactMsg(e.target.value)} rows={3} maxLength={600} className="input text-sm" />
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => void sendContact(p.profile_id)} className="btn-primary min-h-[44px] flex-1 py-2 text-sm"><Send className="h-4 w-4" aria-hidden /> Envoyer</button>
+                    <button type="button" onClick={() => setContactFor(null)} className="btn-ghost min-h-[44px] py-2 text-sm">Annuler</button>
+                  </div>
+                </div>
+              ) : contactState[p.profile_id]?.ok ? null : (
+                <button type="button" onClick={() => { setContactFor(p.profile_id); setContactMsg('') }} className="btn-ghost min-h-[44px] w-full py-2 text-sm">Demander un contact</button>
+              )}
+              {contactState[p.profile_id] && (
+                <p role="status" className={`text-xs ${contactState[p.profile_id].ok ? 'text-ok' : 'text-bad'}`}>{contactState[p.profile_id].text}</p>
+              )}
             </article>
           ))}
         </div>

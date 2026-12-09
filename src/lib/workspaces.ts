@@ -89,7 +89,7 @@ export const WORKSPACES: Record<WorkspaceId, Workspace> = {
   recruiter: {
     id: 'recruiter', label: 'Recruteur', hint: 'Joueurs majeurs, avec leur accord',
     nav: [HOME('recruiter'), { to: '/recruteurs', label: 'Recherche de joueurs', short: 'Joueurs', icon: 'search' },
-      { to: '/matchs', label: 'Matchs', icon: 'matches' }, INBOX, PROFILE],
+      { to: '/demandes?onglet=contacts', label: 'Demandes de contact', short: 'Contacts', icon: 'share' }, INBOX, PROFILE],
   },
   admin: {
     id: 'admin', label: 'Super admin', hint: 'Console de la plateforme',

@@ -35,7 +35,8 @@
     "0033_alpha_access.sql": "a4cba68cb4c06e1489b4aa05a49809b852fccc95b2861d81a70853c46b552d03",
     "0034_landing_media_bucket.sql": "434b43502518b2ec795751fcca37cee1c9da410d34e2dbd574a17339117b1b18",
     "0035_ecosystem.sql": "c3425e4d003d1f395001a4c2d4f851b8cc6d67bb4fdc1b2c31f7e4ea45942102",
-    "0036_referee_designation_rights.sql": "edb65e6a78349e254668e28f1c1a42b18ea2d6a8dab35a9fce5dc6484dfa3b9d"
+    "0036_referee_designation_rights.sql": "edb65e6a78349e254668e28f1c1a42b18ea2d6a8dab35a9fce5dc6484dfa3b9d",
+    "0037_contacts_camera_guardian.sql": "a31d60df3c9323bf4930a5be2161e8f08471bfa638a7e93beb598a064743e89d"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 28,
@@ -67,7 +68,7 @@
     "tests/studio-common.spec.ts": 6,
     "worker/tests/test_calibration.py": 12,
     "worker/tests/test_cli_args.py": 3,
-    "worker/tests/test_runpod_roi.py": 4,
+    "worker/tests/test_runpod_roi.py": 5,
     "worker/tests/test_runpod_soccertrack.py": 3,
     "worker/tests/test_studio.py": 13,
     "worker/tests/test_studio_main.py": 7,
@@ -94,7 +95,12 @@
     "tests/onboarding.spec.ts": 5,
     "tests/ux-audit.spec.ts": 4,
     "worker/tests/test_stitch.py": 6,
-    "tests/workspaces.spec.ts": 9
+    "tests/workspaces.spec.ts": 14,
+    "tests/duo-overlap.spec.ts": 4,
+    "tests/level.spec.ts": 4,
+    "tests/placement.spec.ts": 6,
+    "tests/stitch-summary.spec.ts": 3,
+    "worker/tests/test_motion.py": 6
   },
-  "updated_at": "2026-12-09T01:35:05.044Z"
+  "updated_at": "2026-12-09T02:04:54.030Z"
 }

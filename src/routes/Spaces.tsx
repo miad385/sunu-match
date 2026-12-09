@@ -25,7 +25,7 @@ const ROLE_LABEL: Record<string, string> = {
   owner: 'Propriétaire', admin: 'Administrateur', manager: 'Manager', coach: 'Coach',
   analyst: 'Analyste', media: 'Média', member: 'Membre', organizer: 'Organisateur',
   commissioner: 'Commissaire', referee: 'Arbitre', scorer: 'Marqueur',
-  camera_operator: 'Cadreur', captain: 'Capitaine', staff: 'Staff', player: 'Joueur',
+  camera_operator: 'Cadreur', camera: 'Filmeur', captain: 'Capitaine', staff: 'Staff', player: 'Joueur',
   recorder: 'Filmeur', super_admin: 'Super admin', support: 'Support', moderator: 'Modérateur',
 }
 const roleLabel = (r: string) => ROLE_LABEL[r] ?? r

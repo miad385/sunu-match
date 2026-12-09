@@ -12,7 +12,8 @@ const ROLES: Record<InviteKind, { value: string; label: string }[]> = {
   team: [
     { value: 'member', label: 'Joueur' },
     { value: 'coach', label: 'Coach' },
-    { value: 'staff', label: 'Staff / filmeur' },
+    { value: 'camera', label: 'Filmeur' },
+    { value: 'staff', label: 'Staff' },
     { value: 'manager', label: 'Responsable' },
   ],
   org: [

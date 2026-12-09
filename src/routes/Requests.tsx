@@ -12,15 +12,17 @@ import {
   JOIN_KIND_LABEL, REQUEST_STATUS_LABEL, cancelJoinRequest, decideJoinRequest, fetchInbox, followTeam,
   requestJoin, requestJoinByCode, respondInvitation, searchCompetitions, searchTeams,
   type DirectoryCompetition, type DirectoryTeam, type Inbox as InboxData,
+  fetchContacts, fetchGuardianReviews, guardianDecide, respondContact, type ContactsBox, type GuardianReview,
 } from '../services/ecosystemService'
 import { listMyTeams } from '../services/competitionService'
 
-type Tab = 'traiter' | 'invitations' | 'mes-demandes' | 'rejoindre'
+type Tab = 'traiter' | 'invitations' | 'mes-demandes' | 'contacts' | 'rejoindre'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'traiter', label: 'À traiter' },
   { id: 'invitations', label: 'Invitations' },
   { id: 'mes-demandes', label: 'Mes demandes' },
+  { id: 'contacts', label: 'Contacts' },
   { id: 'rejoindre', label: 'Rejoindre' },
 ]
 
@@ -46,7 +48,14 @@ export default function Requests() {
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
 
-  const load = useCallback(async () => setInbox(await fetchInbox()), [])
+  const [guardian, setGuardian] = useState<GuardianReview[]>([])
+  const [contacts, setContacts] = useState<ContactsBox>({ received: [], sent: [] })
+  const load = useCallback(async () => {
+    const [i, g, c] = await Promise.all([fetchInbox(), fetchGuardianReviews(), fetchContacts()])
+    setInbox(i)
+    setGuardian(g)
+    setContacts(c)
+  }, [])
   useEffect(() => { void load() }, [load])
 
   // Onglet par défaut : ce qui attend une action, sinon « Rejoindre ».
@@ -54,16 +63,18 @@ export default function Requests() {
   const tab: Tab = useMemo(() => {
     if (wanted && TABS.some((t) => t.id === wanted)) return wanted
     if (!inbox) return 'invitations'
-    if (inbox.to_review.length) return 'traiter'
+    if (inbox.to_review.length || guardian.length) return 'traiter'
     if (inbox.invitations.length) return 'invitations'
     if (inbox.my_requests.length) return 'mes-demandes'
     return 'rejoindre'
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, inbox])
 
   const counts: Record<Tab, number> = {
-    traiter: inbox?.to_review.length ?? 0,
+    traiter: (inbox?.to_review.length ?? 0) + guardian.length,
     invitations: inbox?.invitations.length ?? 0,
     'mes-demandes': inbox?.my_requests.filter((r) => r.status === 'pending').length ?? 0,
+    contacts: contacts.received.filter((c) => c.status === 'pending').length,
     rejoindre: 0,
   }
 
@@ -109,10 +120,30 @@ export default function Requests() {
 
       {!inbox && tab !== 'rejoindre' && <p className="flex items-center gap-2 text-sm text-ink/60"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Chargement…</p>}
 
+      {tab === 'traiter' && guardian.length > 0 && (
+        <section className="space-y-2" aria-label="Accords parentaux">
+          <h2 className="text-sm font-semibold text-ink">Accord de représentant légal</h2>
+          <ul className="space-y-2">
+            {guardian.map((g) => (
+              <li key={g.id} className="card space-y-3">
+                <p className="text-sm text-ink"><b>{g.child ?? 'Ton enfant'}</b> demande à rejoindre <b>{g.scope_name}</b>.</p>
+                <p className="text-xs text-ink/60">Le responsable ne pourra l’accepter qu’après ton accord. Son profil reste privé (mineur).</p>
+                <div className="flex gap-2">
+                  <button disabled={busy !== null} onClick={() => void act(g.id, () => guardianDecide(g.id, true), 'Accord donné : le responsable peut maintenant valider.')} className="btn-primary min-h-[44px] flex-1 py-2">
+                    <Check className="h-4 w-4" aria-hidden /> Je donne mon accord
+                  </button>
+                  <button disabled={busy !== null} onClick={() => void act(g.id + 'n', () => guardianDecide(g.id, false), 'Demande refusée.')} className="btn-ghost min-h-[44px] flex-1 py-2">Refuser</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {inbox && tab === 'traiter' && (
-        inbox.to_review.length === 0 ? (
+        inbox.to_review.length === 0 ? (guardian.length > 0 ? null : (
           <Empty icon={Inbox} title="Rien à valider" text="Les demandes pour rejoindre tes équipes, ton club ou tes compétitions apparaîtront ici." />
-        ) : (
+        )) : (
           <ul className="space-y-3">
             {inbox.to_review.map((r) => (
               <li key={r.id} className="card sm-enter space-y-3">
@@ -121,7 +152,7 @@ export default function Requests() {
                     <p className="font-semibold text-ink">{r.requester.name ?? 'Joueur sans nom'}</p>
                     <p className="text-sm text-ink/65">
                       {[r.requester.position, r.requester.city, r.requester.referee_level && `Arbitre ${r.requester.referee_level}`].filter(Boolean).join(' · ') || 'Profil à compléter'}
-                      {r.requester.minor && <span className="ml-2 rounded-full bg-warn/15 px-2 py-0.5 text-xs text-warn">Mineur</span>}
+                      {r.requester.minor && <span className="ml-2 rounded-full bg-warn/15 px-2 py-0.5 text-xs text-warn">Mineur · accord parental requis</span>}
                     </p>
                   </div>
                   <span className="shrink-0 text-xs text-ink/50">{when(r.created_at)}</span>
@@ -196,6 +227,48 @@ export default function Requests() {
               </li>
             ))}
           </ul>
+        )
+      )}
+
+      {tab === 'contacts' && (
+        contacts.received.length === 0 && contacts.sent.length === 0 ? (
+          <Empty icon={Send} title="Aucune demande de contact" text="Si tu ouvres ton profil aux recruteurs (Profil), leurs demandes arrivent ici. Ton numéro n’est partagé que si tu acceptes." />
+        ) : (
+          <div className="space-y-4">
+            {contacts.received.length > 0 && (
+              <ul className="space-y-2" aria-label="Demandes reçues">
+                {contacts.received.map((c) => (
+                  <li key={c.id} className="card space-y-2">
+                    <p className="text-sm font-semibold text-ink">{c.recruiter ?? 'Recruteur'}{c.recruiter_city ? ` · ${c.recruiter_city}` : ''}</p>
+                    <p className="rounded-lg bg-ink/5 px-3 py-2 text-sm text-ink/80">« {c.message} »</p>
+                    {c.status === 'pending' ? (
+                      <div className="flex gap-2">
+                        <button disabled={busy !== null} onClick={() => void act(c.id, () => respondContact(c.id, true), 'Contact accepté : le recruteur voit maintenant ton numéro.')} className="btn-primary min-h-[44px] flex-1 py-2">Partager mon numéro</button>
+                        <button disabled={busy !== null} onClick={() => void act(c.id + 'n', () => respondContact(c.id, false), 'Demande refusée.')} className="btn-ghost min-h-[44px] flex-1 py-2">Refuser</button>
+                      </div>
+                    ) : <p className="text-xs text-ink/55">{c.status === 'accepted' ? 'Numéro partagé' : 'Refusée'}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {contacts.sent.length > 0 && (
+              <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card" aria-label="Demandes envoyées">
+                {contacts.sent.map((c) => (
+                  <li key={c.id} className="flex items-center gap-3 px-4 py-3">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-ink">{c.player ?? 'Joueur'}</span>
+                      <span className="text-xs text-ink/55">{when(c.created_at)}</span>
+                    </span>
+                    {c.status === 'accepted' && c.phone ? (
+                      <a href={`https://wa.me/${c.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="btn-ghost min-h-[40px] px-3 py-1.5 text-sm">WhatsApp</a>
+                    ) : (
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${c.status === 'declined' ? 'bg-bad/15 text-bad' : 'bg-warn/15 text-warn'}`}>{c.status === 'declined' ? 'Refusée' : 'En attente'}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )
       )}
 
