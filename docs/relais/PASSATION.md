@@ -1,5 +1,14 @@
 # PASSATION — le bâton du relais
 
+## 09/12/2026 (9 h) — Refonte de la page d'accueil publique (Claude)
+
+- **Nouvelle section « Pour qui »** (`landing/Platform.tsx`, ancre `#pour-qui`, lien dans l’en-tête) : onglets accessibles (flèches, Début/Fin) pour 9 rôles ; à gauche titre + 3 bénéfices + « Ouvrir mon espace », à droite un aperçu stylisé de l’espace (barre latérale, « À faire maintenant », 3 tuiles, libellé « Illustration »). Bandeau des liens de l’écosystème (codes d’équipe, invitations, accord parental, désignations, page publique, contacts tracés).
+- **Fonctionnalités** : les 3 cartes « Bientôt » (déjà couvertes par la section Direct) remplacées par des fonctions livrées : mode 2 téléphones guidé, compétitions et page publique, effectif et comparaisons, recrutement encadré (visuels maison en SVG/HTML). Intro : tout est disponible dans l’alpha.
+- **Comment ça marche** : la carte « SUNU Sync (V2) / 3 téléphones » est remplacée par la vidéo explicative + lien « Calculer mon placement » (/materiel).
+- **Secret technique** : retrait de « assemblées en panoramique » et « synchro par le son » (FR et EN) → « réunies en une seule vue », « calage automatique ».
+- **Comparatif** : lignes « Écosystème » et « Mineurs & recrutement ». **Roadmap** alpha à jour (espaces par rôle, invitations, 2 téléphones, compétitions, recrutement) ; « Compétitions et classements » retiré de la bêta. Bandeau des sources, méta-description et appel final mis à jour. FR et EN gardent la même structure.
+- Vérifié : 375 / 1440 px, FR / EN, clair / sombre, pas de débordement horizontal.
+
 ## 09/12/2026 (8 h) — Club, arbitre, parent (Claude)
 
 - **Dirigeant de club** `/club` : équipes du club (membres, matchs sur 30 j, dernier match, « Inactive »), totaux, invitation au club, abonnement du club lu dans `subscriptions` (offre, statut, renouvellement, prix HT depuis `landing/pricing.ts`) ; changement d’offre via le contact d’aide pendant l’alpha (aucun paiement en ligne).

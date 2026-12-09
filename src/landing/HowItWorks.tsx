@@ -1,4 +1,5 @@
-import { Camera, Check, QrCode, Smartphone, UploadCloud } from "lucide-react";
+import { ArrowRight, Camera, Check, QrCode, Smartphone, UploadCloud } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useRef } from "react";
 
 import dashboardImg from "./assets/dashboard.webp";
@@ -22,8 +23,8 @@ export function HowItWorks() {
           title={t.how.title}
           intro={
             lang === "fr"
-              ? "1 téléphone sur trépied suffit pour démarrer. Ajoute un 2ᵉ ou 3ᵉ téléphone en mode SUNU Sync pour couvrir tout le terrain en panoramique — sur Android et iPhone."
-              : "1 phone on a tripod is enough to start. Add a 2nd or 3rd phone in SUNU Sync mode to cover the full pitch in wide panoramic — on both Android and iOS."
+              ? "Un téléphone sur trépied suffit pour démarrer. Pour un grand terrain, passe en mode 2 téléphones : l’app te dit où les placer et réunit les deux vidéos en une seule vue — sur Android et iPhone."
+              : "One phone on a tripod is enough to start. For a big pitch, switch to 2-phone mode: the app tells you where to place them and combines both videos into a single view — on Android and iPhone."
           }
         />
 
@@ -60,34 +61,36 @@ export function HowItWorks() {
               />
             </div>
 
-            <div data-reveal className="panel-card rounded-3xl p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-2 rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-gold">
-                  <QrCode className="size-3.5" aria-hidden />
-                  {lang === "fr" ? "SUNU Sync · Multi-caméras 180° (V2)" : "SUNU Sync · Multi-cam 180° (V2)"}
-                </span>
-                <span className="text-xs font-semibold text-muted-foreground">Android + iOS</span>
+            <div data-reveal className="panel-card overflow-hidden rounded-3xl">
+              <video
+                src="/media/mode-2-telephones.mp4"
+                poster="/media/mode-2-telephones.jpg"
+                controls
+                playsInline
+                preload="none"
+                className="aspect-video w-full bg-slate-950"
+                aria-label={lang === "fr" ? "Vidéo : le mode 2 téléphones en 50 secondes" : "Video: 2-phone mode in 50 seconds"}
+              />
+              <div className="p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">
+                    <QrCode className="size-3.5" aria-hidden />
+                    {lang === "fr" ? "Mode 2 téléphones · Alpha" : "2-phone mode · Alpha"}
+                  </span>
+                  <span className="text-xs font-semibold text-muted-foreground">Android + iOS</span>
+                </div>
+                <h3 className="mt-3 text-lg font-extrabold text-foreground">
+                  {lang === "fr" ? "Tout le terrain, même en 11 contre 11" : "The whole pitch, even 11-a-side"}
+                </h3>
+                <p className="mt-1.5 text-sm text-muted-foreground">
+                  {lang === "fr"
+                    ? "Un mât à la ligne médiane, un téléphone par moitié. Le calculateur donne la hauteur, le recul et l’angle ; l’assistant de cadrage et le signal de synchro font le reste."
+                    : "One mast at the halfway line, one phone per half. The calculator gives height, distance and angle; the framing assistant and sync signal do the rest."}
+                </p>
+                <Link to="/materiel" className="mt-4 inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold text-primary underline-offset-4 hover:underline">
+                  {lang === "fr" ? "Calculer mon placement" : "Calculate my placement"} <ArrowRight className="size-4" aria-hidden />
+                </Link>
               </div>
-              <h3 className="mt-3 text-lg font-extrabold text-foreground">
-                {lang === "fr"
-                  ? "1 téléphone, 2 en panoramique ou 3 (panoramique + TV)"
-                  : "1 phone, 2 panoramic phones or 3 (panoramic + TV)"}
-              </h3>
-              <p className="mt-1.5 text-sm text-muted-foreground">
-                {lang === "fr"
-                  ? "1 téléphone fixe ou 2 téléphones panoramiques côte à côte produisent une diffusion TV 100 % Follow-Cam + le radar 2D."
-                  : "1 fixed phone or 2 side-by-side panoramic phones produce 100% AI Follow-Cam TV plus 2D radar."}
-              </p>
-              <svg viewBox="0 0 360 110" className="mt-4 w-full rounded-2xl bg-[#0f3d21] p-2" aria-hidden>
-                <rect x="12" y="14" width="336" height="82" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />
-                <line x1="180" y1="14" x2="180" y2="96" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />
-                <circle cx="180" cy="55" r="18" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1.5" />
-                <polygon points="180,96 24,22 185,22" fill="rgba(16,185,129,0.22)" />
-                <polygon points="180,96 175,22 336,22" fill="rgba(245,158,11,0.22)" />
-                <rect x="171" y="92" width="18" height="10" rx="2" fill="#ffffff" />
-                <circle cx="176" cy="97" r="2" fill="#00995d" />
-                <circle cx="184" cy="97" r="2" fill="#d97706" />
-              </svg>
             </div>
           </div>
         </div>

@@ -95,7 +95,7 @@ const COPY = {
     stillOnly: "Aperçu image",
     oneVsTwoTitle: "1 téléphone ou 2 téléphones",
     onePhone: "1 téléphone · Plan fixe, caméra TV qui suit le ballon, vue 2D, temps forts 9:16 et suivi des actions dans le champ visible.",
-    twoPhones: "2 téléphones (alpha) · Chaque moitié du terrain filmée de près, assemblées en un panoramique : joueurs lointains et ballon mieux vus. Synchro automatique par le son.",
+    twoPhones: "2 téléphones (alpha) · Chaque moitié du terrain filmée de près, puis réunies en une seule vue : joueurs lointains et ballon mieux vus. Calage automatique.",
     radarLead: "Projection métrique réelle synchronisée à 60 FPS avec trajectoire du ballon.",
     heatLead: "Carte thermique réelle et vitesses lissées sur 0,6 s.",
     selectHeat: "Afficher la zone :",
@@ -136,7 +136,7 @@ const COPY = {
     stillOnly: "Still preview",
     oneVsTwoTitle: "1 phone or 2 phones",
     onePhone: "1 phone · Fixed wide angle, TV camera following the ball, 2D view, 9:16 highlights and action tracking in frame.",
-    twoPhones: "2 phones (alpha) · Each half of the pitch filmed up close, stitched into one panorama: far players and the ball seen better. Automatic sound sync.",
+    twoPhones: "2 phones (alpha) · Each half of the pitch filmed up close, then combined into a single view: far players and the ball seen better. Automatic alignment.",
     radarLead: "Real metric pitch projection synchronized at 60 FPS with live ball trail.",
     heatLead: "Real density heatmap and 0.6s-smoothed top speeds.",
     selectHeat: "Heatmap layer:",
@@ -440,7 +440,7 @@ export function RealMatch() {
               <Smartphone className="size-5" aria-hidden />
             </span>
             <div>
-              <h3 className="text-sm font-bold text-foreground">1 téléphone</h3>
+              <h3 className="text-sm font-bold text-foreground">{lang === "fr" ? "1 téléphone" : "1 phone"}</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{c.onePhone}</p>
             </div>
           </div>
@@ -449,7 +449,7 @@ export function RealMatch() {
               <Users className="size-5" aria-hidden />
             </span>
             <div>
-              <h3 className="text-sm font-bold text-foreground">2 téléphones · SUNU Sync</h3>
+              <h3 className="text-sm font-bold text-foreground">{lang === "fr" ? "2 téléphones · une seule vue" : "2 phones · one single view"}</h3>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{c.twoPhones}</p>
             </div>
           </div>

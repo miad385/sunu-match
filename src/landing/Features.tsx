@@ -5,7 +5,7 @@ import { cn } from "./utils";
 
 import { useReveal } from "./gsap";
 import { useMotion } from "./motion";
-import { LiveBadge, SectionHeading, VersionBadge, type Version } from "./parts";
+import { SectionHeading, VersionBadge, type Version } from "./parts";
 import { LANDING_MEDIA, type LandingMediaName } from "./media";
 
 /** Boucle vidéo réelle (match SN Boys), lancée seulement quand elle est visible et si les animations sont actives. */
@@ -116,48 +116,77 @@ function ReviewList() {
   );
 }
 
-function RolesStack() {
-  const roles = ["Joueur", "Coach", "Club", "Organisateur", "Caméraman"];
+/** Deux téléphones au même mât, chacun sa moitié : une seule vue du terrain. */
+function TwoPhones() {
   return (
-    <div className="absolute inset-0 flex items-center justify-center bg-slate-950/70">
-      <div className="flex flex-wrap justify-center gap-2 px-6">
-        {roles.map((r) => (
-          <span key={r} className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white">
-            {r}
-          </span>
+    <div className="absolute inset-0 bg-[#0f3d21]">
+      <svg viewBox="0 0 300 190" className="absolute inset-0 size-full" aria-hidden>
+        <g fill="none" stroke="currentColor" strokeWidth="1.2" className="text-foreground/40">
+          <rect x="10" y="10" width="280" height="140" rx="2" />
+          <path d="M150 10v140" />
+          <circle cx="150" cy="80" r="20" />
+        </g>
+        <polygon points="150,176 12,12 156,12" fill="rgba(56,189,248,0.28)" />
+        <polygon points="150,176 144,12 288,12" fill="rgba(245,158,11,0.28)" />
+        <line x1="150" y1="150" x2="150" y2="176" stroke="white" strokeWidth="2" />
+        <rect x="139" y="171" width="22" height="12" rx="3" fill="#0b111a" stroke="white" strokeWidth="1.2" />
+      </svg>
+      <div className="absolute bottom-3 left-3 flex gap-1.5 text-[10px] font-semibold">
+        <span className="rounded-md bg-slate-950/85 px-2 py-1 text-white">Hauteur 4 m</span>
+        <span className="rounded-md bg-slate-950/85 px-2 py-1 text-white">Recul 6,5 m</span>
+        <span className="rounded-md bg-emerald-500 px-2 py-1 text-slate-950">Zone commune 18 %</span>
+      </div>
+    </div>
+  );
+}
+
+/** Mini classement (illustration). */
+function Standings() {
+  const rows: [string, number, number][] = [["ASC Yakaar", 4, 10], ["Gorée FC", 4, 7], ["Medina", 4, 6], ["Fass", 4, 1]];
+  return (
+    <div className="absolute inset-0 flex items-center justify-center bg-slate-950 p-4">
+      <div className="w-full max-w-[260px] overflow-hidden rounded-xl border border-white/10 text-xs text-white">
+        <div className="flex items-center justify-between bg-white/5 px-3 py-2 font-semibold"><span>Navétane · J5</span><span className="text-amber-400">Pts</span></div>
+        {rows.map(([team, , pts], i) => (
+          <div key={team} className="flex items-center gap-2 border-t border-white/10 px-3 py-1.5">
+            <span className="w-3 tabular-nums text-white/50">{i + 1}</span>
+            <span className="flex-1 truncate">{team}</span>
+            <span className="font-bold tabular-nums">{pts}</span>
+          </div>
         ))}
       </div>
     </div>
   );
 }
 
-function ScoreBug({ sponsor = false }: { sponsor?: boolean }) {
+/** Comparaison de deux joueurs en barres (illustration). */
+function CompareBars() {
+  const rows: [string, number, number][] = [["Buts", 40, 80], ["Passes", 83, 67], ["Km / 90", 91, 84]];
   return (
-    <>
-      <div className="absolute left-3 top-3 flex items-center gap-2 rounded-md bg-slate-950/90 px-2.5 py-1 font-display text-sm font-extrabold tabular-nums text-white backdrop-blur">
-        <span className="text-[10px] tracking-wider text-white/70">SNB</span>
-        <span className="text-emerald-400">2</span>
-        <span className="text-white/60">–</span>
-        <span className="text-amber-400">1</span>
-        <span className="text-[10px] tracking-wider text-white/70">DSC</span>
-        <span className="ml-1 border-l border-white/20 pl-2 text-xs font-semibold">68'</span>
-      </div>
-      {sponsor ? (
-        <div className="absolute bottom-3 right-3 rounded-md bg-amber-500 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-widest text-slate-950">
-          Ton sponsor ici
+    <div className="absolute inset-0 flex flex-col justify-center gap-3 bg-slate-950 px-6">
+      {rows.map(([k, a, b]) => (
+        <div key={k} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-[10px] text-white/70">
+          <span className="flex h-2 justify-end overflow-hidden rounded-full bg-white/10"><span className="h-full rounded-full bg-sky-400" style={{ width: `${a}%` }} /></span>
+          <span className="w-12 text-center">{k}</span>
+          <span className="flex h-2 overflow-hidden rounded-full bg-white/10"><span className="h-full rounded-full bg-amber-400" style={{ width: `${b}%` }} /></span>
         </div>
-      ) : null}
-    </>
+      ))}
+    </div>
   );
 }
 
-function Caption() {
+/** Carte joueur et contact accepté (illustration). */
+function ScoutCard() {
   return (
-    <div className="absolute inset-x-4 bottom-4 space-y-1 text-center">
-      <p className="mx-auto w-fit rounded bg-slate-950/85 px-2.5 py-1 text-xs text-white backdrop-blur">« Quelle frappe ! Le ballon termine au fond. »</p>
-      <p className="mx-auto w-fit rounded bg-slate-950/85 px-2.5 py-1 text-xs text-amber-300 backdrop-blur">
-        « Bal bi dugg na ! » — Wolof
-      </p>
+    <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80">
+      <div className="w-[230px] rounded-2xl border border-white/10 bg-slate-950/90 p-3 text-white backdrop-blur">
+        <div className="flex items-center gap-2">
+          <span className="flex size-9 items-center justify-center rounded-full bg-emerald-500/20 text-sm font-bold text-emerald-300">8</span>
+          <span className="min-w-0 flex-1"><span className="block text-xs font-semibold">Milieu · 21 ans</span><span className="block text-[10px] text-white/60">Dakar · profil ouvert</span></span>
+          <span className="text-rose-400" aria-hidden>♥</span>
+        </div>
+        <div className="mt-2 rounded-lg bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-300">Contact accepté par le joueur</div>
+      </div>
     </div>
   );
 }
@@ -169,10 +198,10 @@ const VISUALS: { version: Version; soon?: boolean; media: ReactNode }[] = [
   { version: "alpha", media: <><Still name="feat-wide" /><Shade /><ReviewList /></> },
   { version: "alpha", media: <PitchHeat /> },
   { version: "alpha", media: <><Loop name="feat-raw" position="30% 50%" /><div className="absolute left-3 top-3 rounded-md bg-slate-950/85 px-2 py-1 font-mono text-xs text-white">▶ TV 16:9</div></> },
-  { version: "alpha", media: <><Still name="feat-teams" position="50% 30%" /><RolesStack /></> },
-  { version: "beta", soon: true, media: <><Loop name="feat-wide" /><div className="stage-dark rounded-full absolute right-3 top-3"><LiveBadge>Direct</LiveBadge></div><ScoreBug /></> },
-  { version: "beta", soon: true, media: <><Loop name="feat-raw" /><Shade /><Caption /></> },
-  { version: "beta", soon: true, media: <><Loop name="feat-tracking" position="70% 50%" /><ScoreBug sponsor /></> },
+  { version: "alpha", media: <TwoPhones /> },
+  { version: "alpha", media: <Standings /> },
+  { version: "alpha", media: <CompareBars /> },
+  { version: "alpha", media: <><Still name="feat-teams" position="50% 30%" /><ScoutCard /></> },
 ];
 
 export function Features() {
