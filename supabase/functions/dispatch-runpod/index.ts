@@ -774,7 +774,7 @@ Deno.serve(async (req) => {
     }
 
     if (stJson.status === 'FAILED' || stJson.status === 'CANCELLED' || stJson.status === 'TIMED_OUT') {
-      const errMsg = stJson.error || `RunPod : ${stJson.status}`
+      const errMsg = `${stJson.error || `RunPod : ${stJson.status}`} — relance : l’analyse reprend au dernier point enregistré.`
       if (job.status !== 'failed') {
         await serviceClient
           .from('jobs')
