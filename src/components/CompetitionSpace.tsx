@@ -1,4 +1,5 @@
 import { InviteForm } from './ecosystem/InviteForm'
+import { CompetitionShare } from './ecosystem/CompetitionShare'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -152,6 +153,7 @@ export function CompetitionSpace({ id }: { id: string }) {
         {msg && <p role="status" className={`text-sm ${msg.ok ? 'text-ok' : 'text-warn'}`}>{msg.text}</p>}
       </Card>
 
+      {canManage && comp && <CompetitionShare id={id} name={comp.name} />}
       <InviteForm kind="competition_referee" targetId={id} title="Inviter un arbitre" />
       <Card title={`Équipes inscrites (${regs.length})`}>
         {regs.length === 0 ? (
