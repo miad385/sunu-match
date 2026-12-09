@@ -1,3 +1,5 @@
+import { FramingAssistant, FramingOverlay } from '../components/capture/FramingAssistant'
+import { SyncSignal } from '../components/capture/SyncSignal'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { CaptureProfileQuestion } from '../components/CaptureProfileQuestion'
@@ -61,6 +63,10 @@ export default function Record() {
   const [pickedFile, setPickedFile] = useState<PickedVideoState | null>(null)
   // Mode 2 téléphones : deux imports, chacun marqué duo:1 / duo:2.
   const [duoMode, setDuoMode] = useState(false)
+  // Lot 7B : captation en direct à 2 téléphones (moitié gauche / droite) et aperçu de cadrage.
+  const [duoSlot, setDuoSlot] = useState<'duo:1' | 'duo:2' | null>(null)
+  const previewStream = useRef<MediaStream | null>(null)
+  const [previewing, setPreviewing] = useState(false)
   const [duoFiles, setDuoFiles] = useState<Partial<Record<'duo:1' | 'duo:2', string>>>({})
   const [online, setOnline] = useState(navigator.onLine)
   const [sharing, setSharing] = useState<{ code: string; url: string; qr: string } | null>(null)
@@ -123,8 +129,35 @@ export default function Record() {
     return {
       id: crypto.randomUUID(), ownerId: owner, matchId, source, position: draft?.position ?? 'unknown',
       camera: draft?.camera ?? 'unknown', createdAt: Date.now(), nextIdx: 0, durationMs: 0, finished: false,
+      ...(source === 'phone_app' && duoSlot ? { deviceLabel: duoSlot } : {}),
     }
   }
+
+  /** Aperçu de la caméra arrière, sans enregistrer, pour régler le cadrage. */
+  async function startPreview() {
+    setError('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
+      })
+      previewStream.current = stream
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream
+        await videoRef.current.play().catch(() => undefined)
+      }
+      setPreviewing(true)
+    } catch (err) {
+      setError(`Caméra indisponible : ${(err as Error).message}`)
+    }
+  }
+
+  function stopPreview() {
+    previewStream.current?.getTracks().forEach((t) => t.stop())
+    previewStream.current = null
+    setPreviewing(false)
+  }
+
+  useEffect(() => () => previewStream.current?.getTracks().forEach((t) => t.stop()), [])
 
   async function saveVideoPart(details: LocalCapture, blob: Blob, startedAt: number, durationMs: number, ext: string) {
     const idx = details.nextIdx
@@ -145,6 +178,7 @@ export default function Record() {
     setError('')
     try {
       void navigator.storage?.persist?.().catch(() => undefined)
+      stopPreview()
       if (useSensors && !sensors.current) {
         sensors.current = captureSensors(window, (window as Window & {
           DeviceOrientationEvent?: { requestPermission?: () => Promise<string> }
@@ -374,7 +408,7 @@ export default function Record() {
             aria-selected={viewMode === 'import'}
             onClick={() => setViewMode('import')}
             className={`rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition ${
-              viewMode === 'import' ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'
+              viewMode === 'import' ? 'bg-pitch text-white' : 'text-ink/70 hover:text-ink'
             }`}
           >
             Importer une vidéo (5 Go)
@@ -385,7 +419,7 @@ export default function Record() {
             aria-selected={viewMode === 'live'}
             onClick={() => setViewMode('live')}
             className={`rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition ${
-              viewMode === 'live' ? 'bg-pitch text-white' : 'text-white/70 hover:text-white'
+              viewMode === 'live' ? 'bg-pitch text-white' : 'text-ink/70 hover:text-ink'
             }`}
           >
             Filmer en direct
@@ -488,7 +522,30 @@ export default function Record() {
           </label>}
           {platform.recommendedMode === 'segmented' ? (
             <>
-              <video ref={videoRef} muted playsInline className="aspect-video w-full rounded-xl border border-line bg-black" />
+              {!capturing && !paused && (
+                <div role="radiogroup" aria-label="Ce téléphone filme" className="grid grid-cols-3 gap-2">
+                  {([[null, 'Seul'], ['duo:1', 'Moitié gauche'], ['duo:2', 'Moitié droite']] as const).map(([v, label]) => (
+                    <button key={label} type="button" role="radio" aria-checked={duoSlot === v} onClick={() => setDuoSlot(v)}
+                      className={`min-h-[44px] rounded-xl border text-xs font-semibold sm:text-sm ${duoSlot === v ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/70'}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {duoSlot && !capturing && !paused && (
+                <p className="text-xs text-ink/65">Mode 2 téléphones : ouvre ce match sur l’autre téléphone (code du match ci-dessous) et choisis l’autre moitié. Les deux vidéos seront assemblées en une seule vue.</p>
+              )}
+              <div className="relative overflow-hidden rounded-xl border border-line bg-black">
+                <video ref={videoRef} muted playsInline className="aspect-video w-full" />
+                {(previewing || capturing) && <FramingOverlay duo={Boolean(duoSlot)} />}
+                {!previewing && !capturing && !paused && (
+                  <button type="button" onClick={() => void startPreview()} className="absolute inset-0 flex items-center justify-center text-sm font-semibold text-white/90">
+                    Préparer le cadrage
+                  </button>
+                )}
+              </div>
+              {!capturing && !paused && <FramingAssistant duo={Boolean(duoSlot)} />}
+              {capturing && duoSlot && <SyncSignal />}
               <div className="flex items-center justify-between">
                 <p className="text-3xl font-semibold tabular-nums">{timer}</p>
                 <button onClick={() => setHalf((v) => v % (draft?.halves ?? 2) + 1)} className="btn-ghost text-xs">Période {half}</button>
