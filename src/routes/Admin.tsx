@@ -81,14 +81,14 @@ const SCOPE_LABELS: Record<RoleScope, string> = {
 }
 
 const STATUS_BADGE: Record<string, string> = {
-  draft: 'bg-white/10 text-white/75',
-  recording: 'bg-amber-500/20 text-amber-200',
-  uploaded: 'bg-sky-500/20 text-sky-200',
+  draft: 'bg-ink/10 text-ink/75',
+  recording: 'bg-amber-500/20 text-warn',
+  uploaded: 'bg-sky-500/20 text-info',
   processing: 'bg-indigo-500/20 text-indigo-200',
-  ready: 'bg-emerald-500/20 text-emerald-200',
-  failed: 'bg-red-500/20 text-red-200',
-  archived: 'bg-white/10 text-white/60',
-  cancelled: 'bg-red-500/15 text-red-200',
+  ready: 'bg-emerald-500/20 text-ok',
+  failed: 'bg-red-500/20 text-bad',
+  archived: 'bg-ink/10 text-ink/60',
+  cancelled: 'bg-red-500/15 text-bad',
 }
 
 /**
@@ -421,9 +421,9 @@ export default function Admin() {
 
   const profileNameMap = useMemo(() => new Map(profiles.map((p) => [p.id, p.label])), [profiles])
 
-  if (!session) return <p className="text-white/50">Connecte-toi.</p>
-  if (isSuper === null || roleFor !== session.user.id) return <p className="text-white/50">Chargement…</p>
-  if (!isSuper) return <p className="text-white/50">Cette console est réservée au super administrateur.</p>
+  if (!session) return <p className="text-ink/50">Connecte-toi.</p>
+  if (isSuper === null || roleFor !== session.user.id) return <p className="text-ink/50">Chargement…</p>
+  if (!isSuper) return <p className="text-ink/50">Cette console est réservée au super administrateur.</p>
 
   if (params.get('vue') === 'roles') {
     return (
@@ -441,17 +441,17 @@ export default function Admin() {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold">Console Super Admin</h1>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${adminActive ? 'bg-emerald-500/20 text-emerald-200' : 'bg-amber-500/20 text-amber-200'}`}>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${adminActive ? 'bg-emerald-500/20 text-ok' : 'bg-amber-500/20 text-warn'}`}>
               {adminActive ? 'Mode Admin actif' : 'Mode utilisateur'}
             </span>
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${r2Ready ? 'bg-pitch/20 text-pitch' : 'bg-white/10 text-white/60'}`}>
               {r2Ready ? 'Cloudflare R2 actif' : 'R2 désactivé'}
             </span>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${runpodEnvEnabled ? 'bg-sky-500/20 text-sky-200' : 'bg-white/10 text-white/60'}`}>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${runpodEnvEnabled ? 'bg-sky-500/20 text-info' : 'bg-ink/10 text-ink/60'}`}>
               {runpodEnvEnabled ? 'RunPod intégré' : 'RunPod RPC prêt'}
             </span>
           </div>
-          <p className="text-xs text-white/60">
+          <p className="text-xs text-ink/60">
             Pilote la plateforme : file GPU (RunPod par défaut, PC local pour tes tests), matchs, utilisateurs et crédits, rôles et audit.
           </p>
         </div>
@@ -488,7 +488,7 @@ export default function Admin() {
       </nav>
 
       {dispatchMsg && (
-        <p role="status" className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-100">
+        <p role="status" className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-sm text-ok">
           {dispatchMsg}
         </p>
       )}
@@ -524,7 +524,7 @@ export default function Admin() {
             <div className="grid gap-3 sm:grid-cols-2">
               <div className={`space-y-2 rounded-xl border p-3.5 ${execMode === 'local' ? 'border-pitch bg-pitch/10' : 'border-line'}`}>
                 <h3 className="font-semibold">Sur ce PC (Studio RTX · Pause / Reprise)</h3>
-                <p className="text-xs text-white/70">
+                <p className="text-xs text-ink/70">
                   {desktop
                     ? 'Analyse gratuite sur la carte graphique locale avec sauvegarde automatique toutes les 100 images (reprise après interruption).'
                     : 'Disponible sur Windows via le raccourci SUNU MATCH Studio (http://127.0.0.1:48763/).'}
@@ -542,7 +542,7 @@ export default function Admin() {
 
               <div className={`space-y-2 rounded-xl border p-3.5 ${execMode === 'runpod' ? 'border-pitch bg-pitch/10' : 'border-line'}`}>
                 <h3 className="font-semibold">En ligne · RunPod (1 clic, sans ouvrir RunPod)</h3>
-                <p className="text-xs text-white/70">
+                <p className="text-xs text-ink/70">
                   Déclenche directement la file cloud sur la vidéo du match (R2 ou proxy Supabase). Aucun lien externe requis.
                 </p>
                 <form
@@ -568,29 +568,29 @@ export default function Admin() {
           <section className="card space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Matchs actifs sur la plateforme</h2>
-              <span className="text-xs text-white/50">{matches.length} match(s) non supprimé(s)</span>
+              <span className="text-xs text-ink/50">{matches.length} match(s) non supprimé(s)</span>
             </div>
 
             {matches.length === 0 ? (
-              <p className="text-sm text-white/60">Aucun match actif pour le moment.</p>
+              <p className="text-sm text-ink/60">Aucun match actif pour le moment.</p>
             ) : (
               <div className="space-y-2.5">
                 {matches.map((m) => (
                   <div key={m.id} className="flex flex-col gap-3 rounded-xl border border-line bg-night/70 p-3.5 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-white">{m.teamA} — {m.teamB}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[m.status] ?? 'bg-white/10 text-white/70'}`}>
+                        <span className="font-semibold text-ink">{m.teamA} — {m.teamB}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[m.status] ?? 'bg-ink/10 text-ink/70'}`}>
                           {m.status}
                         </span>
-                        <span className="rounded bg-white/5 px-1.5 py-0.5 text-xs text-white/65">{m.format}</span>
+                        <span className="rounded bg-ink/5 px-1.5 py-0.5 text-xs text-ink/65">{m.format}</span>
                         {m.rawUri?.startsWith('r2://') ? (
                           <span className="rounded bg-pitch/20 px-1.5 py-0.5 text-xs text-pitch">R2 direct</span>
                         ) : m.proxyUri ? (
-                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-xs text-sky-200">Proxy prêt</span>
+                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-xs text-info">Proxy prêt</span>
                         ) : null}
                       </div>
-                      <p className="text-xs text-white/55">
+                      <p className="text-xs text-ink/55">
                         Score {m.score_a}–{m.score_b} · {new Date(m.kickoff_at ?? m.created_at).toLocaleString('fr-FR')}
                         {m.recordingId ? ` · vidéo ${m.recordingId.slice(0, 8)} (${m.recordingStatus})` : ' · pas encore de vidéo'}
                       </p>
@@ -618,7 +618,7 @@ export default function Admin() {
                           >
                             {busyId === m.id ? 'Suppression…' : 'Confirmer'}
                           </button>
-                          <button type="button" onClick={() => setConfirmDeleteId(null)} className="px-2 py-1 text-xs text-white/60">
+                          <button type="button" onClick={() => setConfirmDeleteId(null)} className="px-2 py-1 text-xs text-ink/60">
                             Annuler
                           </button>
                         </>
@@ -626,7 +626,7 @@ export default function Admin() {
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(m.id)}
-                          className="rounded-xl border border-line px-3 py-1.5 text-xs text-white/70 hover:border-red-400/40 hover:text-red-300"
+                          className="rounded-xl border border-line px-3 py-1.5 text-xs text-ink/70 hover:border-red-400/40 hover:text-bad"
                         >
                           Supprimer
                         </button>
@@ -647,7 +647,7 @@ export default function Admin() {
             {/* Création d'un rôle */}
             <form onSubmit={(e) => void createCustomRole(e)} className="card space-y-3">
               <h2 className="font-semibold">Créer un rôle personnalisé</h2>
-              <p className="text-xs text-white/60">Chaque rôle hérite d’un rôle de base RLS et ajoute ses libellés et permissions.</p>
+              <p className="text-xs text-ink/60">Chaque rôle hérite d’un rôle de base RLS et ajoute ses libellés et permissions.</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="label">Identifiant (slug)
                   <input className="input mt-1" required placeholder="ex: directeur_sportif" value={roleSlug} onChange={(e) => setRoleSlug(e.target.value)} />
@@ -681,13 +681,13 @@ export default function Admin() {
               <button type="submit" className="btn-primary text-xs" disabled={busyId !== null}>
                 {busyId === 'create-role' ? 'Création…' : 'Enregistrer le rôle'}
               </button>
-              {roleFeedback && <p role="status" className="text-xs text-emerald-200">{roleFeedback}</p>}
+              {roleFeedback && <p role="status" className="text-xs text-ok">{roleFeedback}</p>}
             </form>
 
             {/* Attribution d'un rôle */}
             <form onSubmit={(e) => void assignRole(e)} className="card space-y-3">
               <h2 className="font-semibold">Attribuer un rôle à un utilisateur</h2>
-              <p className="text-xs text-white/60">Synchronise les droits en base de données (organisation, compétition, équipe, match ou plateforme).</p>
+              <p className="text-xs text-ink/60">Synchronise les droits en base de données (organisation, compétition, équipe, match ou plateforme).</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="label">Utilisateur
                   <select className="input mt-1" required value={assignProfileId} onChange={(e) => setAssignProfileId(e.target.value)}>
@@ -730,7 +730,7 @@ export default function Admin() {
                 </button>
                 <Link to="/inviter" className="btn-ghost text-xs">Créer un lien d’invitation</Link>
               </div>
-              {assignFeedback && <p role="status" className="text-xs text-emerald-200">{assignFeedback}</p>}
+              {assignFeedback && <p role="status" className="text-xs text-ok">{assignFeedback}</p>}
             </form>
           </div>
 
@@ -756,26 +756,26 @@ export default function Admin() {
             {spaceKind === 'org' && (
               <button type="submit" className="btn-primary text-xs" disabled={busyId !== null}>Créer l’organisation</button>
             )}
-            {spaceFeedback && <p role="status" className="text-xs text-emerald-200">{spaceFeedback}</p>}
+            {spaceFeedback && <p role="status" className="text-xs text-ok">{spaceFeedback}</p>}
           </form>
 
           {/* Attributions actives */}
           <section className="card space-y-3">
             <h2 className="font-semibold">Attributions récentes ({assignments.length})</h2>
             {assignments.length === 0 ? (
-              <p className="text-xs text-white/55">Aucune attribution enregistrée via le panneau pour l’instant.</p>
+              <p className="text-xs text-ink/55">Aucune attribution enregistrée via le panneau pour l’instant.</p>
             ) : (
               <div className="space-y-1.5 text-xs">
                 {assignments.map((a) => (
                   <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/70 px-3 py-2">
                     <span>
-                      <strong className="text-white">{profileNameMap.get(a.profile_id) ?? a.profile_id.slice(0, 8)}</strong>{' '}
+                      <strong className="text-ink">{profileNameMap.get(a.profile_id) ?? a.profile_id.slice(0, 8)}</strong>{' '}
                       · <span className="text-pitch">{a.role_slug}</span>{' '}
-                      · <span className="text-white/60">{SCOPE_LABELS[a.scope as RoleScope] ?? a.scope}</span>
-                      {a.scope_id && <span className="text-white/60"> ({a.scope_id.slice(0, 8)})</span>}
+                      · <span className="text-ink/60">{SCOPE_LABELS[a.scope as RoleScope] ?? a.scope}</span>
+                      {a.scope_id && <span className="text-ink/60"> ({a.scope_id.slice(0, 8)})</span>}
                     </span>
                     <button type="button" onClick={() => void revokeAssignment(a)} disabled={busyId !== null}
-                      className="rounded border border-line px-2 py-0.5 text-white/70 hover:border-red-400/50 hover:text-red-300">
+                      className="rounded border border-line px-2 py-0.5 text-ink/70 hover:border-red-400/50 hover:text-bad">
                       Retirer
                     </button>
                   </div>
@@ -791,15 +791,15 @@ export default function Admin() {
               {customRoles.map((r) => (
                 <div key={r.slug} className="rounded-xl border border-line bg-night/70 p-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-white">{r.label}</span>
-                    <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-white/70">
+                    <span className="font-semibold text-ink">{r.label}</span>
+                    <span className="rounded bg-ink/10 px-1.5 py-0.5 text-xs text-ink/70">
                       {SCOPE_LABELS[r.scope as RoleScope] ?? r.scope}
                     </span>
                   </div>
-                  <p className="mt-1 text-white/50">
-                    slug: <code className="text-white/75">{r.slug}</code> · base: {r.base_role ?? r.slug}
+                  <p className="mt-1 text-ink/50">
+                    slug: <code className="text-ink/75">{r.slug}</code> · base: {r.base_role ?? r.slug}
                   </p>
-                  {r.description && <p className="mt-1 text-white/65">{r.description}</p>}
+                  {r.description && <p className="mt-1 text-ink/65">{r.description}</p>}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {r.permissions.slice(0, 4).map((p) => (
                       <span key={p} className="rounded bg-pitch/15 px-1.5 py-0.5 text-xs text-pitch">{p}</span>
@@ -818,13 +818,13 @@ export default function Admin() {
           <section className="card space-y-2">
             <h2 className="font-semibold">Mes sessions de mode</h2>
             {sessions.length === 0 ? (
-              <p className="text-sm text-white/50">Aucune session pour l’instant.</p>
+              <p className="text-sm text-ink/50">Aucune session pour l’instant.</p>
             ) : (
               <ul className="space-y-1 text-sm">
                 {sessions.map((s) => (
                   <li key={s.id} className="flex items-center justify-between border-b border-line/50 py-1.5">
                     <span>{s.kind}</span>
-                    <span className="text-xs text-white/50">
+                    <span className="text-xs text-ink/50">
                       {new Date(s.created_at).toLocaleString('fr-FR')} →{' '}
                       {s.revoked_at
                         ? 'révoquée'
@@ -841,16 +841,16 @@ export default function Admin() {
           <section className="card space-y-2">
             <h2 className="font-semibold">Journal d’audit (30 dernières entrées)</h2>
             {audit.length === 0 ? (
-              <p className="text-sm text-white/50">
+              <p className="text-sm text-ink/50">
                 Active le mode Admin ou Support en haut de page pour consulter le journal d’audit.
               </p>
             ) : (
               <ul className="space-y-1 text-xs">
                 {audit.map((a) => (
                   <li key={a.id} className="border-b border-line/50 py-1.5">
-                    <span className="text-white/60">{new Date(a.created_at).toLocaleString('fr-FR')}</span>{' '}
+                    <span className="text-ink/60">{new Date(a.created_at).toLocaleString('fr-FR')}</span>{' '}
                     <span className="font-semibold">{a.action}</span>{' '}
-                    <span className="text-white/60">{a.entity} {a.entity_id?.slice(0, 8) ?? ''}</span>
+                    <span className="text-ink/60">{a.entity} {a.entity_id?.slice(0, 8) ?? ''}</span>
                   </li>
                 ))}
               </ul>

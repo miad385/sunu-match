@@ -49,11 +49,11 @@ interface AdminUserRow {
 }
 
 const JOB_BADGE: Record<string, string> = {
-  queued: 'bg-amber-500/20 text-amber-200',
-  running: 'bg-sky-500/20 text-sky-200',
-  done: 'bg-emerald-500/20 text-emerald-200',
-  failed: 'bg-red-500/20 text-red-200',
-  cancelled: 'bg-white/10 text-white/55',
+  queued: 'bg-amber-500/20 text-warn',
+  running: 'bg-sky-500/20 text-info',
+  done: 'bg-emerald-500/20 text-ok',
+  failed: 'bg-red-500/20 text-bad',
+  cancelled: 'bg-ink/10 text-ink/55',
 }
 
 function fmtDate(iso: string | null): string {
@@ -76,8 +76,8 @@ export function PlatformOverview() {
     return () => { active = false }
   }, [])
 
-  if (error) return <p className="text-sm text-amber-300">Métriques indisponibles : {error}</p>
-  if (!metrics) return <p className="text-sm text-white/50">Chargement des métriques…</p>
+  if (error) return <p className="text-sm text-warn">Métriques indisponibles : {error}</p>
+  if (!metrics) return <p className="text-sm text-ink/50">Chargement des métriques…</p>
 
   const tiles: [string, number, string?][] = [
     ['Utilisateurs', metrics.users, `+${metrics.users_7d} sur 7 j`],
@@ -91,9 +91,9 @@ export function PlatformOverview() {
     <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       {tiles.map(([label, value, hint]) => (
         <div key={label} className="card space-y-0.5 p-3">
-          <div className="text-xs uppercase tracking-wide text-white/50">{label}</div>
+          <div className="text-xs uppercase tracking-wide text-ink/50">{label}</div>
           <div className="text-2xl font-bold tabular-nums">{value}</div>
-          {hint && <div className="text-xs text-white/60">{hint}</div>}
+          {hint && <div className="text-xs text-ink/60">{hint}</div>}
         </div>
       ))}
     </section>
@@ -169,16 +169,16 @@ export function GpuQueuePanel({ ensureAdminMode }: { ensureAdminMode: () => Prom
           ))}
         </div>
       </div>
-      <p className="text-xs text-white/55">
+      <p className="text-xs text-ink/55">
         RunPod est le moteur par défaut de la plateforme. Une tâche « local » attend le Studio PC : bascule-la sur RunPod en un clic.
       </p>
-      {msg && <p role="status" className="text-xs text-sky-300">{msg}</p>}
+      {msg && <p role="status" className="text-xs text-info">{msg}</p>}
       {visible.length === 0 ? (
-        <p className="text-sm text-white/60">Aucune tâche dans cette vue.</p>
+        <p className="text-sm text-ink/60">Aucune tâche dans cette vue.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-xs">
-            <thead className="text-white/50">
+            <thead className="text-ink/50">
               <tr>
                 <th className="py-1.5 pr-2">#</th>
                 <th className="pr-2">Type</th>
@@ -196,14 +196,14 @@ export function GpuQueuePanel({ ensureAdminMode }: { ensureAdminMode: () => Prom
                   <td className="py-1.5 pr-2 font-mono">{row.id}</td>
                   <td className="pr-2">{row.type}</td>
                   <td className="pr-2">
-                    <span className={`rounded-full px-2 py-0.5 font-semibold ${JOB_BADGE[row.status] ?? 'bg-white/10'}`}>{row.status}</span>
+                    <span className={`rounded-full px-2 py-0.5 font-semibold ${JOB_BADGE[row.status] ?? 'bg-ink/10'}`}>{row.status}</span>
                   </td>
                   <td className="pr-2">{row.engine === 'runpod' ? `RunPod${row.remote_id ? ' ✓' : ''}` : 'PC local'}</td>
                   <td className="pr-2">{fmtDate(row.queued_at)}</td>
                   <td className="pr-2">
                     {row.match_id ? <Link className="text-pitch underline" to={`/match/${row.match_id}`}>{row.match_id.slice(0, 8)}</Link> : '—'}
                   </td>
-                  <td className="max-w-[220px] truncate pr-2 text-white/55" title={row.error ?? ''}>{row.error ?? ''}</td>
+                  <td className="max-w-[220px] truncate pr-2 text-ink/55" title={row.error ?? ''}>{row.error ?? ''}</td>
                   <td className="whitespace-nowrap text-right">
                     {row.type === 'detect' && row.status !== 'running' && (
                       <button type="button" className="btn-primary px-2 py-0.5 text-xs" disabled={busy !== null}
@@ -218,7 +218,7 @@ export function GpuQueuePanel({ ensureAdminMode }: { ensureAdminMode: () => Prom
                       </button>
                     )}
                     {(row.status === 'queued' || row.status === 'running') && (
-                      <button type="button" className="ml-1 rounded-lg border border-red-400/40 px-2 py-0.5 text-xs text-red-200" disabled={busy !== null}
+                      <button type="button" className="ml-1 rounded-lg border border-red-400/40 px-2 py-0.5 text-xs text-bad" disabled={busy !== null}
                         onClick={() => void cancel(row)}>
                         Annuler
                       </button>
@@ -282,7 +282,7 @@ export function UsersCreditsPanel({ ensureAdminMode }: { ensureAdminMode: () => 
         </form>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-left text-xs">
-            <thead className="text-white/50">
+            <thead className="text-ink/50">
               <tr>
                 <th className="py-1.5 pr-2">Utilisateur</th>
                 <th className="pr-2">Inscrit</th>
@@ -296,8 +296,8 @@ export function UsersCreditsPanel({ ensureAdminMode }: { ensureAdminMode: () => 
               {rows.map((u) => (
                 <tr key={u.id} className={`border-t border-line ${selected?.id === u.id ? 'bg-pitch/10' : ''}`}>
                   <td className="py-1.5 pr-2">
-                    <div className="font-semibold text-white/90">{u.display_name}</div>
-                    <div className="text-white/60">{u.email ?? '—'}</div>
+                    <div className="font-semibold text-ink/90">{u.display_name}</div>
+                    <div className="text-ink/60">{u.email ?? '—'}</div>
                   </td>
                   <td className="pr-2">{new Date(u.created_at).toLocaleDateString('fr-FR')}</td>
                   <td className="pr-2">{u.platform_roles.length ? u.platform_roles.join(', ') : '—'}</td>
@@ -316,21 +316,21 @@ export function UsersCreditsPanel({ ensureAdminMode }: { ensureAdminMode: () => 
         <h2 className="font-semibold">Attribuer ou retirer des crédits</h2>
         {selected ? (
           <form onSubmit={(e) => void grant(e)} className="space-y-2 text-sm">
-            <p className="text-white/70">{selected.display_name} · solde actuel {Number(selected.credits).toLocaleString('fr-FR')}</p>
-            <label className="block text-xs text-white/60">
+            <p className="text-ink/70">{selected.display_name} · solde actuel {Number(selected.credits).toLocaleString('fr-FR')}</p>
+            <label className="block text-xs text-ink/60">
               Montant (négatif pour retirer)
               <input className="input mt-1 w-full" inputMode="decimal" value={delta} onChange={(e) => setDelta(e.target.value)} />
             </label>
-            <label className="block text-xs text-white/60">
+            <label className="block text-xs text-ink/60">
               Motif (journalisé)
               <input className="input mt-1 w-full" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Geste commercial, test, remboursement…" />
             </label>
             <button type="submit" className="btn-primary w-full text-xs" disabled={busy}>{busy ? '…' : 'Valider'}</button>
           </form>
         ) : (
-          <p className="text-sm text-white/55">Choisis un utilisateur dans la liste.</p>
+          <p className="text-sm text-ink/55">Choisis un utilisateur dans la liste.</p>
         )}
-        {msg && <p role="status" className="text-xs text-sky-300">{msg}</p>}
+        {msg && <p role="status" className="text-xs text-info">{msg}</p>}
       </section>
     </div>
   )
@@ -384,7 +384,7 @@ export function AlphaAccessPanel({ ensureAdminMode }: { ensureAdminMode: () => P
     <section className="card space-y-3">
       <div>
         <h2 className="font-semibold">Clients alpha · accès à l’analyse IA</h2>
-        <p className="text-sm text-white/70">
+        <p className="text-sm text-ink/70">
           {rows.length
             ? `${rows.length} compte${rows.length > 1 ? 's' : ''} autorisé${rows.length > 1 ? 's' : ''}. Les autres comptes peuvent filmer et importer, mais pas lancer de calcul GPU. Les super admins sont toujours autorisés.`
             : 'Liste vide : tout compte connecté peut lancer l’analyse IA.'}
@@ -397,13 +397,13 @@ export function AlphaAccessPanel({ ensureAdminMode }: { ensureAdminMode: () => P
           value={note} onChange={(e) => setNote(e.target.value)} />
         <button type="submit" className="btn-primary min-h-[44px] text-sm" disabled={busy}>Ajouter</button>
       </form>
-      <p className="text-xs text-white/60">Le client peut être ajouté avant même de créer son compte : l’accès s’active dès qu’il se connecte avec cet e-mail.</p>
+      <p className="text-xs text-ink/60">Le client peut être ajouté avant même de créer son compte : l’accès s’active dès qu’il se connecte avec cet e-mail.</p>
       <ul className="divide-y divide-line">
         {rows.map((r) => (
           <li key={r.email} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
             <div className="min-w-0">
-              <div className="font-medium text-white/90">{r.display_name ?? r.email}</div>
-              <div className="text-xs text-white/60">
+              <div className="font-medium text-ink/90">{r.display_name ?? r.email}</div>
+              <div className="text-xs text-ink/60">
                 {r.display_name ? `${r.email} · ` : ''}{r.has_account ? 'compte créé' : 'pas encore inscrit'}{r.note ? ` · ${r.note}` : ''}
               </div>
             </div>
@@ -411,7 +411,7 @@ export function AlphaAccessPanel({ ensureAdminMode }: { ensureAdminMode: () => P
           </li>
         ))}
       </ul>
-      {msg && <p role="status" className="text-sm text-sky-300">{msg}</p>}
+      {msg && <p role="status" className="text-sm text-info">{msg}</p>}
     </section>
   )
 }

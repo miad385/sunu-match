@@ -63,7 +63,7 @@ export function SegmentedTabs<T extends string>({
           >
             {it.label}
             {typeof it.badge === 'number' && (
-              <span className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${selected ? 'bg-white/20' : 'bg-white/10'}`}>
+              <span className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${selected ? 'bg-ink/20' : 'bg-ink/10'}`}>
                 {it.badge}
               </span>
             )}

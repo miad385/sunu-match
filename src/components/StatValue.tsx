@@ -28,7 +28,7 @@ export function StatValue({ label, value, unit, confidence, decimals = 0, hint, 
   return (
     <div className="card">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm text-white/60">{label}</span>
+        <span className="text-sm text-ink/60">{label}</span>
         {typeof confidence === 'number' && !unmeasured && (
           <span
             className={clsx('rounded-full px-2 py-0.5 text-xs', low ? 'bg-white/10 text-white/50' : 'bg-pitch/20 text-pitch')}
@@ -38,21 +38,21 @@ export function StatValue({ label, value, unit, confidence, decimals = 0, hint, 
           </span>
         )}
       </div>
-      <div className={clsx('mt-1 text-2xl font-bold tabular-nums', unmeasured || low ? 'text-white/60' : 'text-white')}>
+      <div className={clsx('mt-1 text-2xl font-bold tabular-nums', unmeasured || low ? 'text-ink/60' : 'text-ink')}>
         {display}
-        {!unmeasured && unit && <span className="ml-1 text-base font-medium text-white/50">{unit}</span>}
+        {!unmeasured && unit && <span className="ml-1 text-base font-medium text-ink/50">{unit}</span>}
       </div>
       {low && (
-        <div className="mt-1 text-xs text-white/60">
+        <div className="mt-1 text-xs text-ink/60">
           indicatif
           {onImprove && (
-            <button onClick={onImprove} className="ml-2 underline underline-offset-2 hover:text-white/70">
+            <button onClick={onImprove} className="ml-2 underline underline-offset-2 hover:text-ink/70">
               comment améliorer
             </button>
           )}
         </div>
       )}
-      {unmeasured && hint && <div className="mt-1 text-xs text-white/60">{hint}</div>}
+      {unmeasured && hint && <div className="mt-1 text-xs text-ink/60">{hint}</div>}
     </div>
   )
 }

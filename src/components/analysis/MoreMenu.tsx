@@ -4,10 +4,10 @@ import { Link } from 'react-router-dom'
 function Switch({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
     <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}
-      className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg px-3 text-left text-sm hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
+      className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg px-3 text-left text-sm hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
       <span>
-        <span className="block text-white">{label}</span>
-        {hint && <span className="block text-xs text-white/60">{hint}</span>}
+        <span className="block text-ink">{label}</span>
+        {hint && <span className="block text-xs text-ink/60">{hint}</span>}
       </span>
       <span aria-hidden="true" className={`relative h-5 w-9 shrink-0 rounded-full transition ${checked ? 'bg-pitch' : 'bg-white/20'}`}>
         <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${checked ? 'left-[18px]' : 'left-0.5'}`} />
@@ -19,7 +19,7 @@ function Switch({ label, checked, onChange, hint }: { label: string; checked: bo
 function Item({ children, onClick, disabled }: { children: ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
-      className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-left text-sm text-white hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch disabled:opacity-40">
+      className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-left text-sm text-ink hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch disabled:opacity-40">
       {children}
     </button>
   )
@@ -80,7 +80,7 @@ export function MoreMenu({
     <div className="relative">
       <button ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} aria-label="Plus d’options"
         onClick={() => setOpen((v) => !v)}
-        className="grid h-11 w-11 place-items-center rounded-lg text-xl text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
+        className="grid h-11 w-11 place-items-center rounded-lg text-xl text-ink hover:bg-ink/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
         <span aria-hidden="true">⋯</span>
         {syncOffsetMs !== 0 && <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-teranga" />}
       </button>
@@ -89,19 +89,19 @@ export function MoreMenu({
           <div className="fixed inset-0 z-40 bg-black/50 lg:bg-transparent" onClick={close} aria-hidden="true" />
           <div ref={panel} role="dialog" aria-label="Options du lecteur"
             className="fixed inset-x-0 bottom-0 z-50 max-h-[80vh] space-y-1 overflow-y-auto rounded-t-2xl border border-line bg-card p-3 pb-6 shadow-2xl lg:absolute lg:inset-auto lg:right-0 lg:top-full lg:mt-2 lg:w-80 lg:rounded-2xl lg:pb-3">
-            <div aria-hidden="true" className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/20 lg:hidden" />
+            <div aria-hidden="true" className="mx-auto mb-2 h-1 w-10 rounded-full bg-ink/20 lg:hidden" />
             <Switch label="Cadres des joueurs" checked={showTracking} onChange={onShowTracking} />
             <Switch label="Personnes hors terrain" hint="Remplaçants, public, staff" checked={showOut} onChange={onShowOut} />
             <button type="button" aria-expanded={syncOpen} onClick={() => setSyncOpen((v) => !v)}
-              className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-sm text-white hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
+              className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3 text-left text-sm text-ink hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
               <span>Réglage fin de synchronisation</span>
-              <span className={`tabular-nums ${syncOffsetMs !== 0 ? 'text-teranga' : 'text-white/60'}`}>
+              <span className={`tabular-nums ${syncOffsetMs !== 0 ? 'text-teranga' : 'text-ink/60'}`}>
                 {syncOffsetMs > 0 ? `+${syncOffsetMs}` : syncOffsetMs} ms {syncOpen ? '▾' : '›'}
               </span>
             </button>
             {syncOpen && (
               <div className="space-y-2 rounded-xl border border-line bg-night p-3">
-                <p className="text-xs text-white/70">
+                <p className="text-xs text-ink/70">
                   Le décalage de la vidéo est corrigé automatiquement{mediaOriginMs > 0 ? ` (${mediaOriginMs} ms sur ce fichier)` : ''}.
                   Si les cadres restent en avance, glisse vers la gauche ; en retard, vers la droite.
                 </p>
@@ -125,7 +125,7 @@ export function MoreMenu({
             <div className="my-2 border-t border-line" />
             {videoHref && (
               <a href={videoHref} download={videoFilename} target="_blank" rel="noreferrer" onClick={close}
-                className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-sm text-white hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
+                className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-sm text-ink hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
                 Télécharger la vidéo d’origine
               </a>
             )}
@@ -133,7 +133,7 @@ export function MoreMenu({
             <Item onClick={act(() => onExport('tracked'))} disabled={!videoHref || exportBusy}>Exporter avec les cadres IA</Item>
             <Item onClick={act(onJson)}>Statistiques complètes (.json)</Item>
             <Link to={reportHref} onClick={close}
-              className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-sm text-white hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
+              className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-sm text-ink hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
               Rapport imprimable
             </Link>
           </div>

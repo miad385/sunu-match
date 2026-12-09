@@ -96,12 +96,12 @@ export function shareA(a: number | null, b: number | null): number | null {
 
 function Value({ v, extra, format, side }: { v: number | null; extra?: number | null; format?: (v: number) => string; side: 'A' | 'B' }) {
   if (v === null) {
-    return <span className="text-white/60" title="Non mesurable : ballon pas assez visible.">—<span className="sr-only">non mesurable</span></span>
+    return <span className="text-ink/60" title="Non mesurable : ballon pas assez visible.">—<span className="sr-only">non mesurable</span></span>
   }
   return (
     <span className="font-semibold tabular-nums" style={{ color: teamTextColor(side) }}>
       {format ? format(v) : v}
-      {typeof extra === 'number' && <span className="ml-1 font-normal text-white/70">({extra})</span>}
+      {typeof extra === 'number' && <span className="ml-1 font-normal text-ink/70">({extra})</span>}
     </span>
   )
 }
@@ -147,10 +147,10 @@ export function StatsPanel({
         <span className="min-w-0 truncate font-semibold" style={{ color: teamTextColor('A') }} title={teamLabelA}>{teamLabelA}</span>
         <span className="min-w-0 truncate text-right font-semibold" style={{ color: teamTextColor('B') }} title={teamLabelB}>{teamLabelB}</span>
       </div>
-      {progress && <p role="status" className="text-xs text-sky-300">{progress}</p>}
+      {progress && <p role="status" className="text-xs text-info">{progress}</p>}
       {groups.map((g) => (
         <section key={g.title} aria-labelledby={`stats-${g.title}`} className="space-y-1">
-          <h3 id={`stats-${g.title}`} className="text-base font-semibold text-white">{g.title}</h3>
+          <h3 id={`stats-${g.title}`} className="text-base font-semibold text-ink">{g.title}</h3>
           <ul className="divide-y divide-line/60">
             {g.lines.map((l) => {
               const share = shareA(l.a, l.b)
@@ -158,8 +158,8 @@ export function StatsPanel({
                 <li key={l.label} className="grid min-h-[44px] grid-cols-[4.5rem_1fr_4.5rem] items-center gap-2 py-1.5 text-sm">
                   <span className="text-left"><Value v={l.a} extra={l.aExtra} format={l.format} side="A" /></span>
                   <span className="space-y-1">
-                    <span className="block text-center text-white/70">{l.label}</span>
-                    <span aria-hidden="true" className="flex h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <span className="block text-center text-ink/70">{l.label}</span>
+                    <span aria-hidden="true" className="flex h-1.5 overflow-hidden rounded-full bg-ink/10">
                       {share !== null && (
                         <>
                           <span className="h-full" style={{ width: `${share * 100}%`, background: teamTextColor('A') }} />
@@ -173,7 +173,7 @@ export function StatsPanel({
               )
             })}
           </ul>
-          {g.note && <p className="text-xs text-white/60">{g.note}</p>}
+          {g.note && <p className="text-xs text-ink/60">{g.note}</p>}
         </section>
       ))}
       {onComputeDetails && (

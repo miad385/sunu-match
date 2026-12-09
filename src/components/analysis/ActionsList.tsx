@@ -79,7 +79,7 @@ export function ActionsList({
   const teamName = (side: string | null) => (side === 'A' ? teamLabelA : side === 'B' ? teamLabelB : null)
 
   if (items.length === 0) {
-    return <p className="py-6 text-center text-sm text-white/70">Aucune action détectée pour l’instant. Elles apparaîtront quand le ballon sera suivi.</p>
+    return <p className="py-6 text-center text-sm text-ink/70">Aucune action détectée pour l’instant. Elles apparaîtront quand le ballon sera suivi.</p>
   }
   return (
     <div className="space-y-3">
@@ -89,12 +89,12 @@ export function ActionsList({
             className={`min-h-[44px] shrink-0 rounded-full border px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pitch ${
               filter === f.id ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/70 hover:border-pitch/60'
             }`}>
-            {f.label} <span className="tabular-nums text-white/60">({count(f.id)})</span>
+            {f.label} <span className="tabular-nums text-ink/60">({count(f.id)})</span>
           </button>
         ))}
       </div>
       {shown.length === 0 ? (
-        <div className="space-y-2 py-4 text-center text-sm text-white/70">
+        <div className="space-y-2 py-4 text-center text-sm text-ink/70">
           <p>Aucune action de ce type.</p>
           <button type="button" className="btn-ghost min-h-[44px] px-4 py-2 text-sm" onClick={() => setFilter('all')}>
             Voir toutes les actions
@@ -108,24 +108,24 @@ export function ActionsList({
               <li key={`${e.t_ms}-${e.type}-${i}`}>
                 <button type="button" onClick={() => onSeek(e.t_ms)}
                   aria-current={i === current ? 'true' : undefined}
-                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-lg border-l-4 px-3 py-1.5 text-left text-sm hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch ${
+                  className={`flex min-h-[48px] w-full items-center gap-3 rounded-lg border-l-4 px-3 py-1.5 text-left text-sm hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch ${
                     i === current ? 'border-pitch bg-pitch/10' : 'border-transparent'
                   }`}>
-                  <span className="w-12 shrink-0 tabular-nums text-white/70">{fmtTime(e.t_ms)}</span>
+                  <span className="w-12 shrink-0 tabular-nums text-ink/70">{fmtTime(e.t_ms)}</span>
                   <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ background: e.side === 'A' || e.side === 'B' ? teamTextColor(e.side) : '#9ca3af' }} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-white">
+                    <span className="block truncate text-ink">
                       {actionName(e.type)}{name ? ` · ${name}` : ''}{e.track_id !== null ? ` (#${e.track_id})` : ''}
                     </span>
                     {e.origin !== 'auto' && (
-                      <span className="block text-xs text-white/60">
+                      <span className="block text-xs text-ink/60">
                         {e.origin === 'derived' ? 'déduit de la trajectoire du ballon' : 'saisi par l’arbitre'}
                       </span>
                     )}
                   </span>
                   {e.confidence !== null && (
-                    <span className="shrink-0 rounded-full bg-white/10 px-2 text-xs tabular-nums text-white/70"
+                    <span className="shrink-0 rounded-full bg-ink/10 px-2 text-xs tabular-nums text-ink/70"
                       aria-label={`confiance ${Math.round(e.confidence * 100)} pour cent`}>
                       {Math.round(e.confidence * 100)} %
                     </span>

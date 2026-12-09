@@ -35,7 +35,7 @@ export function Scoreboard({
   const team = (side: 'A' | 'B', label: string) => (
     <span className={`flex min-w-0 flex-1 items-center gap-2 ${side === 'B' ? 'flex-row-reverse text-right' : ''}`}>
       <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-full" style={{ background: teamTextColor(side) }} />
-      <span className="truncate font-semibold text-white" title={label}>{label}</span>
+      <span className="truncate font-semibold text-ink" title={label}>{label}</span>
       <span className="sr-only">(équipe {side})</span>
     </span>
   )
@@ -47,13 +47,13 @@ export function Scoreboard({
           scoreA === null || scoreB === null ? 'Score non mesuré' : `Score ${scoreA} à ${scoreB}`
         }>
           <span style={{ color: teamTextColor('A') }}>{scoreA ?? '–'}</span>
-          <span className="mx-1.5 text-white/60" aria-hidden="true">–</span>
+          <span className="mx-1.5 text-ink/60" aria-hidden="true">–</span>
           <span style={{ color: teamTextColor('B') }}>{scoreB ?? '–'}</span>
         </span>
         {team('B', teamLabelB)}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span className="tabular-nums text-white/70" aria-label={`${minute}e minute`}>{minute}’</span>
+        <span className="tabular-nums text-ink/70" aria-label={`${minute}e minute`}>{minute}’</span>
         <button
           type="button"
           aria-expanded={open}
@@ -63,18 +63,18 @@ export function Scoreboard({
         >
           <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${tone.dot}`} />
           {reliability.label}
-          <span aria-hidden="true" className="text-white/60">ⓘ</span>
+          <span aria-hidden="true" className="text-ink/60">ⓘ</span>
         </button>
       </div>
       {open && (
-        <div id="analysis-reliability" className={`space-y-2 rounded-xl border p-3 text-sm text-white/90 ${tone.panel}`}>
+        <div id="analysis-reliability" className={`space-y-2 rounded-xl border p-3 text-sm text-ink/90 ${tone.panel}`}>
           <p>{reliability.detail}</p>
           {reliability.needsLandmarks && onRequestLandmarks && (
             <button type="button" onClick={onRequestLandmarks} className="btn-primary min-h-[44px] px-4 py-2 text-sm">
               Poser 4 repères
             </button>
           )}
-          <p className="text-xs text-white/70">{reliability.tip}</p>
+          <p className="text-xs text-ink/70">{reliability.tip}</p>
         </div>
       )}
     </div>
