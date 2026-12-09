@@ -831,3 +831,4 @@ D-14 réserve la mise en production à un accord explicite.
 - **QA-11 (année de naissance)** : décision proposée — figée une fois saisie ; correction seulement par le tuteur validé ou le super admin (à coder au prochain lot).
 - **QA-05** : non assoupli, au constructeur du moteur. **QA-08** : liaison Netlify ↔ GitHub à faire par Miad.
 - **Tests RLS** : en attente de l'accord de Miad sur le coût d'une branche Supabase.
+- **QA-11 (suite)** : migration `0040_birth_year_figee.sql` écrite (déclencheur qui bloque toute modification de `birth_year` déjà saisie par l'utilisateur ; fonction `correct_birth_year` réservée au tuteur rattaché ou au super admin, tracée dans `audit_log`). **Non appliquée** : l'application en production a été refusée par le garde-fou ; à appliquer d'abord sur la branche de test `tests-rls`, puis en production avec l'accord de Miad. Les écrans Profil et Bienvenue affichent déjà le champ en lecture seule une fois l'année enregistrée.

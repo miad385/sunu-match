@@ -33,6 +33,7 @@ export default function Welcome() {
   const [teamName, setTeamName] = useState('')
   const [compName, setCompName] = useState('')
   const [birthText, setBirthText] = useState('')
+  const [birthLocked, setBirthLocked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<string[]>([])
@@ -42,7 +43,7 @@ export default function Welcome() {
     if (!session) return
     void fetchMyProfile(session.user.id).then((p) => {
       const googleName = String(session.user.user_metadata?.full_name ?? session.user.user_metadata?.name ?? '')
-      if (p?.birth_year) setBirthText(String(p.birth_year))
+      if (p?.birth_year) { setBirthText(String(p.birth_year)); setBirthLocked(true) }
       setProfile(p ?? {
         id: session.user.id, display_name: googleName, handle: null, city: null, country: 'SN', birth_year: null,
         position: null, preferred_foot: null, preferred_shirt_number: null, bio: null, recruiter_opt_in: false,
@@ -226,12 +227,16 @@ export default function Welcome() {
               <label className="block">
                 <span className="text-sm font-medium">Année de naissance <span className="text-ink/70">(facultatif)</span></span>
                 <input className="input mt-1 min-h-[44px]" inputMode="numeric" value={birthText}
+                  readOnly={birthLocked}
                   onChange={(e) => {
                     const v = e.target.value.replace(/\D/g, '').slice(0, 4)
                     setBirthText(v)
                     set('birth_year', v.length === 4 ? Number(v) : null)
                   }}
                   placeholder="Ex. 2004" maxLength={4} />
+                <span className="mt-1 block text-xs text-ink/65">
+                  {birthLocked ? 'Déjà enregistrée : elle ne se modifie plus.' : 'Une fois enregistrée, elle ne se modifie plus.'}
+                </span>
                 {minor && <span className="mt-1 block text-sm text-teranga">Moins de 18 ans : ton profil reste privé et n’apparaît jamais dans l’annuaire recruteurs.</span>}
               </label>
             </fieldset>

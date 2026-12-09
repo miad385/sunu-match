@@ -34,6 +34,8 @@ export default function Profile() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  // QA-11 : une fois enregistrée, l'année de naissance est figée (migration 0040).
+  const [savedBirthYear, setSavedBirthYear] = useState<number | null>(null)
 
   useEffect(() => {
     if (!session) return
@@ -41,6 +43,7 @@ export default function Profile() {
     setLoading(true)
     void fetchMyProfile(session.user.id).then((loaded) => {
       if (!active) return
+      setSavedBirthYear(loaded?.birth_year ?? null)
       setProfile(
         loaded ?? {
           id: session.user.id,
@@ -79,6 +82,7 @@ export default function Profile() {
       setStatusMsg({ ok: false, text: error })
       return
     }
+    if (profile.birth_year !== null) setSavedBirthYear(profile.birth_year)
     setStatusMsg({ ok: true, text: 'Profil sportif mis à jour.' })
   }
 
@@ -188,7 +192,7 @@ export default function Profile() {
                 onChange={(e) => patch({ city: e.target.value })}
               />
             </label>
-            <label className="label">Année de naissance (optionnel)
+            <label className="label">Année de naissance {savedBirthYear ? '' : '(optionnel)'}
               <input
                 type="number"
                 min={1930}
@@ -196,11 +200,18 @@ export default function Profile() {
                 className="input mt-1"
                 placeholder="Ex. 2002"
                 value={profile.birth_year ?? ''}
+                readOnly={savedBirthYear !== null}
+                aria-describedby="birth-year-help"
                 onChange={(e) => {
                   const val = e.target.value ? Number.parseInt(e.target.value, 10) : null
                   patch({ birth_year: Number.isFinite(val) ? val : null })
                 }}
               />
+              <span id="birth-year-help" className="mt-1 block text-xs font-normal text-ink/65">
+                {savedBirthYear !== null
+                  ? 'Enregistrée : elle ne se modifie plus. Une erreur ? Demande à ton tuteur ou à l’équipe SUNU MATCH.'
+                  : 'Vérifie-la bien : une fois enregistrée, tu ne pourras plus la changer toi-même.'}
+              </span>
             </label>
             <label className="label">Poste principal
               <select
