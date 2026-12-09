@@ -1,5 +1,13 @@
 # PASSATION — le bâton du relais
 
+## 09/12/2026 (2 h) — Appairage, « À faire maintenant », recruteurs, accord parental (Claude)
+
+- **Appairage des 2 téléphones** (`components/capture/DuoLink.tsx`) : canal Supabase Realtime `duo:<match>` (diffusion, rien stocké ; vérifié entre deux clients). Chaque téléphone annonce sa moitié, envoie une miniature 160 × 90 toutes les 3 s ; `lib/duoOverlap.ts` estime la zone commune (corrélation de gradients, tests synthétiques) et conseille ; le téléphone 1 démarre et arrête les deux enregistrements. Sans réseau : filmer quand même.
+- **Tableaux de bord** : carte « À faire maintenant » (`pickNextAction` : invitation, désignation, demandes à valider, matchs sans arbitre, prochain match / à filmer) ; sélecteur d'espace avec le nom de l'équipe ou de la compétition (`scopeLabels`).
+- **Migration 0037 appliquée** : rôle `camera` (filmeur) dans `team_members` ; accord parental (`guardian_ok`, `guardian_decide`, notification aux représentants, `decide_join_request` refuse un mineur sans accord) ; recruteurs : `recruiter_favorites`, `contact_requests` + `request_contact` (majeur, profil ouvert, 20/jour, journalisé), `respond_contact`, `my_contacts` (numéro visible par le recruteur seulement après acceptation). UI : onglet « Contacts » dans /demandes, favoris et « Demander un contact » dans /recruteurs, bloc « Accord de représentant légal ».
+- **Médias** : GIF léger (345 Ko) `public/media/mode-2-telephones.gif` pour WhatsApp. Skill « sunu-match-design » proposé à Miad (carte d'enregistrement).
+- **Attente** : vidéos des tests terrain pour régler synchro, recalage et estimation de zone commune.
+
 ## 09/12/2026 (nuit) — Invitations, désignations, lots 7A à 7C (Claude)
 
 - **Écosystème** : formulaire « Inviter » (pseudo, e-mail ou numéro, avec rôle) dans la page équipe, la page club et la compétition (arbitres) ; « Désigner l’arbitre » sur la fiche match (vivier réservé aux organisateurs). **Migration 0036 appliquée** : un arbitre seulement proposé n’a les droits arbitre qu’après acceptation (`has_role` cas `match`).
