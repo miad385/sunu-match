@@ -20,7 +20,7 @@ export interface NavItem {
 
 export type NavIcon =
   | 'home' | 'matches' | 'plus' | 'users' | 'inbox' | 'search' | 'trophy' | 'flag'
-  | 'video' | 'building' | 'heart' | 'user' | 'shield' | 'share' | 'clipboard'
+  | 'video' | 'building' | 'heart' | 'user' | 'shield' | 'share' | 'clipboard' | 'ruler'
 
 export interface Workspace {
   id: WorkspaceId
@@ -33,6 +33,7 @@ export interface Workspace {
 const HOME = (id: WorkspaceId): NavItem => ({ to: `/e/${id}`, label: 'Accueil', icon: 'home' })
 const INBOX: NavItem = { to: '/demandes', label: 'Demandes', icon: 'inbox', inbox: true }
 const PROFILE: NavItem = { to: '/profil', label: 'Profil', icon: 'user' }
+const KIT: NavItem = { to: '/materiel', label: 'Matériel et placement', short: 'Matériel', icon: 'ruler' }
 
 export const WORKSPACES: Record<WorkspaceId, Workspace> = {
   general: {
@@ -55,13 +56,13 @@ export const WORKSPACES: Record<WorkspaceId, Workspace> = {
     id: 'coach', label: 'Coach', hint: 'Analyses et effectif',
     nav: [HOME('coach'), { to: '/matchs', label: 'Matchs et analyses', short: 'Matchs', icon: 'matches' },
       { to: '/match/nouveau', label: 'Nouveau match', short: 'Nouveau', icon: 'plus' }, { to: '/espaces', label: 'Mes équipes', short: 'Équipes', icon: 'users' },
-      INBOX, PROFILE],
+      INBOX, KIT, PROFILE],
   },
   team_manager: {
     id: 'team_manager', label: 'Responsable d’équipe', hint: 'Calendrier, effectif, filmeurs',
     nav: [HOME('team_manager'), { to: '/matchs', label: 'Matchs', icon: 'matches' },
       { to: '/match/nouveau', label: 'Nouveau match', short: 'Nouveau', icon: 'plus' }, { to: '/espaces', label: 'Équipe et effectif', short: 'Équipe', icon: 'users' },
-      INBOX, { to: '/inviter', label: 'Inviter', icon: 'share' }, PROFILE],
+      INBOX, KIT, PROFILE],
   },
   club: {
     id: 'club', label: 'Dirigeant de club', hint: 'Toutes les équipes du club',
@@ -83,7 +84,7 @@ export const WORKSPACES: Record<WorkspaceId, Workspace> = {
   camera: {
     id: 'camera', label: 'Filmeur', hint: 'Filmer, envoyer, installer',
     nav: [HOME('camera'), { to: '/match/nouveau', label: 'Filmer ou importer', short: 'Filmer', icon: 'video' },
-      { to: '/matchs', label: 'Mes matchs', short: 'Matchs', icon: 'matches' }, INBOX, PROFILE],
+      KIT, { to: '/matchs', label: 'Mes matchs', short: 'Matchs', icon: 'matches' }, INBOX, PROFILE],
   },
   recruiter: {
     id: 'recruiter', label: 'Recruteur', hint: 'Joueurs majeurs, avec leur accord',

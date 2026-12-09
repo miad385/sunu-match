@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   Building2, ChevronsUpDown, ClipboardList, Flag, Heart, Home, Inbox, LogOut, Menu, Plus, Search,
-  Share2, Shield, Trophy, User, Users, Video, X, type LucideIcon, CalendarDays,
+  Share2, Shield, Trophy, User, Users, Video, X, type LucideIcon, CalendarDays, Ruler,
 } from 'lucide-react'
 import { useApp } from '../../store'
 import { useSuperAdmin } from '../../hooks/useSuperAdmin'
@@ -25,7 +25,7 @@ import type { Persona } from '../../lib/onboarding'
 const ICONS: Record<NavIcon, LucideIcon> = {
   home: Home, matches: CalendarDays, plus: Plus, users: Users, inbox: Inbox, search: Search, trophy: Trophy,
   flag: Flag, video: Video, building: Building2, heart: Heart, user: User, shield: Shield, share: Share2,
-  clipboard: ClipboardList,
+  clipboard: ClipboardList, ruler: Ruler,
 }
 
 /** Espace courant : lu dans l'URL /e/<espace>, sinon le dernier utilisé. */

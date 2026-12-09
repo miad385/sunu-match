@@ -34,6 +34,7 @@ import AppShell from './components/shell/AppShell'
 import { readLastWorkspace } from './lib/workspaces'
 const WorkspaceHome = lazy(() => import('./routes/WorkspaceHome'))
 const Requests = lazy(() => import('./routes/Requests'))
+const Equipment = lazy(() => import('./routes/Equipment'))
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
@@ -234,6 +235,7 @@ export default function App() {
         <Route path="/e/:space" element={<Protected><WorkspaceHome /></Protected>} />
         <Route path="/matchs" element={<Protected offline><Home /></Protected>} />
         <Route path="/demandes" element={<Protected><Requests /></Protected>} />
+        <Route path="/materiel" element={<Equipment />} />
         <Route path="/login" element={<Login />} />
         <Route path="/complexes/nouveau" element={<Protected><VenueMap /></Protected>} />
         <Route path="/match/nouveau" element={<Protected offline><NewMatch /></Protected>} />
