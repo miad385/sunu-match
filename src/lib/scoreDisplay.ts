@@ -71,6 +71,41 @@ export interface DetectSummary {
   lines_snap_rate?: number | null
   foreground_excluded?: number
   shot_cuts?: number[]
+  /** Mode 2 téléphones (lot 7C) : synchro et stabilité de chaque téléphone. */
+  stitch?: StitchSummary
+}
+
+export interface StitchSummary {
+  syncOffset: number | null
+  syncConfidence: number | null
+  /** Par téléphone, dans l'ordre des vidéos : déplacements détectés et recalés. */
+  motion: { moves: number; maxShift: number; lost: number; firstAt: number | null }[]
+}
+
+/** Lit le rapport d'assemblage (summary.stitch) ; undefined s'il manque. */
+export function parseStitch(raw: unknown): StitchSummary | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const r = raw as Record<string, unknown>
+  const sync = (typeof r.sync === 'object' && r.sync) ? r.sync as Record<string, unknown> : {}
+  const pano = (typeof r.panorama === 'object' && r.panorama) ? r.panorama as Record<string, unknown> : {}
+  const motionRaw = Array.isArray(r.motion) ? r.motion : Array.isArray(pano.motion) ? pano.motion : []
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+  return {
+    syncOffset: n(sync.offset_s),
+    syncConfidence: n(sync.confidence),
+    motion: motionRaw.map((m) => {
+      const o = (typeof m === 'object' && m ? m : {}) as Record<string, unknown>
+      const events = Array.isArray(o.events) ? o.events as Record<string, unknown>[] : []
+      const first = events.find((e) => e.kind === 'moved')
+      return { moves: n(o.moves) ?? 0, maxShift: n(o.max_shift) ?? 0, lost: n(o.lost) ?? 0, firstAt: first ? n(first.t) : null }
+    }),
+  }
+}
+
+/** Minute lisible « 34:12 » d'un instant en secondes. */
+export function clockOf(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
 /** Lit le résumé JSON brut du worker ; null si la forme est inattendue. */
@@ -100,6 +135,7 @@ export function parseDetectSummary(raw: unknown): DetectSummary | null {
     lines_snap_rate: typeof r.lines_snap_rate === 'number' ? r.lines_snap_rate : null,
     foreground_excluded: num(r.foreground_excluded),
     shot_cuts: Array.isArray(r.shot_cuts) ? r.shot_cuts.filter((c): c is number => typeof c === 'number') : [],
+    stitch: parseStitch(r.stitch),
   }
 }
 

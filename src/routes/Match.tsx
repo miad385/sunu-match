@@ -15,6 +15,7 @@ import { PageHeader } from '../components/PageHeader'
 import { MatchStepper } from '../components/MatchStepper'
 import { RefereePanel } from '../components/RefereePanel'
 import { RefereeDesignation } from '../components/ecosystem/RefereeDesignation'
+import { StitchDetails } from '../components/capture/StitchDetails'
 import { ShareMatchCard } from '../components/ShareMatchCard'
 import { checkRefereeAccess } from '../services/profileService'
 import { StatValue } from '../components/StatValue'
@@ -533,9 +534,12 @@ export default function MatchPage() {
       {recording?.device_label?.startsWith('duo:') && (
         <div role="status" className="card border-pitch/40 text-sm text-ink/85">
           {recording.raw_uri?.endsWith('/panorama.mp4') ? (
-            <p><strong className="text-ink">Mode 2 téléphones</strong> · les deux vidéos ont été assemblées en un panoramique ; l’analyse porte sur toute la largeur du terrain.</p>
+            <>
+              <p><strong className="text-ink">Mode 2 téléphones</strong> · les deux vidéos ont été réunies en une seule vue ; l’analyse porte sur toute la largeur du terrain.</p>
+              {summary?.stitch && <StitchDetails stitch={summary.stitch} />}
+            </>
           ) : (
-            <p><strong className="text-ink">Mode 2 téléphones</strong> · au lancement de l’analyse, SUNU MATCH synchronise les deux vidéos avec le son, les assemble en panoramique, puis analyse le match. Compte quelques minutes de plus.</p>
+            <p><strong className="text-ink">Mode 2 téléphones</strong> · au lancement de l’analyse, SUNU MATCH cale les deux vidéos, les réunit en une seule vue, puis analyse le match. Compte quelques minutes de plus.</p>
           )}
         </div>
       )}
