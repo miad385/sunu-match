@@ -1,5 +1,16 @@
 # PASSATION — le bâton du relais
 
+## 09/12/2026 (nuit) — Invitations, désignations, lots 7A à 7C (Claude)
+
+- **Écosystème** : formulaire « Inviter » (pseudo, e-mail ou numéro, avec rôle) dans la page équipe, la page club et la compétition (arbitres) ; « Désigner l’arbitre » sur la fiche match (vivier réservé aux organisateurs). **Migration 0036 appliquée** : un arbitre seulement proposé n’a les droits arbitre qu’après acceptation (`has_role` cas `match`).
+- **7A** `src/lib/placement.ts` + `/materiel` : calcul hauteur / recul / orientation / précision selon terrain (mesures libres possibles), objectif et 1 ou 2 téléphones ; schéma vu du dessus ; matériel conseillé (sans prix ni achat) ; check-list du jour J. Testé contre `docs/etudes/placement_2_telephones.json`.
+- **7B** écran « Filmer » en direct : choix Seul / Moitié gauche / Moitié droite (`device_label` duo:1/duo:2 sur la capture), aperçu caméra « Préparer le cadrage » avec repères (touche opposée, rond central), assistant (cible d’inclinaison calculée, niveau à bulle DeviceOrientation, autorisation iPhone), bouton « Signal de synchro » (3 bips 2 kHz + flashs).
+- **7C** worker `eav/motion.py` : `MotionWatch` (ORB + RANSAC toutes les 2 s, recalage par homographie, événements moved/settled/lost dans `panorama.motion`) branché dans `render_panorama` ; `sync_offset` privilégie les bips puis la corrélation. pytest : 12 tests stitch + motion. RunPod se reconstruit au push.
+- **Thème clair** : `<body>` était forcé en blanc, et des onglets inactifs / puces sur fond translucide restaient en blanc : corrigés (≈30 fichiers).
+- **Vidéos de démo** : déjà en ligne, embarquées par chaque déploiement Netlify fait depuis ce dépôt (les mp4 sont dans le dossier de travail, hors Git). Le dépôt dans le bucket reste utile pour un déploiement depuis un autre poste ; non fait (récupérer la clé de service via le tableau de bord a été refusé par le garde-fou, à juste titre).
+- **Déployé** (deploy 6b18b263). Tests : vitest 30 fichiers / 158.
+- **Reste** : 7D (vidéo explicative, tests terrain), afficher les événements de mouvement dans la fiche match, détection de mouvement aussi en mode 1 téléphone.
+
 ## 09/12/2026 — Thèmes, coque par espace, écosystème (lots 6A à 6H, Claude)
 
 - **6A/6B** : thèmes clair / sombre / auto (tokens `--sm-*`, script avant affichage, `sunu.theme`), icônes Lucide partout ; couleurs en dur remplacées par les tokens (codemod `scripts/theme-tokens.mjs`).
