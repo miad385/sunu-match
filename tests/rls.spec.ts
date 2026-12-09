@@ -121,6 +121,8 @@ beforeAll(async () => {
   ids.outsider = await createUser(EMAILS.outsider, 'Tiers Test')
   ids.minor = await createUser(EMAILS.minor, 'Mineur Test')
   await admin.from('profiles').update({ birth_year: MINOR_BIRTH_YEAR }).eq('id', ids.minor)
+  // 0039 : une année inconnue ne vaut plus majorité ; le propriétaire est déclaré adulte.
+  await admin.from('profiles').update({ birth_year: new Date().getFullYear() - 30 }).eq('id', ids.owner)
 
   // --- Organisation et équipe du propriétaire ; le joueur y est membre (n°10).
   const { data: org } = await admin
@@ -612,7 +614,7 @@ describeDb('0025 · Durcissement sécurité Alpha (1A)', () => {
     expect(error).not.toBeNull()
   }, T)
 
-  test('profiles_public masque les profils mineurs mais expose les profils adultes', async () => {
+  test('profiles_public masque les mineurs et les âges inconnus, expose les adultes aux comptes connectés, refuse anon', async () => {
     const { data: minorRows, error: mErr } = await outsiderC
       .from('profiles_public')
       .select('id')
@@ -626,6 +628,19 @@ describeDb('0025 · Durcissement sécurité Alpha (1A)', () => {
       .eq('id', ids.owner)
     expect(oErr).toBeNull()
     expect((ownerRows ?? []).length).toBe(1)
+
+    // 0039 (QA-06) : un profil sans année de naissance n'est pas exposé (mineur par défaut)…
+    const { data: unknownRows, error: uErr } = await ownerC
+      .from('profiles_public')
+      .select('id')
+      .eq('id', ids.outsider)
+    expect(uErr).toBeNull()
+    expect(unknownRows).toEqual([])
+
+    // … et la vue n'est plus lisible sans compte.
+    const anonC = createClient(safeUrl, safeAnon, { auth: { persistSession: false, autoRefreshToken: false } })
+    const { data: anonRows, error: aErr } = await anonC.from('profiles_public').select('id').limit(1)
+    expect(aErr).not.toBeNull()
   }, T)
 
   test('bucket clips privé : bloqué pour tiers, signé via signed-clip-url pour joueur aligné', async () => {

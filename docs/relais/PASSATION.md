@@ -6,7 +6,7 @@
 - **CI GitHub rouge depuis ≥ 20 commits** (web, worker, secrets) : lint, import du client Supabase sans `.env`, faux positif gitleaks et ruff corrigés sur `claude/compassionate-newton-ovs8xd` (`bcc5610`). Vitest 183 verts / 0 échec (304 collectés), test ajouté `tests/supabase-client.spec.ts`. **À fusionner dans `main`** (Miad).
 - Reste rouge : `test_membership_precision_recall` (0,959 < 0,97), antérieur aux lots 7 (E-057).
 - Sécurité : aucun secret dans tout l'historique ni dans le bundle ; code des 3 edge functions en production identique au dépôt ; RLS active partout ; gate GPU (droits + liste alpha à 2 entrées + 3/jour) vérifié dans le code.
-- **En attente de Miad** : brouillon `supabase/_brouillons/0039_profiles_public_age_inconnu.sql` (E-058, profils d'âge inconnu exposés sans compte) ; nettoyage de 30 comptes de test en production (E-059).
+- **Appliqué avec l'accord de Miad (09/12)** : migration `0039_profiles_public_age_inconnu.sql` (E-058 résolu : `profiles_public` refusée sans compte, âge inconnu = mineur, 1 profil exposé) ; 30 comptes `@seed.sunu-match.test` et leurs données supprimés (E-059 : 2 comptes réels et 2 matchs actifs intacts). **Ne plus lancer `npm test` avec la base de production dans `.env`** : utiliser une branche Supabase de test.
 - Claude a désormais un accès en lecture au projet Supabase via le connecteur (E-054 levé pour la lecture).
 
 ## 09/12/2026 (9 h) — Refonte de la page d'accueil publique (Claude)

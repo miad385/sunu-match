@@ -37,7 +37,8 @@
     "0035_ecosystem.sql": "c3425e4d003d1f395001a4c2d4f851b8cc6d67bb4fdc1b2c31f7e4ea45942102",
     "0036_referee_designation_rights.sql": "edb65e6a78349e254668e28f1c1a42b18ea2d6a8dab35a9fce5dc6484dfa3b9d",
     "0037_contacts_camera_guardian.sql": "a31d60df3c9323bf4930a5be2161e8f08471bfa638a7e93beb598a064743e89d",
-    "0038_public_competition.sql": "af0c7845d67948c4f9a4a9b80d22b3219af6fcde08e26d05c5f925f9aed5cf83"
+    "0038_public_competition.sql": "af0c7845d67948c4f9a4a9b80d22b3219af6fcde08e26d05c5f925f9aed5cf83",
+    "0039_profiles_public_age_inconnu.sql": "86ac37e3425b92844ada175fc8de004f446d71965ab9a6db60ea501b66ee91e5"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 28,
@@ -96,13 +97,15 @@
     "tests/onboarding.spec.ts": 5,
     "tests/ux-audit.spec.ts": 4,
     "worker/tests/test_stitch.py": 6,
-    "tests/workspaces.spec.ts": 15,
+    "tests/workspaces.spec.ts": 17,
     "tests/duo-overlap.spec.ts": 4,
     "tests/level.spec.ts": 4,
     "tests/placement.spec.ts": 6,
     "tests/stitch-summary.spec.ts": 3,
     "worker/tests/test_motion.py": 6,
-    "tests/player-stats.spec.ts": 6
+    "tests/player-stats.spec.ts": 6,
+    "tests/spaces.spec.ts": 3,
+    "tests/supabase-client.spec.ts": 1
   },
-  "updated_at": "2026-12-09T07:53:27.713Z"
+  "updated_at": "2026-12-09T10:49:47.794Z"
 }

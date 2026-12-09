@@ -1,7 +1,5 @@
--- BROUILLON (audit QA du 09/12/2026, défaut QA-06) — NE PAS APPLIQUER sans l'accord de Miad.
--- Ce fichier ne s'applique jamais tel quel : une fois accepté, le copier en
--- supabase/migrations/0039_profiles_public_age_inconnu.sql, l'appliquer, puis
--- verrouiller avec `node scripts/relais-check.mjs --update-lock`.
+-- 0039 — profiles_public : protection des mineurs par défaut (audit QA du 09/12/2026, QA-06 / E-058).
+-- Appliquée en production le 09/12/2026 avec l'accord explicite de Miad.
 --
 -- Constat (vérifié en base le 09/12/2026) :
 --   * la vue public.profiles_public (security_invoker = off) est lisible par `anon`
@@ -10,7 +8,7 @@
 --     comme majeure : 28 profils sur 32 n'ont pas d'année et sont donc exposés ;
 --   * aucun écran du site n'interroge cette vue (grep src/ : seulement db.types.ts).
 --
--- Correction proposée : protection des mineurs par défaut.
+-- Correction : protection des mineurs par défaut.
 --   1. une année inconnue ne vaut pas majorité ;
 --   2. plus d'accès anonyme (seuls les comptes connectés lisent la vue).
 -- Conséquence : tests/rls.spec.ts « profiles_public masque les profils mineurs… »
