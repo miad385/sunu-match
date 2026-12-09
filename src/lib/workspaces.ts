@@ -49,7 +49,7 @@ export const WORKSPACES: Record<WorkspaceId, Workspace> = {
   },
   fan: {
     id: 'fan', label: 'Parent ou supporter', hint: 'Les matchs de mes proches',
-    nav: [HOME('fan'), { to: '/matchs', label: 'Matchs', icon: 'matches' },
+    nav: [HOME('fan'), { to: '/suivi', label: 'Derniers résultats', short: 'Résultats', icon: 'trophy' }, { to: '/matchs', label: 'Matchs', icon: 'matches' },
       { to: '/demandes?onglet=rejoindre', label: 'Suivre une équipe', short: 'Suivre', icon: 'heart' }, INBOX, PROFILE],
   },
   coach: {
@@ -66,7 +66,7 @@ export const WORKSPACES: Record<WorkspaceId, Workspace> = {
   },
   club: {
     id: 'club', label: 'Dirigeant de club', hint: 'Toutes les équipes du club',
-    nav: [HOME('club'), { to: '/espaces', label: 'Équipes du club', short: 'Équipes', icon: 'building' },
+    nav: [HOME('club'), { to: '/club', label: 'Mon club et abonnement', short: 'Club', icon: 'building' }, { to: '/espaces', label: 'Équipes et compétitions', short: 'Équipes', icon: 'users' },
       { to: '/matchs', label: 'Matchs', icon: 'matches' }, INBOX, { to: '/inviter', label: 'Inviter', icon: 'share' }, PROFILE],
   },
   organizer: {
@@ -77,7 +77,7 @@ export const WORKSPACES: Record<WorkspaceId, Workspace> = {
   },
   referee: {
     id: 'referee', label: 'Arbitre', hint: 'Désignations et console de match',
-    nav: [HOME('referee'), { to: '/matchs', label: 'Matchs', icon: 'matches' },
+    nav: [HOME('referee'), { to: '/arbitrage', label: 'Mon arbitrage', short: 'Historique', icon: 'flag' }, { to: '/matchs', label: 'Matchs', icon: 'matches' },
       { to: '/demandes?onglet=rejoindre', label: 'Rejoindre une organisation', short: 'Rejoindre', icon: 'flag' }, INBOX,
       { to: '/profil', label: 'Profil arbitre', short: 'Profil', icon: 'user' }],
   },
@@ -118,10 +118,22 @@ export function isWorkspaceId(v: unknown): v is WorkspaceId {
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(WORKSPACES, v)
 }
 
-/** Espace à ouvrir : celui demandé s'il est permis, sinon le dernier utilisé, sinon le premier. */
-export function pickWorkspace(available: WorkspaceId[], wanted?: string | null): WorkspaceId {
+/**
+ * Espace à ouvrir : celui demandé s'il est permis ; sinon, si la page n'appartient qu'à
+ * d'autres espaces (ex. /arbitrage), le premier espace permis qui la contient ; sinon le
+ * dernier utilisé, sinon le premier.
+ */
+export function pickWorkspace(available: WorkspaceId[], wanted?: string | null, pathname?: string): WorkspaceId {
   if (wanted && isWorkspaceId(wanted) && available.includes(wanted)) return wanted
   const last = readLastWorkspace()
+  if (pathname) {
+    const owns = (id: WorkspaceId) => WORKSPACES[id].nav.some((n) => n.to.split('?')[0] === pathname)
+    const current = last && available.includes(last) ? last : available[0]
+    if (current && !owns(current)) {
+      const other = available.find(owns)
+      if (other) return other
+    }
+  }
   if (last && available.includes(last)) return last
   return available[0] ?? 'general'
 }

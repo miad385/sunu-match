@@ -1,5 +1,13 @@
 # PASSATION — le bâton du relais
 
+## 09/12/2026 (8 h) — Club, arbitre, parent (Claude)
+
+- **Dirigeant de club** `/club` : équipes du club (membres, matchs sur 30 j, dernier match, « Inactive »), totaux, invitation au club, abonnement du club lu dans `subscriptions` (offre, statut, renouvellement, prix HT depuis `landing/pricing.ts`) ; changement d’offre via le contact d’aide pendant l’alpha (aucun paiement en ligne).
+- **Arbitre** `/arbitrage` : matchs arbitrés (désignation acceptée, déjà joués), cartons et fautes par match (table `events`), moyennes par match.
+- **Parent / supporter** `/suivi` : dernier résultat de chaque équipe suivie, vu depuis l’équipe (victoire / nul / défaite), partage WhatsApp ; enfants rattachés (`profile_guardians`).
+- Services : `src/services/spacesService.ts` (testés : `planOf`, `refereeAverages`, `outcome`). Rubriques ajoutées aux espaces Club, Arbitre, Parent.
+- **Coque** : une page propre à un autre espace (ex. `/arbitrage` ouvert depuis l’espace Club) bascule sur l’espace qui la contient (`pickWorkspace(..., pathname)`).
+
 ## 09/12/2026 (matin) — Effectif du coach, page publique de compétition, convocations (Claude)
 
 - **Coach** : `/effectif` (stats de saison par joueur, membres sans match et invités inclus, tri par colonne avec `aria-sort`, comparaison de deux joueurs en barres, export CSV « ; » pour Excel), `squadLines` / `sortSquad` / `squadCsv` testés. Rubrique « Effectif et comparaisons » dans l’espace Coach.

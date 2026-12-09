@@ -33,6 +33,14 @@ describe('espaces par rôle', () => {
     expect(pickWorkspace(av, 'inconnu')).toBe('referee')
   })
 
+  it('une page propre à un autre espace ouvre cet espace (ex. /arbitrage)', () => {
+    rememberWorkspace('club')
+    const av = availableWorkspaces(['club', 'referee'], false)
+    expect(pickWorkspace(av, null, '/arbitrage')).toBe('referee')
+    expect(pickWorkspace(av, null, '/club')).toBe('club')
+    expect(pickWorkspace(av, null, '/matchs')).toBe('club')
+  })
+
   it('reconnaît les identifiants d’espace', () => {
     expect(isWorkspaceId('organizer')).toBe(true)
     expect(isWorkspaceId('toString')).toBe(false)

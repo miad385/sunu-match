@@ -36,7 +36,7 @@ export function useWorkspace() {
   const { pathname } = useLocation()
   const available = useMemo(() => availableWorkspaces(personasOf(session), isSuperAdmin), [session, isSuperAdmin])
   const fromUrl = /^\/e\/([a-z_]+)/.exec(pathname)?.[1] ?? (pathname.startsWith('/admin') ? 'admin' : null)
-  const current = pickWorkspace(available, fromUrl)
+  const current = pickWorkspace(available, fromUrl, pathname)
   useEffect(() => { rememberWorkspace(current) }, [current])
   return { current, available }
 }
