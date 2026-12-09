@@ -55,8 +55,8 @@ export const WORKSPACES: Record<WorkspaceId, Workspace> = {
   coach: {
     id: 'coach', label: 'Coach', hint: 'Analyses et effectif',
     nav: [HOME('coach'), { to: '/matchs', label: 'Matchs et analyses', short: 'Matchs', icon: 'matches' },
-      { to: '/match/nouveau', label: 'Nouveau match', short: 'Nouveau', icon: 'plus' }, { to: '/espaces', label: 'Mes équipes', short: 'Équipes', icon: 'users' },
-      INBOX, KIT, PROFILE],
+      { to: '/effectif', label: 'Effectif et comparaisons', short: 'Effectif', icon: 'chart' }, { to: '/espaces', label: 'Mes équipes', short: 'Équipes', icon: 'users' },
+      INBOX, { to: '/match/nouveau', label: 'Nouveau match', short: 'Nouveau', icon: 'plus' }, PROFILE],
   },
   team_manager: {
     id: 'team_manager', label: 'Responsable d’équipe', hint: 'Calendrier, effectif, filmeurs',
