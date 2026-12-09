@@ -5,12 +5,14 @@ import { cn } from "./utils";
 
 import { useReveal } from "./gsap";
 import { useMotion } from "./motion";
-import { LiveBadge, SectionHeading, VersionBadge, type Version } from "./parts";
+import { SectionHeading, VersionBadge, type Version } from "./parts";
+import { LANDING_MEDIA, type LandingMediaName } from "./media";
 
 /** Boucle vidéo réelle (match SN Boys), lancée seulement quand elle est visible et si les animations sont actives. */
-function Loop({ name, className, position = "center" }: { name: string; className?: string; position?: string }) {
+function Loop({ name, className, position = "center" }: { name: LandingMediaName; className?: string; position?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const { playing } = useMotion();
+  const asset = LANDING_MEDIA[name];
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
@@ -30,21 +32,21 @@ function Loop({ name, className, position = "center" }: { name: string; classNam
       muted
       loop
       playsInline
-      preload="none"
-      poster={`/media/${name}.jpg`}
+      preload="metadata"
+      poster={asset.img}
       aria-hidden
       className={cn("absolute inset-0 size-full object-cover", className)}
       style={{ objectPosition: position }}
     >
-      <source src={`/media/${name}.mp4`} type="video/mp4" />
+      {asset.mp4 ? <source src={asset.mp4} type="video/mp4" /> : null}
     </video>
   );
 }
 
-function Still({ name, position = "center" }: { name: string; position?: string }) {
+function Still({ name, position = "center" }: { name: LandingMediaName; position?: string }) {
   return (
     <img
-      src={`/media/${name}.jpg`}
+      src={LANDING_MEDIA[name].img}
       alt=""
       aria-hidden
       loading="lazy"
@@ -57,13 +59,13 @@ function Still({ name, position = "center" }: { name: string; position?: string 
 }
 
 function Shade() {
-  return <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-background/85 via-background/10 to-transparent" />;
+  return <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/15 to-transparent" />;
 }
 
-/** Petit terrain dessiné avec zones de présence qui « respirent ». */
+/** Petit terrain dessiné avec zones de présence. */
 function PitchHeat() {
   return (
-    <div className="absolute inset-0 bg-[color-mix(in_oklab,var(--primary)_22%,var(--surface))]">
+    <div className="absolute inset-0 bg-[#0f3d21]">
       <svg viewBox="0 0 300 190" className="absolute inset-0 size-full" aria-hidden>
         <g fill="none" stroke="currentColor" strokeWidth="1.2" className="text-foreground/40">
           <rect x="10" y="10" width="280" height="170" rx="2" />
@@ -102,10 +104,10 @@ function ReviewList() {
   return (
     <div className="absolute inset-x-4 bottom-4 space-y-1.5">
       {rows.map(([time, label, ok], i) => (
-        <div key={time} className="review-row flex items-center gap-2 rounded-lg bg-background/80 px-3 py-1.5 text-xs backdrop-blur" style={{ animationDelay: `${i * 0.6}s` }}>
-          <span className="font-mono tabular-nums text-primary">{time}</span>
+        <div key={time} className="flex items-center gap-2 rounded-lg bg-slate-950/85 px-3 py-1.5 text-xs text-white backdrop-blur" style={{ animationDelay: `${i * 0.6}s` }}>
+          <span className="font-mono tabular-nums text-emerald-400">{time}</span>
           <span className="flex-1 truncate">{label}</span>
-          <span className={cn("flex size-5 items-center justify-center rounded-full text-[10px] font-bold", ok ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground")}>
+          <span className={cn("flex size-5 items-center justify-center rounded-full text-[10px] font-bold", ok ? "bg-primary text-white" : "border border-white/25 text-white/75")}>
             {ok ? "✓" : "?"}
           </span>
         </div>
@@ -114,48 +116,77 @@ function ReviewList() {
   );
 }
 
-function RolesStack() {
-  const roles = ["Joueur", "Coach", "Club", "Organisateur", "Caméraman"];
+/** Deux téléphones au même mât, chacun sa moitié : une seule vue du terrain. */
+function TwoPhones() {
   return (
-    <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_30%_20%,color-mix(in_oklab,var(--primary)_25%,transparent),transparent_60%)]">
-      <div className="flex flex-wrap justify-center gap-2 px-6">
-        {roles.map((r, i) => (
-          <span key={r} className="role-chip rounded-full border border-border bg-surface/90 px-3 py-1.5 text-xs font-semibold" style={{ animationDelay: `${i * 0.35}s` }}>
-            {r}
-          </span>
+    <div className="absolute inset-0 bg-[#0f3d21]">
+      <svg viewBox="0 0 300 190" className="absolute inset-0 size-full" aria-hidden>
+        <g fill="none" stroke="currentColor" strokeWidth="1.2" className="text-foreground/40">
+          <rect x="10" y="10" width="280" height="140" rx="2" />
+          <path d="M150 10v140" />
+          <circle cx="150" cy="80" r="20" />
+        </g>
+        <polygon points="150,176 12,12 156,12" fill="rgba(56,189,248,0.28)" />
+        <polygon points="150,176 144,12 288,12" fill="rgba(245,158,11,0.28)" />
+        <line x1="150" y1="150" x2="150" y2="176" stroke="white" strokeWidth="2" />
+        <rect x="139" y="171" width="22" height="12" rx="3" fill="#0b111a" stroke="white" strokeWidth="1.2" />
+      </svg>
+      <div className="absolute bottom-3 left-3 flex gap-1.5 text-[10px] font-semibold">
+        <span className="rounded-md bg-slate-950/85 px-2 py-1 text-white">Hauteur 4 m</span>
+        <span className="rounded-md bg-slate-950/85 px-2 py-1 text-white">Recul 6,5 m</span>
+        <span className="rounded-md bg-emerald-500 px-2 py-1 text-slate-950">Zone commune 18 %</span>
+      </div>
+    </div>
+  );
+}
+
+/** Mini classement (illustration). */
+function Standings() {
+  const rows: [string, number, number][] = [["ASC Yakaar", 4, 10], ["Gorée FC", 4, 7], ["Medina", 4, 6], ["Fass", 4, 1]];
+  return (
+    <div className="absolute inset-0 flex items-center justify-center bg-slate-950 p-4">
+      <div className="w-full max-w-[260px] overflow-hidden rounded-xl border border-white/10 text-xs text-white">
+        <div className="flex items-center justify-between bg-white/5 px-3 py-2 font-semibold"><span>Navétane · J5</span><span className="text-amber-400">Pts</span></div>
+        {rows.map(([team, , pts], i) => (
+          <div key={team} className="flex items-center gap-2 border-t border-white/10 px-3 py-1.5">
+            <span className="w-3 tabular-nums text-white/50">{i + 1}</span>
+            <span className="flex-1 truncate">{team}</span>
+            <span className="font-bold tabular-nums">{pts}</span>
+          </div>
         ))}
       </div>
     </div>
   );
 }
 
-function ScoreBug({ sponsor = false }: { sponsor?: boolean }) {
+/** Comparaison de deux joueurs en barres (illustration). */
+function CompareBars() {
+  const rows: [string, number, number][] = [["Buts", 40, 80], ["Passes", 83, 67], ["Km / 90", 91, 84]];
   return (
-    <>
-      <div className="absolute left-3 top-3 flex items-center gap-2 rounded-md bg-background/85 px-2.5 py-1 font-display text-sm font-extrabold tabular-nums backdrop-blur">
-        <span className="text-[10px] tracking-wider text-muted-foreground">SNB</span>
-        <span className="text-primary">2</span>
-        <span className="text-muted-foreground">–</span>
-        <span className="text-gold">1</span>
-        <span className="text-[10px] tracking-wider text-muted-foreground">DSC</span>
-        <span className="ml-1 border-l border-border pl-2 text-xs font-semibold">68'</span>
-      </div>
-      {sponsor ? (
-        <div className="absolute bottom-3 right-3 rounded-md bg-gold px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-widest text-primary-foreground">
-          Ton sponsor ici
+    <div className="absolute inset-0 flex flex-col justify-center gap-3 bg-slate-950 px-6">
+      {rows.map(([k, a, b]) => (
+        <div key={k} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-[10px] text-white/70">
+          <span className="flex h-2 justify-end overflow-hidden rounded-full bg-white/10"><span className="h-full rounded-full bg-sky-400" style={{ width: `${a}%` }} /></span>
+          <span className="w-12 text-center">{k}</span>
+          <span className="flex h-2 overflow-hidden rounded-full bg-white/10"><span className="h-full rounded-full bg-amber-400" style={{ width: `${b}%` }} /></span>
         </div>
-      ) : null}
-    </>
+      ))}
+    </div>
   );
 }
 
-function Caption() {
+/** Carte joueur et contact accepté (illustration). */
+function ScoutCard() {
   return (
-    <div className="absolute inset-x-4 bottom-4 space-y-1 text-center">
-      <p className="caption-line mx-auto w-fit rounded bg-background/80 px-2 py-1 text-xs backdrop-blur">« Quelle frappe ! Le ballon termine au fond. »</p>
-      <p className="caption-line mx-auto w-fit rounded bg-background/80 px-2 py-1 text-xs text-gold backdrop-blur" style={{ animationDelay: "1.4s" }}>
-        « Bal bi dugg na ! » — Wolof
-      </p>
+    <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80">
+      <div className="w-[230px] rounded-2xl border border-white/10 bg-slate-950/90 p-3 text-white backdrop-blur">
+        <div className="flex items-center gap-2">
+          <span className="flex size-9 items-center justify-center rounded-full bg-emerald-500/20 text-sm font-bold text-emerald-300">8</span>
+          <span className="min-w-0 flex-1"><span className="block text-xs font-semibold">Milieu · 21 ans</span><span className="block text-[10px] text-white/60">Dakar · profil ouvert</span></span>
+          <span className="text-rose-400" aria-hidden>♥</span>
+        </div>
+        <div className="mt-2 rounded-lg bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-300">Contact accepté par le joueur</div>
+      </div>
     </div>
   );
 }
@@ -163,16 +194,14 @@ function Caption() {
 // Même ordre que features.items dans les dictionnaires.
 const VISUALS: { version: Version; soon?: boolean; media: ReactNode }[] = [
   { version: "alpha", media: <Loop name="feat-tracking" position="35% 60%" /> },
-  { version: "alpha", media: <Loop name="feat-wide" /> },
   { version: "alpha", media: <Still name="feat-teams" position="50% 70%" /> },
-  { version: "alpha", media: <><Loop name="feat-raw" /><div className="absolute right-3 top-3"><LiveBadge>Coup de sifflet · 24'</LiveBadge></div></> },
   { version: "alpha", media: <><Still name="feat-wide" /><Shade /><ReviewList /></> },
-  { version: "v1", media: <PitchHeat /> },
-  { version: "beta", media: <><Loop name="feat-raw" position="30% 50%" /><div className="absolute left-3 top-3 rounded-md bg-background/85 px-2 py-1 font-mono text-xs">▶ 00:12 · Temps fort</div></> },
-  { version: "alpha", media: <RolesStack /> },
-  { version: "beta", soon: true, media: <><Loop name="feat-wide" /><div className="absolute right-3 top-3"><LiveBadge>Direct</LiveBadge></div><ScoreBug /></> },
-  { version: "beta", soon: true, media: <><Loop name="feat-raw" /><Shade /><Caption /></> },
-  { version: "beta", soon: true, media: <><Loop name="feat-tracking" position="70% 50%" /><ScoreBug sponsor /></> },
+  { version: "alpha", media: <PitchHeat /> },
+  { version: "alpha", media: <><Loop name="feat-raw" position="30% 50%" /><div className="absolute left-3 top-3 rounded-md bg-slate-950/85 px-2 py-1 font-mono text-xs text-white">▶ TV 16:9</div></> },
+  { version: "alpha", media: <TwoPhones /> },
+  { version: "alpha", media: <Standings /> },
+  { version: "alpha", media: <CompareBars /> },
+  { version: "alpha", media: <><Still name="feat-teams" position="50% 30%" /><ScoutCard /></> },
 ];
 
 export function Features() {
@@ -188,16 +217,17 @@ export function Features() {
           const v = VISUALS[index];
           if (!v) return null;
           return (
-            <li key={item.title} data-reveal className="group flex flex-col overflow-hidden rounded-3xl border border-border bg-surface">
-              <div className="relative aspect-[16/10] overflow-hidden bg-surface-2 [&_video]:transition-transform [&_video]:duration-700 group-hover:[&_video]:scale-105">
+            <li key={item.title} data-reveal className="panel-card group flex flex-col overflow-hidden rounded-3xl">
+              <div className="relative aspect-[16/10] overflow-hidden bg-slate-950 [&_video]:transition-transform [&_video]:duration-700 group-hover:[&_video]:scale-105">
                 {v.media}
               </div>
               <div className="flex flex-1 flex-col p-6">
                 <div className="flex items-start justify-between gap-3">
                   <h3 className="text-lg font-bold">{item.title}</h3>
                   <span className="flex shrink-0 gap-1.5">
-                    {v.soon ? <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">{t.common.soon}</span> : null}
-                    <VersionBadge version={v.version} />
+                    {v.soon
+                      ? <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">{t.common.soon}</span>
+                      : <VersionBadge version={v.version} />}
                   </span>
                 </div>
                 <p className="mt-2 text-sm text-muted-foreground">{item.text}</p>

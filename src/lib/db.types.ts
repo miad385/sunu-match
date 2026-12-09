@@ -57,6 +57,53 @@ export type Database = {
           },
         ]
       }
+      analysis_team_overrides: {
+        Row: {
+          recording_id: string
+          set_at: string
+          set_by: string | null
+          team: string
+          track_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          recording_id: string
+          set_at?: string
+          set_by?: string | null
+          team: string
+          track_id: number
+        }
+        Update: {
+          recording_id?: string
+          set_at?: string
+          set_by?: string | null
+          team?: string
+          track_id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "analysis_team_overrides_recording_id_fkey"
+            columns: ["recording_id"]
+            isOneToOne: false
+            referencedRelation: "recordings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "analysis_team_overrides_set_by_fkey"
+            columns: ["set_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "analysis_team_overrides_set_by_fkey"
+            columns: ["set_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_log: {
         Row: {
           action: string
@@ -602,6 +649,58 @@ export type Database = {
             columns: ["ref_match"]
             isOneToOne: false
             referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      custom_roles: {
+        Row: {
+          base_role: string | null
+          created_at: string
+          created_by: string | null
+          description: string
+          is_system: boolean
+          label: string
+          permissions: string[]
+          scope: string
+          slug: string
+        }
+        ComputedFields: never
+        Insert: {
+          base_role?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          is_system?: boolean
+          label: string
+          permissions?: string[]
+          scope: string
+          slug: string
+        }
+        Update: {
+          base_role?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          is_system?: boolean
+          label?: string
+          permissions?: string[]
+          scope?: string
+          slug?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "custom_roles_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "custom_roles_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
             referencedColumns: ["id"]
           },
         ]
@@ -1170,6 +1269,7 @@ export type Database = {
       }
       matches: {
         Row: {
+          camera_spot_id: string | null
           competition_id: string | null
           confidence: number | null
           created_at: string
@@ -1191,10 +1291,12 @@ export type Database = {
           sport: Database["public"]["Enums"]["sport_t"]
           status: string
           venue_id: string | null
+          venue_pitch_id: string | null
           visibility: Database["public"]["Enums"]["visibility_t"]
         }
         ComputedFields: never
         Insert: {
+          camera_spot_id?: string | null
           competition_id?: string | null
           confidence?: number | null
           created_at?: string
@@ -1216,9 +1318,11 @@ export type Database = {
           sport?: Database["public"]["Enums"]["sport_t"]
           status?: string
           venue_id?: string | null
+          venue_pitch_id?: string | null
           visibility?: Database["public"]["Enums"]["visibility_t"]
         }
         Update: {
+          camera_spot_id?: string | null
           competition_id?: string | null
           confidence?: number | null
           created_at?: string
@@ -1240,9 +1344,17 @@ export type Database = {
           sport?: Database["public"]["Enums"]["sport_t"]
           status?: string
           venue_id?: string | null
+          venue_pitch_id?: string | null
           visibility?: Database["public"]["Enums"]["visibility_t"]
         }
         Relationships: [
+          {
+            foreignKeyName: "matches_camera_spot_id_fkey"
+            columns: ["camera_spot_id"]
+            isOneToOne: false
+            referencedRelation: "venue_camera_spots"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "matches_competition_id_fkey"
             columns: ["competition_id"]
@@ -1297,6 +1409,79 @@ export type Database = {
             columns: ["venue_id"]
             isOneToOne: false
             referencedRelation: "venues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_venue_pitch_id_fkey"
+            columns: ["venue_pitch_id"]
+            isOneToOne: false
+            referencedRelation: "venue_pitches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notifications: {
+        Row: {
+          body: string | null
+          created_at: string
+          id: string
+          job_id: number | null
+          kind: string
+          match_id: string | null
+          profile_id: string
+          read_at: string | null
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string | null
+          created_at?: string
+          id?: string
+          job_id?: number | null
+          kind?: string
+          match_id?: string | null
+          profile_id: string
+          read_at?: string | null
+          title: string
+        }
+        Update: {
+          body?: string | null
+          created_at?: string
+          id?: string
+          job_id?: number | null
+          kind?: string
+          match_id?: string | null
+          profile_id?: string
+          read_at?: string | null
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
             referencedColumns: ["id"]
           },
         ]
@@ -1896,6 +2081,56 @@ export type Database = {
           },
         ]
       }
+      recording_calibrations: {
+        Row: {
+          created_by: string | null
+          landmarks: NonNullable<Json>
+          method: string
+          quality: NonNullable<Json>
+          recording_id: string
+          reference_ms: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_by?: string | null
+          landmarks?: NonNullable<Json>
+          method: string
+          quality?: NonNullable<Json>
+          recording_id: string
+          reference_ms?: number
+        }
+        Update: {
+          created_by?: string | null
+          landmarks?: NonNullable<Json>
+          method?: string
+          quality?: NonNullable<Json>
+          recording_id?: string
+          reference_ms?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recording_calibrations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recording_calibrations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recording_calibrations_recording_id_fkey"
+            columns: ["recording_id"]
+            isOneToOne: true
+            referencedRelation: "recordings"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       recording_segments: {
         Row: {
           bytes: number | null
@@ -1957,6 +2192,7 @@ export type Database = {
           offset_ms: number
           position: Database["public"]["Enums"]["rec_position_t"]
           proxy_uri: string | null
+          raw_uri: string | null
           source: Database["public"]["Enums"]["rec_source_t"]
           started_at: string | null
           status: string
@@ -1978,6 +2214,7 @@ export type Database = {
           offset_ms?: number
           position?: Database["public"]["Enums"]["rec_position_t"]
           proxy_uri?: string | null
+          raw_uri?: string | null
           source?: Database["public"]["Enums"]["rec_source_t"]
           started_at?: string | null
           status?: string
@@ -1998,6 +2235,7 @@ export type Database = {
           offset_ms?: number
           position?: Database["public"]["Enums"]["rec_position_t"]
           proxy_uri?: string | null
+          raw_uri?: string | null
           source?: Database["public"]["Enums"]["rec_source_t"]
           started_at?: string | null
           status?: string
@@ -2009,6 +2247,127 @@ export type Database = {
             columns: ["match_id"]
             isOneToOne: false
             referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      role_assignments: {
+        Row: {
+          assigned_by: string | null
+          created_at: string
+          id: string
+          profile_id: string
+          role_slug: string
+          scope: string
+          scope_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          assigned_by?: string | null
+          created_at?: string
+          id?: string
+          profile_id: string
+          role_slug: string
+          scope: string
+          scope_id?: string | null
+        }
+        Update: {
+          assigned_by?: string | null
+          created_at?: string
+          id?: string
+          profile_id?: string
+          role_slug?: string
+          scope?: string
+          scope_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "role_assignments_assigned_by_fkey"
+            columns: ["assigned_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "role_assignments_assigned_by_fkey"
+            columns: ["assigned_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "role_assignments_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "role_assignments_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "role_assignments_role_slug_fkey"
+            columns: ["role_slug"]
+            isOneToOne: false
+            referencedRelation: "custom_roles"
+            referencedColumns: ["slug"]
+          },
+        ]
+      }
+      runpod_dispatch: {
+        Row: {
+          job_id: number
+          recording_id: string
+          remote_id: string | null
+          requested_at: string
+          requested_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          job_id: number
+          recording_id: string
+          remote_id?: string | null
+          requested_at?: string
+          requested_by?: string | null
+        }
+        Update: {
+          job_id?: number
+          recording_id?: string
+          remote_id?: string | null
+          requested_at?: string
+          requested_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "runpod_dispatch_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "runpod_dispatch_recording_id_fkey"
+            columns: ["recording_id"]
+            isOneToOne: true
+            referencedRelation: "recordings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "runpod_dispatch_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "runpod_dispatch_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "profiles_public"
             referencedColumns: ["id"]
           },
         ]
@@ -2233,6 +2592,117 @@ export type Database = {
           },
         ]
       }
+      venue_camera_spots: {
+        Row: {
+          field_id: string
+          height_m: number
+          id: string
+          name: string
+          x_m: number
+          y_m: number
+        }
+        ComputedFields: never
+        Insert: {
+          field_id: string
+          height_m?: number
+          id?: string
+          name: string
+          x_m: number
+          y_m: number
+        }
+        Update: {
+          field_id?: string
+          height_m?: number
+          id?: string
+          name?: string
+          x_m?: number
+          y_m?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "venue_camera_spots_field_id_fkey"
+            columns: ["field_id"]
+            isOneToOne: false
+            referencedRelation: "venue_fields"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      venue_fields: {
+        Row: {
+          custom_lines: Json | null
+          id: string
+          is_estimated: boolean
+          length_m: number
+          marking_template: string
+          venue_id: string
+          width_m: number
+        }
+        ComputedFields: never
+        Insert: {
+          custom_lines?: Json | null
+          id?: string
+          is_estimated?: boolean
+          length_m: number
+          marking_template: string
+          venue_id: string
+          width_m: number
+        }
+        Update: {
+          custom_lines?: Json | null
+          id?: string
+          is_estimated?: boolean
+          length_m?: number
+          marking_template?: string
+          venue_id?: string
+          width_m?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "venue_fields_venue_id_fkey"
+            columns: ["venue_id"]
+            isOneToOne: false
+            referencedRelation: "venues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      venue_pitches: {
+        Row: {
+          custom_lines: Json | null
+          field_id: string
+          goals: NonNullable<Json>
+          id: string
+          name: string
+          polygon_m: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          custom_lines?: Json | null
+          field_id: string
+          goals?: NonNullable<Json>
+          id?: string
+          name: string
+          polygon_m: NonNullable<Json>
+        }
+        Update: {
+          custom_lines?: Json | null
+          field_id?: string
+          goals?: NonNullable<Json>
+          id?: string
+          name?: string
+          polygon_m?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "venue_pitches_field_id_fkey"
+            columns: ["field_id"]
+            isOneToOne: false
+            referencedRelation: "venue_fields"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       venues: {
         Row: {
           city: string | null
@@ -2243,6 +2713,7 @@ export type Database = {
           lat: number | null
           lon: number | null
           name: string
+          verified: boolean
         }
         ComputedFields: never
         Insert: {
@@ -2254,6 +2725,7 @@ export type Database = {
           lat?: number | null
           lon?: number | null
           name: string
+          verified?: boolean
         }
         Update: {
           city?: string | null
@@ -2264,6 +2736,7 @@ export type Database = {
           lat?: number | null
           lon?: number | null
           name?: string
+          verified?: boolean
         }
         Relationships: [
           {
@@ -2390,7 +2863,26 @@ export type Database = {
         }
         Returns: number
       }
+      admin_assign_role: {
+        Args: {
+          p_profile_id: string
+          p_role: string
+          p_scope: string
+          p_scope_id: string
+        }
+        Returns: undefined
+      }
       admin_mode_active: { Args: Record<PropertyKey, never>; Returns: boolean }
+      admin_revoke_role: {
+        Args: {
+          p_profile_id: string
+          p_role: string
+          p_scope: string
+          p_scope_id: string
+        }
+        Returns: undefined
+      }
+      can_edit_venue: { Args: { v: string }; Returns: boolean }
       can_read_competition: { Args: { p_comp: string }; Returns: boolean }
       can_read_match: { Args: { p_match: string }; Returns: boolean }
       can_write_match: { Args: { p_match: string }; Returns: boolean }
@@ -2448,6 +2940,17 @@ export type Database = {
           token: string
         }[]
       }
+      create_space: {
+        Args: {
+          p_city?: string
+          p_format?: string
+          p_kind: string
+          p_name: string
+          p_org_id?: string
+          p_subkind?: string
+        }
+        Returns: string
+      }
       credits_balance: {
         Args: { p_org?: string; p_owner?: string }
         Returns: number
@@ -2461,6 +2964,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      delete_my_match: { Args: { p_match_id: string }; Returns: undefined }
       disable_admin_mode: { Args: Record<PropertyKey, never>; Returns: boolean }
       enable_admin_mode: { Args: { p_kind?: string }; Returns: string }
       enqueue_job: {
@@ -2496,9 +3000,15 @@ export type Database = {
       is_valid_pitch_line: { Args: { p: Json }; Returns: boolean }
       is_valid_pitch_polygon: { Args: { p: Json }; Returns: boolean }
       is_valid_pitch_side_lines: { Args: { p: Json }; Returns: boolean }
+      map_point_valid: { Args: { p: Json }; Returns: boolean }
+      mark_notifications_read: {
+        Args: { p_ids?: string[] }
+        Returns: undefined
+      }
       match_by_code: {
         Args: { p_code: string }
         Returns: {
+          camera_spot_id: string | null
           competition_id: string | null
           confidence: number | null
           created_at: string
@@ -2520,6 +3030,7 @@ export type Database = {
           sport: Database["public"]["Enums"]["sport_t"]
           status: string
           venue_id: string | null
+          venue_pitch_id: string | null
           visibility: Database["public"]["Enums"]["visibility_t"]
         }[]
         SetofOptions: {
@@ -2542,6 +3053,10 @@ export type Database = {
         Args: { p_match: string; p_score_a: number; p_score_b: number }
         Returns: string
       }
+      queue_runpod_analysis: {
+        Args: { p_recording_id: string }
+        Returns: number
+      }
       renew_job_lease: {
         Args: { p_job_id: number; p_lease_seconds?: number }
         Returns: undefined
@@ -2553,6 +3068,22 @@ export type Database = {
         Returns: number
       }
       safe_uuid: { Args: { p_text: string }; Returns: string }
+      save_venue_map: {
+        Args: {
+          field: Json
+          pitches: Json
+          spots: Json
+          v_id: string
+          v_lat: number
+          v_lon: number
+          v_name: string
+        }
+        Returns: string
+      }
+      set_team_overrides: {
+        Args: { p_overrides: Json; p_recording_id: string }
+        Returns: number
+      }
       soft_delete_competition: { Args: { p_comp: string }; Returns: boolean }
       soft_delete_match: { Args: { p_match: string }; Returns: string }
       soft_delete_organization: { Args: { p_org: string }; Returns: boolean }

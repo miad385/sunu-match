@@ -31,7 +31,15 @@ try {
         $shortcut.Description = 'Analyser un match sur ce PC'
         $shortcut.Save()
     }
-    Write-Host 'SUNU MATCH Studio est disponible sur le Bureau et dans le menu Demarrer.' -ForegroundColor Green
+    $protoKey = 'HKCU:\Software\Classes\sunu-studio'
+    New-Item -Path $protoKey -Force | Out-Null
+    Set-Item -Path $protoKey -Value 'URL:SUNU MATCH Studio'
+    New-ItemProperty -Path $protoKey -Name 'URL Protocol' -Value '' -PropertyType String -Force | Out-Null
+    New-Item -Path "$protoKey\DefaultIcon" -Force | Out-Null
+    Set-Item -Path "$protoKey\DefaultIcon" -Value "`"$icon`",0"
+    New-Item -Path "$protoKey\shell\open\command" -Force | Out-Null
+    Set-Item -Path "$protoKey\shell\open\command" -Value "`"$pythonWindow`" -m eav.studio.app `"%1`""
+    Write-Host 'SUNU MATCH Studio est disponible sur le Bureau, le menu Demarrer et via sunu-studio://.' -ForegroundColor Green
     exit 0
 } catch {
     Write-Host ("Installation interrompue. " + $_.Exception.Message) -ForegroundColor Red

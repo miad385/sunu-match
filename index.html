@@ -7,8 +7,19 @@
     <meta name="description" content="SUNU MATCH — filme ton match, l'IA fait le reste. Stats, clips et direct pour le football amateur." />
     <title>SUNU MATCH</title>
   </head>
-  <body class="bg-night text-white">
+  <body class="bg-night text-ink">
     <div id="root"></div>
+    <script>
+      // Thème avant le premier affichage (pas d'éclair blanc ou noir) : voir src/lib/theme.ts.
+      (function () {
+        try {
+          var p = localStorage.getItem('sunu.theme');
+          var dark = p === 'dark' || (p !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          if (dark) document.documentElement.classList.add('dark');
+        } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

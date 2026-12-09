@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { PageHeader } from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
 import { clamp, dragRect, goalPoint, locateVenue, pixelToMetres, rectCorners, snapGoal, type Geo, type Point, type Rect } from '../lib/venueMap'
 
@@ -80,7 +81,12 @@ export default function VenueMap() {
   }
   const selected=pitches[index]
   return <form className="space-y-4" onSubmit={e=>{e.preventDefault();void save()}}>
-    <h1 className="text-2xl font-bold">Cartographier un complexe</h1>
+    <PageHeader
+      backTo="/match/nouveau"
+      backLabel="Nouveau match"
+      title="Cartographier un complexe"
+      crumbs={[{ label: 'Matchs', to: '/' }, { label: 'Nouveau match', to: '/match/nouveau' }, { label: 'Complexe' }]}
+    />
     <label className="label">Nom du complexe<input required className="input" value={name} onChange={e=>setName(e.target.value)}/></label>
     <button type="button" className="btn-ghost" onClick={()=>void locateVenue().then(p=>{
       setGps({lat:Math.round(p.lat*1000)/1000,lon:Math.round(p.lon*1000)/1000})
@@ -92,7 +98,7 @@ export default function VenueMap() {
     <label className="block"><input type="checkbox" checked={estimated} onChange={e=>setEstimated(e.target.checked)}/> Dimensions estimées</label>
     <label className="label">Lignes peintes<select className="input" value={template} onChange={e=>{setTemplate(e.target.value);setMode('terrain');setLineStart(null)}}>
       <option value="full_11">11 contre 11</option><option value="full_7">7 contre 7</option><option value="none">Sans lignes</option><option value="custom">Personnalisées</option></select></label>
-    <p className="text-sm text-white/70">{mode==='poste'?'Touche la position de la caméra, même juste hors du terrain.':mode==='ligne'?'Touche les deux extrémités de chaque ligne peinte.':'Déplace le terrain loué. Le carré change sa taille. Les deux ronds placent les buts.'}</p>
+    <p className="text-sm text-ink/70">{mode==='poste'?'Touche la position de la caméra, même juste hors du terrain.':mode==='ligne'?'Touche les deux extrémités de chaque ligne peinte.':'Déplace le terrain loué. Le carré change sa taille. Les deux ronds placent les buts.'}</p>
     <svg ref={svg} viewBox={[-pad,-pad,w+2*pad,h+2*pad].join(' ')} aria-label="Schéma du complexe en mètres"
       style={{aspectRatio:(w+2*pad)/(h+2*pad),maxHeight:'60vh',width:'auto',maxWidth:'100%',touchAction:'none'}} className="mx-auto block rounded-xl bg-card"
       onPointerDown={place} onPointerMove={move} onPointerUp={()=>{drag.current=null}} onPointerCancel={()=>{drag.current=null}}>

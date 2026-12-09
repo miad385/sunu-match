@@ -149,7 +149,7 @@ def test_studio_de_bout_en_bout_sur_un_faux_match() -> None:
     fixed = build_studio(result, proxy=None, venue_map=vm, fps=25.0, step_fps=5.0,
                          width=1280, height=720, team_features=feats,
                          team_overrides={4: "autres"})
-    assert fixed["teams"]["4"] == {"team": "autres", "confidence": 1.0, "source": "validated"}
+    assert fixed["teams"]["4"] == {"team": "autres", "role": "referee", "confidence": 1.0, "source": "validated"}
 
 
 def test_studio_sans_terrain_loue_dit_non_mesurable() -> None:
@@ -161,3 +161,122 @@ def test_studio_sans_terrain_loue_dit_non_mesurable() -> None:
                         team_features={t: np.array([60.0, 128.0 + t, 128.0]) for t in range(1, 7)})
     assert data["team_stats"]["A"]["distance_m"] is None
     assert any("non mesurables" in n for n in data["quality"]["notes"])
+
+
+def test_studio_privilegie_ballon_dans_le_terrain_et_continu() -> None:
+    """Entre un faux positif hors terrain à forte confiance et le vrai ballon
+    dans le terrain en continuité, build_studio retient le ballon du match."""
+    result = _faux_resultat()
+    # Ajoute un faux positif hors terrain (x=5 < 33.75) sur la 2e image avec conf 0.99.
+    f1 = result.tracks[0].frames[1]
+    result.ball_detections.append(SimpleNamespace(frame=f1, conf=0.99, x1=4.8, y1=59.8, x2=5.2, y2=60.0))
+    vm = SimpleNamespace(pitch_polygon_m=LOUE_SNBOYS, length_m=105.5, width_m=67.5,
+                         marking_template="full_11", custom_lines=[], pitch_lines=[])
+    feats = {t: np.array([60.0, 200.0, 180.0]) for t in (1, 2, 3)} | \
+            {t: np.array([60.0, 90.0, 160.0]) for t in (4, 5, 6)}
+    data = build_studio(result, proxy=None, venue_map=vm, fps=25.0, step_fps=5.0,
+                        width=1280, height=720, team_features=feats)
+    chosen = data["timeline"][1]["ball"]
+    assert chosen is not None and chosen[0] > 30.0
+
+
+def test_cluster_teams_separe_deux_equipes_et_arbitre() -> None:
+    """Deux équipes dominantes + un arbitre isolé : l'arbitre reçoit « autres »."""
+    feats = {
+        **{i: np.array([60.0, 100.0, 145.0]) for i in range(1, 6)},   # équipe 1 (vert foncé)
+        **{i: np.array([78.0, 118.0, 105.0]) for i in range(6, 11)},  # équipe 2 (bleu clair)
+        99: np.array([86.0, 145.0, 195.0]),                           # arbitre jaune/noir
+    }
+    weights = {i: 40.0 for i in range(1, 11)} | {99: 25.0}
+    grouped = cluster_teams(feats, weights=weights)
+    assert grouped[99][0] == "autres"
+    assert len({grouped[i][0] for i in range(1, 6)}) == 1
+    assert len({grouped[i][0] for i in range(6, 11)}) == 1
+    assert grouped[1][0] != grouped[6][0]
+
+
+def test_build_studio_filtre_faux_positif_statique_et_interpole_trou_ballon() -> None:
+    """Un faux positif immobile est ignoré ; un trou de 2 images du ballon est comblé."""
+    result = _faux_resultat()
+    frames = result.tracks[0].frames
+    # Déplace le vrai ballon régulièrement dans la zone (proj identité) sauf trou sur 10 et 11.
+    result.ball_detections = [
+        SimpleNamespace(frame=f, conf=0.9, x1=36.0 + 0.5 * k - 0.1, y1=60.0,
+                        x2=36.0 + 0.5 * k + 0.1, y2=60.2)
+        for k, f in enumerate(frames) if k not in (10, 11)
+    ]
+    # Ajoute un faux positif immobile (conf 0.99, loin du ballon en mouvement) sur 20 images.
+    for f in frames[:20]:
+        result.ball_detections.append(SimpleNamespace(frame=f, conf=0.99, x1=52.0, y1=95.0, x2=52.4, y2=95.4))
+    vm = SimpleNamespace(pitch_polygon_m=LOUE_SNBOYS, length_m=105.5, width_m=67.5,
+                         marking_template="full_11", custom_lines=[], pitch_lines=[])
+    feats = {t: np.array([60.0, 200.0, 180.0]) for t in (1, 2, 3)} | \
+            {t: np.array([60.0, 90.0, 160.0]) for t in (4, 5, 6)}
+    data = build_studio(result, proxy=None, venue_map=vm, fps=25.0, step_fps=5.0,
+                        width=1280, height=720, team_features=feats)
+    assert data["timeline"][10]["ball"] is not None
+    assert data["timeline"][11]["ball"] is not None
+    assert data["timeline"][10]["ball"][0] < 48.0
+
+
+def test_cluster_teams_resistant_a_un_gardien_isole() -> None:
+    """Un gardien isolé avec grand poids ne doit jamais capturer une équipe entière."""
+    feats = {
+        **{i: np.array([225.0, 127.0, 129.0]) for i in range(1, 6)},   # équipe blanc
+        **{i: np.array([62.0, 120.0, 143.0]) for i in range(6, 11)},   # équipe noir
+        50: np.array([190.0, 210.0, 60.0]),                            # gardien néon isolé
+    }
+    weights = {i: 40.0 for i in range(1, 11)} | {50: 120.0}
+    grouped = cluster_teams(feats, weights=weights)
+    assert grouped[50][0] == "autres"
+    assert len({grouped[i][0] for i in range(1, 6)}) == 1
+    assert len({grouped[i][0] for i in range(6, 11)}) == 1
+    assert grouped[1][0] != grouped[6][0]
+
+
+def test_un_seul_gardien_par_but_et_correction_arbitre_respectee():
+    """Lot 5C : des défenseurs restés dans la surface ne deviennent pas gardiens ;
+    un seul gardien par but ; une piste corrigée en « autres » n'est jamais gardien."""
+    import numpy as np
+
+    from eav.studio.analysis import classify_actor_roles
+
+    n = 100
+    def track(x, y, present=n):
+        arr = np.full((n, 2), np.nan)
+        arr[:present] = [x, y]
+        return arr
+
+    teams = {1: ("A", 0.8), 2: ("A", 0.8), 3: ("A", 0.8), 4: ("B", 0.8), 5: ("autres", 0.9)}
+    pos = {
+        1: track(2.0, 34.0),          # vrai gardien A, tout le match sur sa ligne
+        2: track(9.0, 30.0, 40),      # défenseur A dans la surface
+        3: track(12.0, 38.0, 15),     # défenseur A, piste courte
+        4: track(60.0, 34.0),         # milieu B
+        5: track(3.0, 33.0),          # corrigé en « autres » par l'utilisateur
+    }
+    updated, roles = classify_actor_roles(teams, pos, 105.0, 68.0, overrides={5: "autres"})
+    assert [t for t, r in roles.items() if r == "goalkeeper"] == [1]
+    assert roles[5] == "referee" and updated[5][0] == "autres"
+    assert roles[2] == roles[3] == "player"
+
+
+def test_gardien_au_maillot_different_reconnu_comme_dernier_homme():
+    """Lot 5D : le gardien B porte un maillot rangé en « autres » et sort à 25 m
+    de son but ; il reste le dernier homme → gardien B. L'arbitre central,
+    qui suit le jeu, reste arbitre."""
+    import numpy as np
+
+    from eav.studio.analysis import classify_actor_roles
+
+    n = 100
+    rng = np.random.default_rng(3)
+    teams = {i: ("A" if i < 5 else "B", 0.8) for i in range(1, 9)}
+    pos = {i: np.column_stack([rng.uniform(30, 75, n), rng.uniform(10, 58, n)]) for i in range(1, 9)}
+    teams[20] = ("autres", 0.9)   # gardien B, maillot différent
+    pos[20] = np.column_stack([np.full(n, 80.0), np.full(n, 34.0)])
+    teams[21] = ("autres", 0.9)   # arbitre central au milieu du jeu
+    pos[21] = np.column_stack([np.linspace(35, 70, n), np.full(n, 30.0)])
+    updated, roles = classify_actor_roles(teams, pos, 105.0, 68.0)
+    assert roles[20] == "goalkeeper" and updated[20][0] == "B"
+    assert roles[21] == "referee" and updated[21][0] == "autres"

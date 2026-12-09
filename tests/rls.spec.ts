@@ -113,6 +113,7 @@ async function createUser(email: string, displayName: string): Promise<string> {
 }
 
 beforeAll(async () => {
+  if (!envReady) return
   // --- Quatre comptes : le déclencheur handle_new_user crée leurs profils,
   //     100 crédits de bienvenue et un abonnement 'free' à chacun.
   ids.owner = await createUser(EMAILS.owner, 'Proprio Test')
@@ -120,6 +121,8 @@ beforeAll(async () => {
   ids.outsider = await createUser(EMAILS.outsider, 'Tiers Test')
   ids.minor = await createUser(EMAILS.minor, 'Mineur Test')
   await admin.from('profiles').update({ birth_year: MINOR_BIRTH_YEAR }).eq('id', ids.minor)
+  // 0039 : une année inconnue ne vaut plus majorité ; le propriétaire est déclaré adulte.
+  await admin.from('profiles').update({ birth_year: new Date().getFullYear() - 30 }).eq('id', ids.owner)
 
   // --- Organisation et équipe du propriétaire ; le joueur y est membre (n°10).
   const { data: org } = await admin
@@ -206,6 +209,7 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
+  if (!envReady) return
   // Nettoyage dans l'ordre des dépendances.
   await admin.from('matches').delete().in('id', [ids.matchPrivate, ids.matchMinor, ids.matchLink])
   await admin.from('teams').delete().eq('id', ids.team)
@@ -278,7 +282,8 @@ describeDb('C9 · carte et calibration', () => {
     })
     expect((await put(landmarks.slice(0,3))).error?.code).toBe('23514')
     expect((await put([...landmarks.slice(0,3),{image:[0.5,0],ground:[30,0]}])).error?.code).toBe('23514')
-    expect((await put(landmarks)).error).toBeNull()
+    // 5+ repères incluant un triplet aligné sur la médiane restent valides grâce à 0029
+    expect((await put([...landmarks,{image:[0.5,0],ground:[30,0]}])).error).toBeNull()
   }, T)
 
   test('D-13 réserve sensors.json au responsable du match', async () => {
@@ -332,6 +337,7 @@ describeDb('C5 · aperçu privé', () => {
   let path: string | undefined
 
   beforeAll(async () => {
+  if (!envReady) return
     path = `${ids.matchPrivate}/${ids.recording}/${RUN}-proxy.mp4`
     const { error } = await admin.storage.from('proxies').upload(
       path, Buffer.from('Aperçu synthétique pour vérifier les droits', 'utf8'),
@@ -341,6 +347,7 @@ describeDb('C5 · aperçu privé', () => {
   }, T)
 
   afterAll(async () => {
+  if (!envReady) return
     if (!path) return
     const { error } = await admin.storage.from('proxies').remove([path])
     if (error) throw new Error(error.message)
@@ -567,5 +574,291 @@ describeDb('Protection des mineurs', () => {
     expect(error).toBeNull()
     // Retour à 'link' pour ne pas perturber les autres tests.
     await admin.from('matches').update({ visibility: 'link' }).eq('id', ids.matchMinor)
+  }, T)
+})
+
+// ---------------------------------------------------------------------------
+// DURCISSEMENT 0025 + EDGE FUNCTIONS (Sous-lot 1A).
+// ---------------------------------------------------------------------------
+describeDb('0025 · Durcissement sécurité Alpha (1A)', () => {
+  const clipStoragePath = `${ids.matchPrivate || 'pending'}/${RUN}-clip.mp4`
+  let realClipPath = ''
+  let clipId = ''
+
+  afterAll(async () => {
+  if (!envReady) return
+    if (clipId) await admin.from('clips').delete().eq('id', clipId)
+    if (realClipPath) await admin.storage.from('clips').remove([realClipPath])
+  }, T)
+
+  test('anon ne peut pas appeler credits_balance ni disable_admin_mode', async () => {
+    const cBal = await anonC.rpc('credits_balance', { p_owner: ids.owner })
+    expect(cBal.error).not.toBeNull()
+    const cDis = await anonC.rpc('disable_admin_mode')
+    expect(cDis.error).not.toBeNull()
+  }, T)
+
+  test('un tiers authentifié ne lit pas credits_balance d’un autre compte, le propriétaire oui', async () => {
+    const ko = await outsiderC.rpc('credits_balance', { p_owner: ids.owner })
+    expect(ko.error).not.toBeNull()
+    const ok = await ownerC.rpc('credits_balance', { p_owner: ids.owner })
+    expect(ok.error).toBeNull()
+  }, T)
+
+  test('le propriétaire ne peut pas modifier directement score_a / score_source sur matches', async () => {
+    const { error } = await ownerC
+      .from('matches')
+      .update({ score_a: 99, score_source: 'validated' })
+      .eq('id', ids.matchPrivate)
+      .select('id')
+    expect(error).not.toBeNull()
+  }, T)
+
+  test('profiles_public masque les mineurs et les âges inconnus, expose les adultes aux comptes connectés, refuse anon', async () => {
+    const { data: minorRows, error: mErr } = await outsiderC
+      .from('profiles_public')
+      .select('id')
+      .eq('id', ids.minor)
+    expect(mErr).toBeNull()
+    expect(minorRows).toEqual([])
+
+    const { data: ownerRows, error: oErr } = await outsiderC
+      .from('profiles_public')
+      .select('id')
+      .eq('id', ids.owner)
+    expect(oErr).toBeNull()
+    expect((ownerRows ?? []).length).toBe(1)
+
+    // 0039 (QA-06) : un profil sans année de naissance n'est pas exposé (mineur par défaut)…
+    const { data: unknownRows, error: uErr } = await ownerC
+      .from('profiles_public')
+      .select('id')
+      .eq('id', ids.outsider)
+    expect(uErr).toBeNull()
+    expect(unknownRows).toEqual([])
+
+    // … et la vue n'est plus lisible sans compte.
+    const anonC = createClient(safeUrl, safeAnon, { auth: { persistSession: false, autoRefreshToken: false } })
+    const { data: anonRows, error: aErr } = await anonC.from('profiles_public').select('id').limit(1)
+    expect(aErr).not.toBeNull()
+  }, T)
+
+  test('bucket clips privé : bloqué pour tiers, signé via signed-clip-url pour joueur aligné', async () => {
+    void clipStoragePath
+    realClipPath = `${ids.matchPrivate}/${ids.recording}/${RUN}-clip.mp4`
+    const up = await admin.storage
+      .from('clips')
+      .upload(realClipPath, Buffer.from('clip-synthetique', 'utf8'), { contentType: 'video/mp4', upsert: true })
+    expect(up.error).toBeNull()
+
+    const ins = await admin
+      .from('clips')
+      .insert({
+        match_id: ids.matchPrivate,
+        lineup_id: ids.lineupPlayer,
+        kind: 'goal',
+        uri: `clips/${realClipPath}`,
+        status: 'ready',
+      })
+      .select('id')
+      .single()
+    expect(ins.error).toBeNull()
+    clipId = ins.data!.id
+
+    const directDenied = await outsiderC.storage.from('clips').createSignedUrl(realClipPath, 300)
+    expect(Boolean(directDenied.error)).toBe(true)
+
+    const edgeDenied = await outsiderC.functions.invoke('signed-clip-url', { body: { clipId } })
+    expect(edgeDenied.error).not.toBeNull()
+
+    const edgeAllowed = await playerC.functions.invoke('signed-clip-url', { body: { clipId, expiresSec: 300 } })
+    expect(edgeAllowed.error).toBeNull()
+    expect(String((edgeAllowed.data as { url?: string } | null)?.url ?? '')).toContain('/storage/v1/object/sign/clips/')
+  }, T)
+
+  test('presign-r2-upload refuse un chemin hors {matchId}/{recordingId}/ et signe un chemin conforme', async () => {
+    const evil = await ownerC.functions.invoke('presign-r2-upload', {
+      body: {
+        matchId: ids.matchPrivate,
+        recordingId: ids.recording,
+        path: `${ids.matchLink}/${ids.recording}/ecrasement.mp4`,
+      },
+    })
+    expect(evil.error).not.toBeNull()
+
+    const ok = await ownerC.functions.invoke('presign-r2-upload', {
+      body: {
+        matchId: ids.matchPrivate,
+        recordingId: ids.recording,
+        path: `${ids.matchPrivate}/${ids.recording}/0001.mp4`,
+      },
+    })
+    expect(ok.error).toBeNull()
+    expect((ok.data as { key?: string } | null)?.key).toBe(`matches/${ids.matchPrivate}/${ids.recording}/0001.mp4`)
+  }, T)
+
+  test('dispatch-runpod refuse un non-admin et une signature webhook forgée', async () => {
+    const nonAdmin = await ownerC.functions.invoke('dispatch-runpod', {
+      body: { action: 'dispatch', jobId: 1 },
+    })
+    expect(nonAdmin.error).not.toBeNull()
+
+    const res = await fetch(`${safeUrl}/functions/v1/dispatch-runpod?action=webhook&jobId=1&sig=${'a'.repeat(64)}`, {
+      method: 'POST',
+    })
+    expect([403, 503]).toContain(res.status)
+  }, T)
+})
+
+describeDb('0026 · Tagging pistes & réclamation joueur (2B)', () => {
+  test('seul le responsable tague une piste, anon refusé et place réclamée protégée', async () => {
+    const deniedTag = await outsiderC.rpc('tag_player_track', {
+      p_match_id: ids.matchLink,
+      p_track_id: 777,
+      p_side: 'A',
+      p_guest_name: 'Intrus',
+      p_shirt_number: 9,
+    })
+    expect(deniedTag.error).not.toBeNull()
+
+    const tagged = await ownerC.rpc('tag_player_track', {
+      p_match_id: ids.matchLink,
+      p_track_id: 777,
+      p_side: 'A',
+      p_guest_name: 'Moussa',
+      p_shirt_number: 10,
+    })
+    expect(tagged.error).toBeNull()
+    const lineupId = tagged.data as string
+    expect(typeof lineupId).toBe('string')
+
+    const anonClaim = await anonC.rpc('claim_match_lineup', {
+      p_code: ids.joinCodeLink,
+      p_lineup_id: lineupId,
+    })
+    expect(anonClaim.error).not.toBeNull()
+
+    const claimed = await playerC.rpc('claim_match_lineup', {
+      p_code: ids.joinCodeLink,
+      p_lineup_id: lineupId,
+    })
+    expect(claimed.error).toBeNull()
+    expect((claimed.data as { match_id?: string; already_claimed?: boolean })?.match_id).toBe(ids.matchLink)
+    expect((claimed.data as { already_claimed?: boolean })?.already_claimed).toBe(false)
+
+    const hijack = await outsiderC.rpc('claim_match_lineup', {
+      p_code: ids.joinCodeLink,
+      p_lineup_id: lineupId,
+    })
+    expect(hijack.error).not.toBeNull()
+  }, T)
+})
+
+describeDb('0027 · Profils & Arbitre (3A)', () => {
+  test('seul le responsable ou arbitre assigné enregistre un carton et valide le score', async () => {
+    const anonEvent = await anonC.rpc('record_referee_event', {
+      p_match_id: ids.matchLink,
+      p_t_ms: 120000,
+      p_type: 'card_yellow',
+      p_side: 'A',
+      p_note: 'Test anon',
+    })
+    expect(anonEvent.error).not.toBeNull()
+
+    const outsiderEvent = await outsiderC.rpc('record_referee_event', {
+      p_match_id: ids.matchLink,
+      p_t_ms: 120000,
+      p_type: 'card_yellow',
+      p_side: 'A',
+      p_note: 'Test tiers',
+    })
+    expect(outsiderEvent.error).not.toBeNull()
+
+    const outsiderValidate = await outsiderC.rpc('referee_validate_match', {
+      p_match_id: ids.matchLink,
+      p_score_a: 9,
+      p_score_b: 9,
+    })
+    expect(outsiderValidate.error).not.toBeNull()
+
+    // Le propriétaire peut créer une invitation d'arbitre (my_role_level('match', ...))
+    const inv = await ownerC.rpc('create_invitation', {
+      p_scope_type: 'match',
+      p_scope_id: ids.matchLink,
+      p_role: 'referee',
+      p_max_uses: 1,
+      p_ttl_hours: 24,
+    })
+    expect(inv.error).toBeNull()
+    const invRow = Array.isArray(inv.data) ? inv.data[0] : inv.data
+    const token = (invRow as { token?: string } | null)?.token
+    expect(typeof token).toBe('string')
+
+    const accepted = await playerC.rpc('accept_invitation', { p_token: token! })
+    expect(accepted.error).toBeNull()
+
+    const refCard = await playerC.rpc('record_referee_event', {
+      p_match_id: ids.matchLink,
+      p_t_ms: 600000,
+      p_type: 'card_yellow',
+      p_side: 'B',
+      p_note: 'Antijeu',
+    })
+    expect(refCard.error).toBeNull()
+    expect(typeof refCard.data).toBe('number')
+
+    const refValidate = await playerC.rpc('referee_validate_match', {
+      p_match_id: ids.matchLink,
+      p_score_a: 2,
+      p_score_b: 1,
+    })
+    expect(refValidate.error).toBeNull()
+    expect(refValidate.data).toBe(true)
+  }, T)
+})
+
+describeDb('0028 · Clubs, Stades & Recruteurs (3B)', () => {
+  test('paramètres club réservés au staff org et annuaire recruteurs protégé contre les mineurs', async () => {
+    const anonScout = await anonC.rpc('scout_players', { p_search: RUN })
+    expect(anonScout.error).not.toBeNull()
+
+    const outsiderClub = await outsiderC.rpc('update_org_club_settings', {
+      p_org_id: ids.org,
+      p_city: 'Intrusion',
+      p_home_venue_id: null,
+      p_home_pitch_id: null,
+      p_primary_color: '#111111',
+      p_secondary_color: '#ffffff',
+    })
+    expect(outsiderClub.error).not.toBeNull()
+
+    const ownerClub = await ownerC.rpc('update_org_club_settings', {
+      p_org_id: ids.org,
+      p_city: 'Dakar',
+      p_home_venue_id: null,
+      p_home_pitch_id: null,
+      p_primary_color: '#15803d',
+      p_secondary_color: '#ffffff',
+    })
+    expect(ownerClub.error).toBeNull()
+    expect(ownerClub.data).toBe(true)
+
+    // Protection stricte des mineurs même si recruiter_opt_in était forcé en base.
+    await admin.from('profiles').update({ recruiter_opt_in: true }).eq('id', ids.minor)
+    await admin.from('profiles').update({ birth_year: 1998, recruiter_opt_in: false }).eq('id', ids.player)
+
+    const hiddenRes = await outsiderC.rpc('scout_players', { p_search: null })
+    expect(hiddenRes.error).toBeNull()
+    const hiddenIds = ((hiddenRes.data as Array<{ profile_id: string }>) ?? []).map((r) => r.profile_id)
+    expect(hiddenIds).not.toContain(ids.minor)
+    expect(hiddenIds).not.toContain(ids.player)
+
+    // Joueur adulte opt-in : apparaît dans scout_players
+    await playerC.from('profiles').update({ recruiter_opt_in: true, city: 'Thiès' }).eq('id', ids.player)
+    const visibleRes = await outsiderC.rpc('scout_players', { p_city: 'Thiès' })
+    expect(visibleRes.error).toBeNull()
+    const visibleIds = ((visibleRes.data as Array<{ profile_id: string }>) ?? []).map((r) => r.profile_id)
+    expect(visibleIds).toContain(ids.player)
+    expect(visibleIds).not.toContain(ids.minor)
   }, T)
 })

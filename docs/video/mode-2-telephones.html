@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; background: #070b09; overflow: hidden; }
+  body { font-family: 'Inter', 'DM Sans', sans-serif; color: #f2f5f3; }
+  svg { display: block; }
+  .t { font-family: 'Inter Display', 'Inter', sans-serif; }
+</style>
+</head>
+<body>
+<svg id="v" width="1920" height="1080" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+const C = { night: '#070b09', card: '#0f1612', line: '#1f2a24', ink: '#f2f5f3', mute: '#9aa8a0', pitch: '#0b7a3b', grass: '#0e3b22', grass2: '#11462a', left: '#38bdf8', right: '#f5a524', ok: '#34d399', alert: '#e5484d' }
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x))
+const ease = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2 }
+const out = (x) => 1 - Math.pow(1 - clamp(x), 3)
+const seg = (t, a, b) => clamp((t - a) / (b - a))
+const lerp = (a, b, k) => a + (b - a) * k
+
+// Scènes : [début, fin] en secondes.
+const SCENES = [
+  ['title', 0, 5],
+  ['top', 5, 14],
+  ['height', 14, 22],
+  ['frame', 22, 30],
+  ['sync', 30, 37],
+  ['result', 37, 45],
+  ['end', 45, 50],
+]
+window.DURATION = 50
+window.SCENES = SCENES
+
+function text(x, y, s, size, opts = {}) {
+  const { w = 600, fill = C.ink, anchor = 'start', op = 1, cls = 't', ls = 0 } = opts
+  return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${w}" fill="${fill}" text-anchor="${anchor}" opacity="${op}" class="${cls}" letter-spacing="${ls}">${s}</text>`
+}
+
+function caption(t, a, title, sub) {
+  const k = out(seg(t, a, a + 0.6))
+  const y = lerp(30, 0, k)
+  return `<g transform="translate(0 ${y})" opacity="${k}">
+    ${text(120, 930, title, 58, { w: 700 })}
+    ${sub ? text(120, 990, sub, 32, { w: 400, fill: C.mute, cls: '' }) : ''}
+  </g>`
+}
+
+function chip(x, y, label, color, op = 1) {
+  const w = label.length * 15 + 48
+  return `<g opacity="${op}"><rect x="${x}" y="${y}" width="${w}" height="52" rx="26" fill="${color}" fill-opacity="0.16" stroke="${color}" stroke-opacity="0.5"/>
+    ${text(x + w / 2, y + 34, label, 24, { w: 600, fill: color, anchor: 'middle', cls: '' })}</g>`
+}
+
+// Terrain vu du dessus. cx, cy : centre ; L, W : taille en px.
+function pitchTop(cx, cy, L, W, op = 1) {
+  const x0 = cx - L / 2, y0 = cy - W / 2
+  let stripes = ''
+  for (let i = 0; i < 10; i++) stripes += `<rect x="${x0 + i * L / 10}" y="${y0}" width="${L / 10}" height="${W}" fill="${i % 2 ? C.grass : C.grass2}"/>`
+  const pen = W * 0.6, penD = L * 0.15
+  return `<g opacity="${op}">
+    <clipPath id="pc"><rect x="${x0}" y="${y0}" width="${L}" height="${W}" rx="6"/></clipPath>
+    <g clip-path="url(#pc)">${stripes}</g>
+    <g fill="none" stroke="#e8f5ec" stroke-opacity="0.75" stroke-width="3">
+      <rect x="${x0}" y="${y0}" width="${L}" height="${W}" rx="6"/>
+      <line x1="${cx}" y1="${y0}" x2="${cx}" y2="${y0 + W}"/>
+      <circle cx="${cx}" cy="${cy}" r="${W * 0.135}"/>
+      <rect x="${x0}" y="${cy - pen / 2}" width="${penD}" height="${pen}"/>
+      <rect x="${x0 + L - penD}" y="${cy - pen / 2}" width="${penD}" height="${pen}"/>
+    </g></g>`
+}
+
+function phoneIcon(x, y, rot, color, s = 1) {
+  return `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})">
+    <rect x="-22" y="-12" width="44" height="24" rx="6" fill="#111" stroke="${color}" stroke-width="3"/>
+    <circle cx="14" cy="0" r="4" fill="${color}"/></g>`
+}
+
+function sceneTitle(t) {
+  const k1 = out(seg(t, 0.2, 1.2)), k2 = out(seg(t, 0.9, 1.9)), k3 = out(seg(t, 1.6, 2.6))
+  const fade = 1 - seg(t, 4.4, 5)
+  // Deux cônes stylisés qui s'ouvrent derrière le titre.
+  const open = ease(seg(t, 0.3, 2.2))
+  const cone = (dir, color) => {
+    const a1 = (-90 + dir * (10 + 55 * open)) * Math.PI / 180, a2 = (-90 + dir * 5) * Math.PI / 180
+    const r = 900
+    return `<path d="M960 980 L ${960 + Math.cos(a1) * r} ${980 + Math.sin(a1) * r} L ${960 + Math.cos(a2) * r} ${980 + Math.sin(a2) * r} Z" fill="${color}" fill-opacity="0.10"/>`
+  }
+  return `<g opacity="${fade}">
+    ${cone(-1, C.left)}${cone(1, C.right)}
+    <g opacity="${k1}" transform="translate(0 ${lerp(24, 0, k1)})">
+      <rect x="856" y="300" width="56" height="56" rx="14" fill="${C.pitch}"/>
+      ${text(884, 339, 'S', 30, { w: 900, anchor: 'middle' })}
+      ${text(930, 342, 'SUNU MATCH', 40, { w: 800, ls: 1 })}
+    </g>
+    <g opacity="${k2}" transform="translate(0 ${lerp(30, 0, k2)})">
+      ${text(960, 500, 'Le mode 2 téléphones', 110, { w: 800, anchor: 'middle' })}
+    </g>
+    <g opacity="${k3}">
+      ${text(960, 590, 'Tout le terrain filmé. Sans caméra spéciale.', 44, { w: 400, fill: C.mute, anchor: 'middle', cls: '' })}
+    </g>
+  </g>`
+}
+
+function sceneTop(t) {
+  const cx = 960, cy = 420, L = 1180, W = 640
+  const kp = out(seg(t, 0, 0.8))
+  const mastY = cy + W / 2 + 120
+  const km = out(seg(t, 0.8, 1.6))
+  const kl = ease(seg(t, 2.0, 3.6)), kr = ease(seg(t, 3.0, 4.6))
+  const cone = (dir, k, color) => {
+    const yaw = dir * 35 * k, half = 50
+    const a1 = (yaw - half - 90) * Math.PI / 180, a2 = (yaw + half - 90) * Math.PI / 180
+    const r = 1300 * k
+    return `<path d="M ${cx} ${mastY} L ${cx + Math.cos(a1) * r} ${mastY + Math.sin(a1) * r} L ${cx + Math.cos(a2) * r} ${mastY + Math.sin(a2) * r} Z" fill="${color}" fill-opacity="${0.26 * k}"/>`
+  }
+  const lab = out(seg(t, 5.0, 5.8))
+  return `${pitchTop(cx, cy, L, W, kp)}
+    <clipPath id="field"><rect x="${cx - L / 2}" y="${cy - W / 2}" width="${L}" height="${W}"/></clipPath>
+    <g clip-path="url(#field)">${cone(-1, kl, C.left)}${cone(1, kr, C.right)}</g>
+    <g opacity="${km}">
+      <line x1="${cx}" y1="${cy + W / 2}" x2="${cx}" y2="${mastY}" stroke="${C.mute}" stroke-width="2" stroke-dasharray="8 8"/>
+      <circle cx="${cx}" cy="${mastY}" r="16" fill="${C.ink}"/>
+      ${phoneIcon(cx - 40, mastY - 6, 180 + 55, C.left, 1.2)}
+      ${phoneIcon(cx + 40, mastY - 6, -55, C.right, 1.2)}
+    </g>
+    <g opacity="${lab}">
+      ${chip(cx - L / 2 + 30, cy - W / 2 + 26, 'Téléphone 1', C.left)}
+      ${chip(cx + L / 2 - 230, cy - W / 2 + 26, 'Téléphone 2', C.right)}
+    </g>
+    ${caption(t, 0.6, 'Un mât à la ligne médiane.', 'Deux téléphones, chacun tourné vers sa moitié de terrain.')}`
+}
+
+function sceneHeight(t) {
+  // Vue de côté : mât qui monte, rayon vers le fond du terrain.
+  const gy = 760, mx = 420
+  const h = lerp(150, 430, ease(seg(t, 0.6, 3.2)))
+  const meters = lerp(2.6, 6, ease(seg(t, 0.6, 3.2)))
+  const top = gy - h
+  const farX = 1700
+  const prec = lerp(2.0, 0.8, ease(seg(t, 0.6, 3.2)))
+  const kc = out(seg(t, 3.4, 4.2))
+  return `<rect x="560" y="${gy}" width="1200" height="14" fill="${C.pitch}"/>
+    ${text(1160, gy + 60, 'terrain', 26, { w: 500, fill: C.mute, anchor: 'middle', cls: '' })}
+    <line x1="${mx}" y1="${gy + 14}" x2="${mx}" y2="${top}" stroke="${C.ink}" stroke-width="10" stroke-linecap="round"/>
+    <path d="M ${mx - 60} ${gy + 14} L ${mx} ${gy - 40} L ${mx + 60} ${gy + 14}" fill="none" stroke="${C.ink}" stroke-width="6"/>
+    ${phoneIcon(mx + 26, top, 18, C.left, 1.3)}
+    <path d="M ${mx + 40} ${top} L ${farX} ${gy} L 600 ${gy} Z" fill="${C.left}" fill-opacity="0.13"/>
+    <line x1="${mx + 40}" y1="${top}" x2="${farX}" y2="${gy}" stroke="${C.left}" stroke-width="3" stroke-dasharray="10 8"/>
+    <g>
+      <line x1="${mx - 110}" y1="${gy}" x2="${mx - 110}" y2="${top}" stroke="${C.mute}" stroke-width="2"/>
+      ${text(mx - 130, (gy + top) / 2 + 14, `${meters.toFixed(1).replace('.', ',')} m`, 44, { w: 700, anchor: 'end' })}
+    </g>
+    <g opacity="${kc}">
+      <rect x="1240" y="240" width="460" height="170" rx="24" fill="${C.card}" stroke="${C.line}"/>
+      ${text(1280, 300, 'Précision au fond du terrain', 26, { w: 500, fill: C.mute, cls: '' })}
+      ${text(1280, 375, `${prec.toFixed(2).replace('.', ',')} m`, 64, { w: 800, fill: C.ok })}
+    </g>
+    ${caption(t, 0.3, 'Plus haut, plus précis.', 'L’app calcule la hauteur, le recul et l’inclinaison pour ton terrain.')}`
+}
+
+function sceneFrame(t) {
+  // Téléphone en paysage avec aperçu, repères et niveau à bulle qui se cale.
+  const px = 960, py = 440, pw = 1000, ph = 520
+  const k = out(seg(t, 0, 0.8))
+  const settle = ease(seg(t, 1.2, 4.0))
+  const roll = lerp(7, 0.3, settle) * Math.cos(t * 2.2) ** 2
+  const tilt = Math.round(lerp(8, 21, settle))
+  const good = settle > 0.95
+  const col = good ? C.ok : '#f5a524'
+  const bubble = 50 + roll * 4
+  return `<g opacity="${k}" transform="translate(0 ${lerp(30, 0, k)})">
+    <rect x="${px - pw / 2 - 26}" y="${py - ph / 2 - 26}" width="${pw + 52}" height="${ph + 52}" rx="56" fill="#0b0f0d" stroke="#2a3530" stroke-width="4"/>
+    <g transform="rotate(${roll} ${px} ${py})">
+      <clipPath id="scr"><rect x="${px - pw / 2}" y="${py - ph / 2}" width="${pw}" height="${ph}" rx="32"/></clipPath>
+      <g clip-path="url(#scr)">
+        <rect x="${px - pw / 2}" y="${py - ph / 2}" width="${pw}" height="${ph}" fill="#123c26"/>
+        <path d="M ${px - pw / 2} ${py - 120} L ${px + pw / 2} ${py - 150} L ${px + pw / 2} ${py + ph / 2} L ${px - pw / 2} ${py + ph / 2} Z" fill="#17502f"/>
+        <path d="M ${px - pw / 2 + 40} ${py - 112} L ${px + pw / 2 - 20} ${py - 146}" stroke="#e8f5ec" stroke-opacity="0.8" stroke-width="3"/>
+        <path d="M ${px + 260} ${py - 140} L ${px + 420} ${py + ph / 2}" stroke="#e8f5ec" stroke-opacity="0.8" stroke-width="3"/>
+        <ellipse cx="${px + 380}" cy="${py + 30}" rx="90" ry="40" fill="none" stroke="#e8f5ec" stroke-opacity="0.8" stroke-width="3"/>
+        <rect x="${px - pw / 2}" y="${py - ph / 2}" width="${pw}" height="80" fill="#2b3b44"/>
+      </g>
+    </g>
+    <g stroke="white" stroke-opacity="0.35" stroke-width="2">
+      <line x1="${px - pw / 6}" y1="${py - ph / 2}" x2="${px - pw / 6}" y2="${py + ph / 2}"/>
+      <line x1="${px + pw / 6}" y1="${py - ph / 2}" x2="${px + pw / 6}" y2="${py + ph / 2}"/>
+    </g>
+    <line x1="${px - pw / 2}" y1="${py - ph / 2 + 50}" x2="${px + pw / 2}" y2="${py - ph / 2 + 50}" stroke="#facc15" stroke-width="4" stroke-dasharray="16 12"/>
+    <rect x="${px + 250}" y="${py - 40}" width="240" height="150" rx="16" fill="none" stroke="#38bdf8" stroke-width="4" stroke-dasharray="14 10"/>
+    <g transform="translate(${px - pw / 2 + 30} ${py + ph / 2 - 120})">
+      <rect width="330" height="96" rx="18" fill="#000" fill-opacity="0.55"/>
+      ${text(22, 36, 'Horizon', 22, { w: 500, fill: '#cfd8d3', cls: '' })}
+      ${text(22, 76, `${roll.toFixed(1).replace('.', ',')}°`, 34, { w: 700, fill: col })}
+      <rect x="150" y="56" width="160" height="10" rx="5" fill="#fff" fill-opacity="0.15"/>
+      <circle cx="${150 + bubble * 1.6}" cy="61" r="11" fill="${col}"/>
+    </g>
+    <g transform="translate(${px + pw / 2 - 300} ${py + ph / 2 - 120})">
+      <rect width="270" height="96" rx="18" fill="#000" fill-opacity="0.55"/>
+      ${text(22, 36, 'Inclinaison · cible 21°', 22, { w: 500, fill: '#cfd8d3', cls: '' })}
+      ${text(22, 76, `${tilt}°`, 34, { w: 700, fill: Math.abs(tilt - 21) <= 4 ? C.ok : '#f5a524' })}
+    </g>
+  </g>
+  ${caption(t, 0.4, 'Cadrage guidé.', 'Niveau à bulle et repères à l’écran : le bon angle en quelques secondes.')}`
+}
+
+function sceneSync(t) {
+  const k = out(seg(t, 0, 0.8))
+  const rec = Math.floor(t * 2) % 2 === 0
+  const ps = [[640, 430, C.left, 'Téléphone 1'], [1280, 430, C.right, 'Téléphone 2']]
+  let phones = ''
+  for (const [x, y, c, l] of ps) {
+    phones += `<g opacity="${k}">
+      <rect x="${x - 230}" y="${y - 130}" width="460" height="260" rx="36" fill="#0b0f0d" stroke="${c}" stroke-width="4"/>
+      <rect x="${x - 206}" y="${y - 106}" width="412" height="212" rx="20" fill="#143f28"/>
+      <circle cx="${x - 170}" cy="${y - 72}" r="11" fill="${C.alert}" opacity="${rec ? 1 : 0.35}"/>
+      ${text(x - 150, y - 62, 'REC', 26, { w: 700, fill: '#fff', cls: '' })}
+      ${text(x, y + 190, l, 30, { w: 600, fill: c, anchor: 'middle', cls: '' })}
+    </g>`
+  }
+  // Trois signaux : flash + ondes entre les deux téléphones.
+  let waves = ''
+  for (let i = 0; i < 3; i++) {
+    const a = 2.2 + i * 0.5
+    const w = seg(t, a, a + 0.9)
+    if (w > 0 && w < 1) {
+      for (let j = 0; j < 3; j++) {
+        const r = lerp(30, 280, clamp(w - j * 0.12))
+        waves += `<circle cx="960" cy="430" r="${r}" fill="none" stroke="${C.ink}" stroke-width="4" opacity="${(1 - w) * 0.8}"/>`
+      }
+    }
+  }
+  const synced = out(seg(t, 4.0, 4.8))
+  return `${phones}${waves}
+    <g opacity="${synced}">
+      <rect x="760" y="610" width="400" height="70" rx="35" fill="${C.ok}" fill-opacity="0.16" stroke="${C.ok}" stroke-opacity="0.6"/>
+      ${text(960, 656, '✓ Vidéos calées', 30, { w: 700, fill: C.ok, anchor: 'middle', cls: '' })}
+    </g>
+    ${caption(t, 0.4, 'Un signal, et c’est calé.', 'Les deux téléphones filment ; un bip et un flash suffisent à les accorder.')}`
+}
+
+function sceneResult(t) {
+  const cx = 960, cy = 400, L = 1180, W = 600
+  const k = out(seg(t, 0, 0.8))
+  // Joueurs illustratifs (positions inventées pour l'animation, pas un vrai match).
+  const players = []
+  for (let i = 0; i < 18; i++) {
+    const side = i < 9 ? -1 : 1
+    const bx = side * (120 + (i % 9) * 48) * (i % 2 ? 1 : 0.7)
+    const by = ((i * 73) % 520) - 260
+    const x = cx + bx + Math.sin(t * 0.9 + i) * 40
+    const y = cy + by * 0.95 + Math.cos(t * 0.7 + i * 1.7) * 26
+    players.push(`<circle cx="${x}" cy="${y}" r="13" fill="${side < 0 ? C.left : C.right}" stroke="#04110a" stroke-width="3"/>`)
+  }
+  const bx = cx + Math.sin(t * 1.3) * 300, by = cy + Math.cos(t * 0.9) * 140
+  const ks = (i) => out(seg(t, 2.2 + i * 0.35, 3.0 + i * 0.35))
+  const stats = [['Vue 2D', 'tout le terrain'], ['Statistiques', 'par équipe et joueur'], ['Clips', 'à partager']]
+  let cards = ''
+  stats.forEach(([a, b], i) => {
+    const x = 300 + i * 460
+    cards += `<g opacity="${ks(i)}" transform="translate(0 ${lerp(20, 0, ks(i))})">
+      <rect x="${x}" y="760" width="400" height="120" rx="24" fill="${C.card}" stroke="${C.line}"/>
+      ${text(x + 32, 812, a, 36, { w: 700 })}
+      ${text(x + 32, 852, b, 26, { w: 400, fill: C.mute, cls: '' })}
+    </g>`
+  })
+  return `<g opacity="${k}">${pitchTop(cx, cy, L, W)}${players.join('')}
+      <circle cx="${bx}" cy="${by}" r="9" fill="#fff"/></g>
+    ${text(cx + L / 2, cy - W / 2 - 24, 'illustration', 22, { w: 400, fill: C.mute, anchor: 'end', cls: '' })}
+    ${cards}
+    <g opacity="${1 - out(seg(t, 1.6, 2.2))}">${caption(t, 0.4, 'Une seule vue du terrain.', 'Analysée comme une caméra fixe : 2D, statistiques et clips.')}</g>`
+}
+
+function sceneEnd(t) {
+  const k1 = out(seg(t, 0, 0.8)), k2 = out(seg(t, 0.6, 1.4)), k3 = out(seg(t, 1.2, 2.0))
+  return `<g opacity="${k1}" transform="translate(0 ${lerp(24, 0, k1)})">
+      ${text(960, 430, 'Filme ton prochain match', 96, { w: 800, anchor: 'middle' })}
+    </g>
+    <g opacity="${k2}">
+      ${text(960, 520, 'Un mât, deux téléphones, et SUNU MATCH s’occupe du reste.', 40, { w: 400, fill: C.mute, anchor: 'middle', cls: '' })}
+    </g>
+    <g opacity="${k3}">
+      <rect x="700" y="590" width="520" height="84" rx="42" fill="${C.pitch}"/>
+      ${text(960, 645, 'sunu-match.netlify.app', 34, { w: 700, anchor: 'middle' })}
+    </g>`
+}
+
+const FN = { title: sceneTitle, top: sceneTop, height: sceneHeight, frame: sceneFrame, sync: sceneSync, result: sceneResult, end: sceneEnd }
+
+window.render = function (T) {
+  const s = SCENES.find(([, a, b]) => T >= a && T < b) || SCENES[SCENES.length - 1]
+  const [name, a, b] = s
+  const t = T - a
+  // Fondu au noir court entre les scènes (dans la scène elle-même).
+  const fadeIn = name === 'title' ? 1 : out(seg(t, 0, 0.35))
+  const fadeOut = name === 'end' ? 1 - seg(t, b - a - 0.6, b - a) : 1 - seg(t, b - a - 0.35, b - a)
+  document.getElementById('v').innerHTML =
+    `<rect width="1920" height="1080" fill="${C.night}"/>
+     <radialGradient id="glow" cx="0.5" cy="0.35" r="0.7"><stop offset="0" stop-color="#0b7a3b" stop-opacity="0.16"/><stop offset="1" stop-color="#070b09" stop-opacity="0"/></radialGradient>
+     <rect width="1920" height="1080" fill="url(#glow)"/>
+     <g opacity="${fadeIn * fadeOut}">${FN[name](t)}</g>`
+}
+window.render(0)
+</script>
+</body>
+</html>

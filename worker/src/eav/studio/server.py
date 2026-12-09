@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import re
 import threading
 import time
@@ -31,6 +32,15 @@ import numpy as np
 
 HOST = "127.0.0.1"
 STATIC = Path(__file__).parent / "static"
+DRAFT_FILE = "brouillon.json"
+SOURCE_FILE = "source.json"
+
+
+def save_json(path: Path, data: dict[str, Any]) -> None:
+    """Remplace le document seulement après son écriture complète."""
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporary, path)
 
 
 class StudioState:
@@ -48,11 +58,21 @@ class StudioState:
         self.config: dict[str, Any] | None = None
         self.on_teams: Callable[[dict[int, str]], None] | None = None
         self.stop = threading.Event()  # fermeture propre (tests, Ctrl+C)
+        self.pause_event = threading.Event()
+        self.pause_event.set()
+        self.paused = False
+        self.engine = "local"
         self.lock = threading.Lock()
         self.desktop = False
         self.home_url = '/'
         self.last_activity = 0.0
         self.progress: dict[str, Any] = {}
+        self.pitch_proposal: tuple[dict, str, dict] | None = None
+        draft_file = out_dir / DRAFT_FILE
+        self.draft = json.loads(draft_file.read_text(encoding="utf-8")) if draft_file.is_file() else None
+        previous_config = out_dir / "configuration.json"
+        self.previous_config = (json.loads(previous_config.read_text(encoding="utf-8"))
+                                if self.draft is None and previous_config.is_file() else None)
 
 
 def frame_jpeg(proxy: Path, t_ms: float, max_width: int = 1280) -> bytes:
@@ -77,43 +97,133 @@ def frame_jpeg(proxy: Path, t_ms: float, max_width: int = 1280) -> bytes:
 
 
 def preview_segments(venue: dict[str, Any], landmarks: list[dict[str, Any]],
-                     width: int, height: int) -> dict[str, Any]:
-    """Projette le gabarit des lignes avec la pose (ou l'homographie) tirée
-    des repères : l'utilisateur voit tout de suite si les lignes tombent
-    juste. D-31 : 3 repères avec poste connu, 4 sinon."""
+                     width: int, height: int, *,
+                     capture_profile: str | None = None) -> dict[str, Any]:
+    """Projette le gabarit des lignes avec la projection choisie (panoramique,
+    sténopé ou homographie) : l'utilisateur voit tout de suite si les lignes
+    tombent juste, y compris les bords courbes d'une vidéo panoramique."""
     from ..calibration import (
-        PoseProjection,
+        PanoramicProjection,
         VenueMap,
-        homography_from_landmarks,
         marking_segments,
-        pose_from_landmarks,
+        prefer_projection_for_landmarks,
     )
 
     vm = VenueMap.from_json(venue)
-    need = 3 if vm.spot is not None else 4
+    need = 3 if vm.spot is not None and capture_profile not in {"overhead", "panoramic"} else 4
     if len(landmarks) < need:
         return {"ok": False, "message": f"Il faut au moins {need} repères."}
-    if vm.spot is not None:
-        pose = pose_from_landmarks(landmarks, spot=vm.spot, width=width, height=height)
-        proj: Any = PoseProjection(pose, vm.spot, width, height) if pose else None
-    else:
-        proj = homography_from_landmarks(landmarks)
+    proj, used_homography = prefer_projection_for_landmarks(
+        landmarks, spot=vm.spot, width=width, height=height, capture_profile=capture_profile,
+    )
     if proj is None:
         return {"ok": False, "message": "Repères incohérents : recommence."}
+    steps = 10 if isinstance(proj, PanoramicProjection) else 1
     segs = []
     for x1, y1, x2, y2 in marking_segments(vm):
-        a, b = proj.ground_to_image(np.array([[x1, y1], [x2, y2]]))
-        if np.all(np.isfinite(a)) and np.all(np.isfinite(b)):
-            segs.append([round(float(v), 1) for v in (*a, *b)])
+        pts_m = np.column_stack([np.linspace(x1, x2, steps + 1), np.linspace(y1, y2, steps + 1)])
+        pts_px = proj.ground_to_image(pts_m)
+        for i in range(steps):
+            a, b = pts_px[i], pts_px[i + 1]
+            if np.all(np.isfinite(a)) and np.all(np.isfinite(b)):
+                segs.append([round(float(v), 1) for v in (*a, *b)])
     zone = []
     if vm.pitch_polygon_m:
-        pts = proj.ground_to_image(np.array(vm.pitch_polygon_m, dtype=np.float64))
-        zone = [[round(float(x), 1), round(float(y), 1)] for x, y in pts if np.isfinite(x)]
+        poly = list(vm.pitch_polygon_m)
+        for idx in range(len(poly)):
+            p0, p1 = poly[idx], poly[(idx + 1) % len(poly)]
+            pts_px = proj.ground_to_image(
+                np.column_stack([np.linspace(p0[0], p1[0], steps + 1), np.linspace(p0[1], p1[1], steps + 1)])
+            )
+            for x, y in pts_px[:-1]:
+                if np.isfinite(x) and np.isfinite(y):
+                    zone.append([round(float(x), 1), round(float(y), 1)])
     est = proj.ground_to_image(np.array([lm["ground"] for lm in landmarks], dtype=np.float64))
     img = np.array([lm["image"] for lm in landmarks], dtype=np.float64)
     err = np.hypot(*(est - img).T)
+    if not segs or not np.isfinite(err).all():
+        return {"ok": False, "message": "Ces repères ne permettent pas de projeter les lignes."}
     return {"ok": True, "segments": segs, "zone": zone,
-            "error_px": round(float(np.nanmedian(err)), 1)}
+            "error_px": round(float(np.median(err)), 1),
+            "used_homography": used_homography,
+            "panoramic": isinstance(proj, PanoramicProjection)}
+
+
+def preview_continuity(state: StudioState, body: dict[str, Any]) -> dict[str, Any]:
+    """Éprouve le recalage sur trois fenêtres de six secondes au plus, sans GPU."""
+    import cv2
+
+    from ..calibration import Calibrator, VenueMap
+
+    info = state.info
+    fps = float(info["fps"])
+    stride = max(1, round(fps / 5.0))
+    landmarks = body["landmarks"]
+    anchors = sorted({int(mark["frame"]) for mark in landmarks})
+    selected = np.linspace(0, len(anchors) - 1, min(3, len(anchors)), dtype=int)
+    last_frame = max(0, round(info["duration_ms"] * fps / 1000) - 1)
+    venue = VenueMap.from_json(body["venue"])
+    windows = []
+    capture = cv2.VideoCapture(str(state.proxy))
+    try:
+        for selection in selected:
+            start = anchors[selection]
+            end = min(start + round(6 * fps) - 1, last_frame)
+            window_marks = [mark for mark in landmarks if start <= int(mark["frame"]) <= end]
+            calibrator = Calibrator(venue, width=info["width"], height=info["height"],
+                                    fps=fps, landmarks=window_marks,
+                                    capture_profile=body.get("capture_profile"))
+            capture.set(cv2.CAP_PROP_POS_FRAMES, start)
+            for index in range(start, end + 1):
+                if not capture.grab():
+                    break
+                if (index - start) % stride:
+                    continue
+                ok, image = capture.retrieve()
+                if not ok:
+                    break
+                calibrator.add_frame(index, image)
+            result = calibrator.finish()
+            first_lost = next((i for i, frame in result.frames.items() if not frame.calibrated), None)
+            windows.append({"start_ms": round(start * 1000 / fps), "frames": len(result.frames),
+                            "calibrated": sum(frame.calibrated for frame in result.frames.values()),
+                            "first_lost_ms": round(first_lost * 1000 / fps) if first_lost is not None else None})
+    finally:
+        capture.release()
+    return {"anchors": len(anchors), "windows": windows}
+
+
+def validate_studio_config(state: StudioState, body: dict[str, Any]) -> None:
+    """Contrôle les repères manuels et restaure les suggestions du serveur."""
+    from .match import validate_configuration
+
+    for landmark in body.get("landmarks") or []:
+        landmark.pop("source", None)
+    mode = body.get("calibration_mode")
+    if mode == "automatic":
+        cached = state.pitch_proposal
+        if not cached or cached[:2] != (body["venue"], body["capture_profile"]):
+            raise ValueError("Relance la reconnaissance après modification du terrain.")
+        body["landmarks"] = cached[2]["landmarks"]
+        body["venue"].pop("spot", None)
+    groups = validate_configuration(body, state.info["duration_ms"])
+    used_homography = False
+    for series in groups if mode != "automatic" else []:
+        preview = preview_segments(body["venue"], series, state.info["width"], state.info["height"],
+                                   capture_profile=body.get("capture_profile"))
+        if not preview["ok"] or preview["error_px"] >= 15:
+            hint = (" Ajoute un quatrième repère." if len(series) == 3 else " Vérifie les repères de cet instant.")
+            seconds = round(series[0]["frame"] / state.info["fps"])
+            instant = f"{seconds // 60:02d}:{seconds % 60:02d}"
+            raise ValueError(f"Le gabarit ne se recale pas à {instant}." + hint)
+        used_homography = used_homography or bool(preview.get("used_homography"))
+    if used_homography:
+        for series in groups:
+            if len(series) < 4:
+                seconds = round(series[0]["frame"] / state.info["fps"])
+                instant = f"{seconds // 60:02d}:{seconds % 60:02d}"
+                raise ValueError(f"Le gabarit ne se recale pas à {instant}. Ajoute un quatrième repère.")
+        body["venue"].pop("spot", None)
 
 
 def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
@@ -186,57 +296,20 @@ def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
             rel = rel.lstrip("/") or "index.html"
             for base in (state.out_dir, STATIC):
                 p = (base / rel).resolve()
-                if base.resolve() in p.parents and p.is_file():
+                if p.name not in {DRAFT_FILE, SOURCE_FILE, "brouillon.tmp", "source.tmp"} and (
+                    base.resolve() in p.parents and p.is_file()
+                ):
                     return p
             return None
 
         def _desktop_page(self, path: Path) -> None:
             controls = """
-<section class="card noprint" id="desktop-progress" hidden>
-  <h2 id="desktop-stage">Détection</h2>
-  <progress max="100" id="desktop-percent"></progress>
-  <span id="desktop-time" role="status"></span>
-  <button id="desktop-cancel">Annuler</button>
-  <pre id="desktop-journal" style="white-space:pre-wrap"></pre>
-</section>
 <script>
 const desktopHome = document.createElement("a");
 desktopHome.href = "__STUDIO_HOME__";
 desktopHome.textContent = "Accueil";
 document.querySelector("header")?.append(desktopHome);
-const desktopCancel = document.getElementById("desktop-cancel");
-desktopCancel.onclick = async () => {
-  desktopCancel.disabled = true;
-  try {
-    const response = await fetch("/api/cancel", {method: "POST"});
-    if (!response.ok) throw new Error("Annulation indisponible.");
-    document.getElementById("desktop-time").textContent = "Annulation demandée…";
-  } catch (error) {
-    document.getElementById("desktop-time").textContent = error.message;
-    desktopCancel.disabled = false;
-  }
-};
-async function desktopHeartbeat() {
-  try {
-    const reply = await fetch("/api/status");
-    const state = await reply.json();
-    if (!location.pathname.endsWith("/setup.html")) return;
-    const active = ["setup", "analysing"].includes(state.phase);
-    document.getElementById("desktop-progress").hidden = state.phase === "ready";
-    desktopCancel.hidden = !active;
-    document.getElementById("desktop-stage").textContent = state.stage || state.message;
-    document.getElementById("desktop-percent").hidden = state.percent == null;
-    if (state.percent != null) document.getElementById("desktop-percent").value = state.percent;
-    document.getElementById("desktop-time").textContent = state.remaining_s == null
-      ? "" : "Environ " + state.remaining_s + " s restantes";
-    document.getElementById("desktop-journal").textContent = state.journal || "";
-  } catch (error) {
-    document.getElementById("desktop-time").textContent = "Le serveur local ne répond plus.";
-  }
-}
-desktopHeartbeat();
-setInterval(desktopHeartbeat, 10000);
-if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 2000);
+setInterval(() => void fetch("/api/status").catch(() => {}), 10000);
 </script>
 """
             controls = controls.replace("__STUDIO_HOME__", state.home_url)
@@ -244,6 +317,7 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
             self.end_headers()
             self.wfile.write(body)
 
@@ -257,7 +331,7 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                         return
                     state.last_activity = time.monotonic()
                 if url.path == "/":
-                    page = "setup.html" if state.phase in ("setup", "analysing") else "player.html"
+                    page = "player.html" if state.phase == "ready" else "setup.html"
                     self.send_response(302)
                     self.send_header("Location", "/" + page)
                     self.end_headers()
@@ -271,10 +345,17 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                         names = {k: [round(v[0], 2), round(v[1], 2)] for k, v in
                                  landmark_points(VenueMap.from_json(state.venue)).items()}
                     self._json({**state.info, "venue": state.venue, "landmark_names": names,
-                                "desktop": state.desktop, **options()})
+                                "desktop": state.desktop, "phase": state.phase,
+                                "paused": state.paused, "engine": state.engine,
+                                "draft": state.draft, "previous_config": state.previous_config,
+                                "online_runpod": {
+                                    "configured": bool(os.environ.get("RUNPOD_ENDPOINT_ID") or os.environ.get("SUNU_RUNPOD_ENDPOINT")),
+                                    "admin_url": os.environ.get("SUNU_ADMIN_URL", "https://terrain-alpha--sunu-match.netlify.app/admin"),
+                                },
+                                **options()})
                     return
                 if url.path == "/api/status":
-                    self._json({"phase": state.phase, "message": state.message, **state.progress})
+                    self._json({"phase": state.phase, "message": state.message, "paused": state.paused, **state.progress})
                     return
                 if url.path == "/api/frame.jpg":
                     t_ms = float(parse_qs(url.query).get("t_ms", ["0"])[0])
@@ -305,10 +386,24 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                         self._json({"message": "Requête locale attendue."}, 403)
                         return
                     state.last_activity = time.monotonic()
-                    if url.path == "/api/cancel":
-                        state.stop.set()
-                        self._json({"ok": True})
-                        return
+                if url.path == "/api/cancel":
+                    state.paused = False
+                    state.pause_event.set()
+                    state.stop.set()
+                    self._json({"ok": True})
+                    return
+                if url.path == "/api/pause":
+                    state.paused = True
+                    state.pause_event.clear()
+                    state.message = "Analyse en pause — clique sur Reprendre pour continuer."
+                    self._json({"ok": True, "paused": True})
+                    return
+                if url.path == "/api/resume":
+                    state.paused = False
+                    state.pause_event.set()
+                    state.message = "Reprise de l’analyse en cours…"
+                    self._json({"ok": True, "paused": False})
+                    return
                 body = self._body()
                 if url.path == "/api/geometry":
                     from ..calibration import VenueMap, landmark_points, marking_segments
@@ -318,7 +413,41 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                     return
                 if url.path == "/api/preview":
                     self._json(preview_segments(body["venue"], body["landmarks"],
-                                                state.info["width"], state.info["height"]))
+                                                state.info["width"], state.info["height"],
+                                                capture_profile=body.get("capture_profile")))
+                    return
+                if url.path == "/api/preflight":
+                    if state.phase != "setup" or body.get("calibration_mode") == "indicative":
+                        raise ValueError("Prépare des repères avant de contrôler le recalage.")
+                    validate_studio_config(state, body)
+                    self._json(preview_continuity(state, body))
+                    return
+                if url.path == "/api/draft":
+                    if not isinstance(body, dict) or not isinstance(body.get("landmarks"), list):
+                        raise ValueError("Brouillon de repères invalide.")
+                    with state.lock:
+                        if state.phase != "setup":
+                            self._json({"ok": False, "message": "La configuration est fermée."}, 409)
+                            return
+                        save_json(state.out_dir / DRAFT_FILE, body)
+                        state.draft = body
+                    self._json({"ok": True})
+                    return
+                if url.path == "/api/pitch-proposal":
+                    from ..calibration import VenueMap
+                    from .pitch_proposal import suggest_on_proxy
+
+                    venue = body["venue"]
+                    profile = body["capture_profile"]
+                    vm = VenueMap.from_json(venue)
+                    if not (10 <= vm.length_m <= 130 and 5 <= vm.width_m <= 100):
+                        raise ValueError("Vérifie les dimensions du terrain.")
+                    if state.phase != "setup":
+                        raise ValueError("La configuration du match est fermée.")
+                    proposal = suggest_on_proxy(state.proxy, vm, state.info["duration_ms"],
+                                                state.info["fps"], float(body.get("t_ms") or 0))
+                    state.pitch_proposal = (venue, profile, proposal)
+                    self._json(proposal)
                     return
                 if url.path == "/api/config":
                     with state.lock:
@@ -326,22 +455,15 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                             self._json({"ok": False, "message": "Analyse déjà lancée."}, 409)
                             return
                         if state.desktop:
-                            from .match import validate_configuration
-
-                            groups = validate_configuration(body, state.info["duration_ms"])
-                            for series in groups:
-                                preview = preview_segments(body["venue"], series,
-                                                           state.info["width"], state.info["height"])
-                                if not preview["ok"] or preview["error_px"] >= 15:
-                                    hint = (" Ajoute un quatrième repère." if len(series) == 3 else
-                                            " Vérifie les repères de cet instant.")
-                                    raise ValueError("Le gabarit ne se recale pas assez précisément." + hint)
+                            validate_studio_config(state, body)
+                        save_json(state.out_dir / "configuration.json", body)
                         state.config = body
                         state.venue = body.get("venue") or state.venue
-                        state.phase, state.message = "analysing", "Analyse en cours…"
-                    (state.out_dir / "configuration.json").write_text(
-                        json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
-                    state.config_ready.set()
+                        engine = "runpod" if body.get("engine") == "runpod" else "local"
+                        state.phase = "analysing"
+                        state.message = ("Préparation et envoi sur RunPod Serverless…" if engine == "runpod"
+                                         else "Analyse acceptée. Démarrage du détecteur local…")
+                        state.config_ready.set()
                     self._json({"ok": True})
                     return
                 if url.path == "/api/teams":
@@ -353,7 +475,20 @@ if (location.pathname.endsWith("/setup.html")) setInterval(desktopHeartbeat, 200
                     state.on_teams(overrides)
                     self._json({"ok": True})
                     return
+                if url.path == "/api/export-tv":
+                    from .followcam import render_follow_cam_mp4
+
+                    studio_json = state.out_dir / "studio.json"
+                    if not studio_json.is_file():
+                        self._json({"ok": False, "message": "Analyse requise avant d’exporter la diffusion TV."}, 409)
+                        return
+                    tv_out = state.out_dir / "ingest" / "follow_tv.mp4"
+                    render_follow_cam_mp4(state.proxy, studio_json, tv_out)
+                    self._json({"ok": True, "url": "ingest/follow_tv.mp4"})
+                    return
                 self._json({"error": "introuvable"}, 404)
+            except OSError:
+                self._json({"ok": False, "message": "Écriture impossible dans le dossier de l’analyse."}, 500)
             except (KeyError, TypeError, ValueError) as exc:
                 self._json({"ok": False, "message": str(exc)}, 400)
 

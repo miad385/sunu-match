@@ -83,7 +83,7 @@ export function RoadmapPage() {
                       <li
                         key={item}
                         data-reveal
-                        className="glass grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-2xl p-4"
+                        className="panel-card grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-2xl p-4"
                       >
                         <span className="min-w-0 text-sm text-foreground">{item}</span>
                         <span

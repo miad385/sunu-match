@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { PageHeader } from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
 import { loadMySpaces, type SpaceOption } from '../lib/roles'
@@ -106,11 +107,16 @@ export default function Invite() {
     ? `https://wa.me/?text=${encodeURIComponent(`Tu es invité à rejoindre ${scope?.label ?? 'nous'} sur SUNU MATCH : ${link}`)}`
     : null
 
-  if (!session) return <p className="text-white/50">Connecte-toi pour inviter.</p>
+  if (!session) return <p className="text-ink/50">Connecte-toi pour inviter.</p>
 
   return (
     <div className="space-y-5">
-      <h1 className="text-2xl font-bold">Inviter</h1>
+      <PageHeader
+        backTo="/espaces"
+        backLabel="Espaces"
+        title="Inviter des membres"
+        crumbs={[{ label: 'Matchs', to: '/' }, { label: 'Espaces', to: '/espaces' }, { label: 'Inviter' }]}
+      />
 
       <div className="card space-y-4">
         <div className="space-y-1">
@@ -140,7 +146,7 @@ export default function Invite() {
               >
                 {roleOptions.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
-              <p className="text-xs text-white/40">
+              <p className="text-xs text-ink/60">
                 On n'invite qu'à un rôle inférieur ou égal au sien, sur la même portée.
               </p>
             </div>
@@ -197,7 +203,7 @@ export default function Invite() {
       <section className="card space-y-2">
         <h2 className="font-semibold">Mes invitations récentes</h2>
         {mine.length === 0 ? (
-          <p className="text-sm text-white/50">Aucune invitation émise.</p>
+          <p className="text-sm text-ink/50">Aucune invitation émise.</p>
         ) : (
           <ul className="space-y-1 text-sm">
             {mine.map((i) => {
@@ -209,19 +215,19 @@ export default function Invite() {
                 <li key={i.id as string} className="flex items-center justify-between border-b border-line/50 py-2">
                   <span>
                     {i.scope_type as string} · {i.role as string}{' '}
-                    <span className="text-xs text-white/40">
+                    <span className="text-xs text-ink/60">
                       ({i.used_count as number}/{i.max_uses as number} utilisation(s))
                     </span>
                   </span>
                   {state === 'Active' ? (
                     <button
-                      className="min-h-[36px] rounded border border-alert/50 px-3 text-xs text-alert"
+                      className="min-h-[44px] rounded border border-alert/50 px-3 text-xs text-alert"
                       onClick={() => void supabase.rpc('revoke_invitation', { p_invitation: i.id }).then(refreshMine)}
                     >
                       Révoquer
                     </button>
                   ) : (
-                    <span className="text-xs text-white/40">{state}</span>
+                    <span className="text-xs text-ink/60">{state}</span>
                   )}
                 </li>
               )

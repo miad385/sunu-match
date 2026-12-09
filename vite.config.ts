@@ -1,13 +1,27 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
+function buildRevision(): string {
+  const netlifyRevision = process.env.COMMIT_REF
+  if (netlifyRevision && /^[a-f0-9]{12,40}$/i.test(netlifyRevision)) return netlifyRevision.slice(0, 12)
+  try {
+    const revision = execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8' }).trim()
+    const changes = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' })
+    return changes ? `${revision}+local` : revision
+  } catch {
+    return 'indisponible'
+  }
+}
+
 export default defineConfig({
+  define: { 'import.meta.env.VITE_SUNU_BUILD': JSON.stringify(buildRevision()) },
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg'],
+      includeAssets: ['icon-192.png'],
       manifest: {
         name: 'SUNU MATCH',
         short_name: 'SUNU MATCH',
@@ -25,6 +39,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         // Les médias ne sont JAMAIS mis en cache : ils sont trop lourds et
         // rempliraient le stockage du téléphone pendant un match.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
@@ -33,13 +50,6 @@ export default defineConfig({
         globIgnores: ['**/hls*.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api/, /\.(mp4|webm|m3u8|ts)$/],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: { cacheName: 'fonts', expiration: { maxEntries: 10 } },
-          },
-        ],
       },
     }),
   ],

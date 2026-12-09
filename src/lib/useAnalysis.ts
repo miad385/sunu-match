@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { supabase } from './supabase'
+import { downloadFresh } from './freshStorage'
 import { parseMeta, parseSlice, sliceFile, sliceIndexFor, type AnalysisMeta, type TimelineRow } from './analysis'
 
 export type AnalysisState = 'loading' | 'absent' | 'ready'
@@ -12,7 +12,7 @@ export type AnalysisState = 'loading' | 'absent' | 'ready'
 export function useAnalysis(matchId: string, recordingId: string, version: unknown) {
   const [state, setState] = useState<AnalysisState>('loading')
   const [meta, setMeta] = useState<AnalysisMeta | null>(null)
-  const [, setTick] = useState(0)
+  const [tick, setTick] = useState(0)
   const slices = useRef(new Map<number, TimelineRow[]>())
   const pending = useRef(new Set<number>())
   const prefix = `${matchId}/${recordingId}/analyse`
@@ -23,9 +23,9 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
     pending.current = new Set()
     void (async () => {
       try {
-        const { data, error } = await supabase.storage.from('proxies').download(`${prefix}/meta.json`)
+        const data = await downloadFresh('proxies', `${prefix}/meta.json`)
         if (!active) return
-        if (error || !data) { setState('absent'); return }
+        if (!data) { setState('absent'); return }
         const parsed = parseMeta(JSON.parse(await data.text()))
         if (!active) return
         setMeta(parsed)
@@ -42,7 +42,7 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
     if (!meta.timeline.files.includes(sliceFile(index))) return
     pending.current.add(index)
     try {
-      const { data } = await supabase.storage.from('proxies').download(`${prefix}/${sliceFile(index)}`)
+      const data = await downloadFresh('proxies', `${prefix}/${sliceFile(index)}`)
       slices.current.set(index, data ? parseSlice(JSON.parse(await data.text())) : [])
     } catch {
       slices.current.set(index, [])
@@ -61,5 +61,24 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
     return slices.current.get(index) ?? []
   }, [meta, loadSlice])
 
-  return { state, meta, rowsAt }
+  /**
+   * Charge toute la frise, une tranche après l'autre (fiabilisation 2D et
+   * statistiques dérivées). Réservé aux matchs courts ou à la demande : la
+   * règle des pages légères reste la norme.
+   */
+  const loadAll = useCallback(async () => {
+    if (!meta) return
+    for (let i = 0; i < meta.timeline.files.length; i++) {
+      if (!slices.current.has(i)) await loadSlice(i)
+    }
+  }, [meta, loadSlice])
+
+  /** Toutes les images déjà chargées, dans l'ordre (nouvelle valeur à chaque tranche reçue). */
+  const loadedRows = useCallback((): TimelineRow[] => {
+    const keys = [...slices.current.keys()].sort((a, b) => a - b)
+    return keys.flatMap((k) => slices.current.get(k) ?? [])
+  }, [])
+
+  const loadedCount = slices.current.size
+  return { state, meta, rowsAt, loadAll, loadedRows, loadedCount, rowsTick: tick }
 }

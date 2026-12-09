@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ from ..events import (
     carrier_series,
     detect_goals,
     detect_passes,
+    detect_restarts,
     detect_shots,
     possession_segments,
     possession_share,
@@ -83,78 +85,143 @@ def match_frame(polygon_m: Sequence[tuple[float, float]]) -> MatchFrame | None:
 def torso_feature(frame_bgr: np.ndarray, box: Sequence[float]) -> np.ndarray | None:
     """Couleur moyenne du TORSE en Lab (L, a, b), sans le vert du terrain.
 
-    La tête est exclue : on ne regarde que la bande de 22 % à 55 % de la
-    hauteur de la boîte, au centre en largeur. AUCUNE reconnaissance
-    faciale (AGENTS.md) — seulement la couleur du maillot ou de la chasuble.
+    La tête est exclue : on ne regarde que la bande de 20 % à 54 % de la
+    hauteur de la boîte, au centre en largeur, avec repli sur le cœur du torse
+    si le filtre gazon élimine trop de pixels (petits joueurs bleus/verts).
     """
     import cv2
 
     x1, y1, x2, y2 = (float(v) for v in box)
     h, w = y2 - y1, x2 - x1
-    if h < 16 or w < 6:
+    if h < 14 or w < 5:
         return None
-    ys = int(max(0, y1 + 0.22 * h)), int(min(frame_bgr.shape[0], y1 + 0.55 * h))
+    ys = int(max(0, y1 + 0.20 * h)), int(min(frame_bgr.shape[0], y1 + 0.54 * h))
     xs = int(max(0, x1 + 0.25 * w)), int(min(frame_bgr.shape[1], x2 - 0.25 * w))
     if ys[1] - ys[0] < 3 or xs[1] - xs[0] < 3:
         return None
     patch = frame_bgr[ys[0]:ys[1], xs[0]:xs[1]]
     hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV).reshape(-1, 3)
-    grass = (hsv[:, 0] >= 30) & (hsv[:, 0] <= 90) & (hsv[:, 1] >= 60)
+    grass = (hsv[:, 0] >= 35) & (hsv[:, 0] <= 80) & (hsv[:, 1] >= 80) & (hsv[:, 2] >= 65)
     lab = cv2.cvtColor(patch, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float64)
     keep = lab[~grass]
-    if len(keep) < 6:
-        return None
-    return np.median(keep, axis=0)
+    if len(keep) >= 6:
+        return np.median(keep, axis=0)
+    # Repli sur le cœur central du maillot pour les petites boîtes ou tons sombres.
+    cy0, cy1 = int(max(0, y1 + 0.28 * h)), int(min(frame_bgr.shape[0], y1 + 0.48 * h))
+    cx0, cx1 = int(max(0, x1 + 0.35 * w)), int(min(frame_bgr.shape[1], x2 - 0.35 * w))
+    if cy1 - cy0 < 2 or cx1 - cx0 < 2:
+        return np.median(lab, axis=0) if len(lab) else None
+    core = cv2.cvtColor(frame_bgr[cy0:cy1, cx0:cx1], cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float64)
+    return np.median(core, axis=0) if len(core) else None
 
 
-def _kmeans(x: np.ndarray, k: int, iters: int = 30) -> tuple[np.ndarray, np.ndarray]:
-    """k-moyennes déterministe (initialisation par points les plus éloignés)."""
-    centers = [x[0]]
-    for _ in range(1, k):
-        d = np.min([np.sum((x - c) ** 2, axis=1) for c in centers], axis=0)
-        centers.append(x[int(np.argmax(d))])
-    c = np.array(centers, dtype=np.float64)
+def _kmeans(x: np.ndarray, k: int, iters: int = 30, sample_w: np.ndarray | None = None,
+            init: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """k-moyennes déterministe pondéré (initialisation robuste anti-valeurs aberrantes)."""
+    w = np.ones(len(x), dtype=np.float64) if sample_w is None else np.maximum(1e-3, sample_w)
+    if init is not None:
+        c = np.array(init, dtype=np.float64)
+    elif k == 2 and len(x) >= 4:
+        # Coupe selon l'axe principal pondéré (percentiles 25/75) : évite qu'un gardien isolé capte un cluster.
+        w_mean = np.average(x, axis=0, weights=w)
+        xc = x - w_mean
+        cov = (xc.T * w) @ xc / max(1e-9, float(w.sum()))
+        eigvals, eigvecs = np.linalg.eigh(cov)
+        proj = xc @ eigvecs[:, int(np.argmax(eigvals))]
+        order = np.argsort(proj)
+        cum = np.cumsum(w[order]) / max(1e-9, float(w.sum()))
+        lo_mask = cum <= 0.35
+        hi_mask = cum >= 0.65
+        c0 = np.average(x[order[lo_mask]], axis=0, weights=w[order[lo_mask]]) if np.any(lo_mask) else x[order[0]]
+        c1 = np.average(x[order[hi_mask]], axis=0, weights=w[order[hi_mask]]) if np.any(hi_mask) else x[order[-1]]
+        c = np.array([c0, c1], dtype=np.float64)
+    else:
+        centers = [x[int(np.argmax(w))]]
+        for _ in range(1, k):
+            d = np.min([np.sum((x - ci) ** 2, axis=1) for ci in centers], axis=0)
+            centers.append(x[int(np.argmax(d * np.sqrt(w)))])
+        c = np.array(centers, dtype=np.float64)
     labels = np.zeros(len(x), dtype=int)
     for _ in range(iters):
         d = np.stack([np.sum((x - ci) ** 2, axis=1) for ci in c], axis=1)
         labels = np.argmin(d, axis=1)
-        new = np.array([x[labels == j].mean(axis=0) if np.any(labels == j) else c[j]
-                        for j in range(k)])
-        if np.allclose(new, c):
+        new = []
+        for j in range(k):
+            mask = labels == j
+            if np.any(mask):
+                new.append(np.average(x[mask], axis=0, weights=w[mask]))
+            else:
+                new.append(c[j])
+        new_arr = np.array(new)
+        if np.allclose(new_arr, c):
             break
-        c = new
+        c = new_arr
     return labels, c
 
 
 def cluster_teams(features: dict[int, np.ndarray],
                   weights: dict[int, float] | None = None) -> dict[int, tuple[str, float]]:
-    """Range les pistes en deux équipes et « autres » (arbitre, gardiens).
+    """Range les pistes en deux équipes dominantes et « autres » (arbitre, gardiens).
 
-    Couleur des torses en (a, b) de Lab, poids accru sur la teinte : deux
-    chasubles se distinguent surtout par la teinte, pas par la luminosité.
-    Les deux groupes les plus fournis (en temps de présence) sont les
-    équipes ; le troisième est « autres ». Confiance = netteté de
-    l'affectation (1 − distance au groupe / distance au groupe suivant).
-
-    Renvoie {piste: (« X » ou « autres », confiance)} avec X provisoire ;
-    l'orientation A/B est décidée plus tard par `orient_teams`.
+    Conserve un poids élevé sur L (0,85) pour bien séparer blanc et noir, et
+    initialise les 2 centres via l'axe principal pondéré pour qu'aucun joueur
+    isolé n'absorbe une équipe entière. Les pistes très éloignées des deux
+    centres dominants rejoignent « autres ».
     """
     ids = [i for i in features if features[i] is not None]
     if len(ids) < 4:
         return {i: ("inconnu", 0.0) for i in features}
-    x = np.array([[0.4 * features[i][0], features[i][1], features[i][2]] for i in ids])
-    labels, centers = _kmeans(x, 3)
-    w = weights or {}
-    mass = [sum(w.get(ids[n], 1.0) for n in range(len(ids)) if labels[n] == j) for j in range(3)]
-    order = list(np.argsort(mass)[::-1])
-    names = {order[0]: "T1", order[1]: "T2", order[2]: "autres"}
+    x = np.array([[0.85 * features[i][0], features[i][1], features[i][2]] for i in ids], dtype=np.float64)
+    w_map = weights or {}
+    w = np.array([max(1.0, float(w_map.get(i, 1.0))) for i in ids], dtype=np.float64)
+
+    # Passe 1 : identifie les 2 groupes principaux, puis exclut les extrêmes isolés pour affiner les 2 équipes.
+    _, centers2 = _kmeans(x, 2, sample_w=w)
+    dists0 = np.stack([np.sqrt(np.sum((x - ci) ** 2, axis=1)) for ci in centers2], axis=1)
+    min0 = np.min(dists0, axis=1)
+    med0 = float(np.median(min0))
+    mad0 = float(np.median(np.abs(min0 - med0)))
+    core_mask = min0 <= max(28.0, med0 + max(10.0, 2.5 * mad0))
+    if int(core_mask.sum()) >= 4 and int((~core_mask).sum()) > 0:
+        _, centers2 = _kmeans(x[core_mask], 2, sample_w=w[core_mask])
+
+    dists = np.stack([np.sqrt(np.sum((x - ci) ** 2, axis=1)) for ci in centers2], axis=1)
+    assigned = np.argmin(dists, axis=1)
+    min_d = np.min(dists, axis=1)
+    med = float(np.median(min_d))
+    mad = float(np.median(np.abs(min_d - med)))
+    team_gap = float(np.linalg.norm(centers2[0] - centers2[1]))
+    outlier_thr = max(25.0, 0.25 * team_gap, med + max(9.0, 2.3 * mad))
+    other_set = {n for n in range(len(ids)) if min_d[n] > outlier_thr}
+
+    # Si un troisième cluster distinct existe encore parmi les poids restants (ex. arbitre multi-pistes), l'extraire.
+    if not other_set and len(ids) >= 6:
+        labels3, centers3 = _kmeans(x, 3, sample_w=w)
+        mass3 = [float(w[labels3 == j].sum()) for j in range(3)]
+        order = list(np.argsort(mass3)[::-1])
+        c1, c2, c3 = centers3[order[0]], centers3[order[1]], centers3[order[2]]
+        if min(float(np.linalg.norm(c3 - c1)), float(np.linalg.norm(c3 - c2))) >= 24.0:
+            centers2 = np.array([c1, c2], dtype=np.float64)
+            dists = np.stack([np.sqrt(np.sum((x - ci) ** 2, axis=1)) for ci in centers2], axis=1)
+            assigned = np.argmin(dists, axis=1)
+            min_d = np.min(dists, axis=1)
+            other_set = {n for n in range(len(ids)) if labels3[n] == order[2] or min_d[n] > outlier_thr}
+
+    if len(other_set) > max(1, len(ids) // 4):
+        ranked = sorted(other_set, key=lambda n: min_d[n], reverse=True)
+        other_set = set(ranked[: max(1, len(ids) // 4)])
+
+    names = {0: "T1", 1: "T2"}
     out: dict[int, tuple[str, float]] = {}
     for n, tid in enumerate(ids):
-        d = np.sqrt(np.sum((centers - x[n]) ** 2, axis=1))
-        own = d[labels[n]]
-        other = np.min(np.delete(d, labels[n]))
+        if n in other_set:
+            conf = float(min(1.0, max(0.4, min_d[n] / max(outlier_thr * 1.2, 1e-6))))
+            out[tid] = ("autres", round(conf, 3))
+            continue
+        own = dists[n, assigned[n]]
+        other = dists[n, 1 - assigned[n]]
         conf = float(max(0.0, min(1.0, 1.0 - own / max(other, 1e-6))))
-        out[tid] = (names[labels[n]], round(conf, 3))
+        out[tid] = (names[int(assigned[n])], round(conf, 3))
     return out
 
 
@@ -169,6 +236,121 @@ def orient_teams(groups: dict[int, tuple[str, float]],
     a_is_t1 = avg("T1") <= avg("T2")
     rename = {"T1": "A" if a_is_t1 else "B", "T2": "B" if a_is_t1 else "A"}
     return {t: (rename.get(g, g), c) for t, (g, c) in groups.items()}
+
+
+def classify_actor_roles(
+    teams: dict[int, tuple[str, float]],
+    local_pos: dict[int, np.ndarray],
+    length_m: float,
+    width_m: float,
+    overrides: dict[int, str] | None = None,
+) -> tuple[dict[int, tuple[str, float]], dict[int, str]]:
+    """Distingue gardiens (GB), arbitres centraux (ARB) et arbitres de touche (ADT).
+
+    - Arbitre de touche : piste cantonnée le long d'une touche (|y| <= 3.5 m ou
+      |y - W| <= 3.5 m sur >= 68 % des images) avec faible variation en y -> classée
+      en « autres » + rôle `assistant_referee` (jamais joueur A/B).
+    - Gardien : piste présente >= 68 % du temps dans une zone de but (x <= 22 m ou
+      x >= L - 22 m) et centrée sur la largeur -> rattachée à l'équipe défendue (A ou B)
+      avec rôle `goalkeeper` (évite l'étiquette erronée « ARB »).
+    """
+    manual = overrides or {}
+    updated = dict(teams)
+    roles: dict[int, str] = {}
+    if length_m <= 0 or width_m <= 0:
+        for tid, (g, _c) in updated.items():
+            roles[tid] = "referee" if g == "autres" else "player"
+        return updated, roles
+
+    # Lot 5C : gardien = surface de réparation (16,5 m), axe du but, présence
+    # longue, et UN SEUL par but (le meilleur candidat). Avant, tout défenseur
+    # resté 68 % de sa courte piste dans les 23 m devenait « gardien » et prenait
+    # la couleur du camp défendu (7 gardiens sur 4 min de match réel).
+    gk_depth = min(18.0, length_m * 0.18)
+    box_half = min(22.0, width_m * 0.33)
+    n_frames = max(1, max((len(p) for p in local_pos.values()), default=1))
+    gk_candidates: dict[str, list[tuple[float, int]]] = {"A": [], "B": []}
+    # Lot 5D : abscisses des joueurs A/B image par image, pour reconnaître le
+    # « dernier homme » (gardien qui sort à 20-25 m, maillot rangé en « autres »).
+    field_x = np.full((n_frames, 0), np.nan)
+    aligned = [tid for tid, (g, _c) in updated.items()
+               if g in ("A", "B") and tid in local_pos and len(local_pos[tid]) == n_frames]
+    if aligned:
+        field_x = np.column_stack([np.asarray(local_pos[tid], dtype=float)[:, 0] for tid in aligned])
+    for tid, (grp, conf) in list(updated.items()):
+        pts = local_pos.get(tid)
+        if pts is None:
+            roles[tid] = "referee" if grp == "autres" else "player"
+            continue
+        ok = np.all(np.isfinite(pts), axis=1)
+        valid = pts[ok]
+        if len(valid) < 4:
+            roles[tid] = "referee" if grp == "autres" else "player"
+            continue
+        xs, ys = valid[:, 0], valid[:, 1]
+        presence = len(valid) / n_frames
+        near_sideline = (np.abs(ys) <= 3.5) | (np.abs(ys - width_m) <= 3.5)
+        y_std = float(np.std(ys))
+        # Juge de touche : longe la ligne de touche sans rentrer dans l'axe du jeu.
+        if (float(np.mean(near_sideline)) >= 0.68 and y_std <= 2.8 and presence >= 0.15
+                and tid not in manual):
+            updated[tid] = ("autres", max(conf, 0.72))
+            roles[tid] = "assistant_referee"
+            continue
+
+        roles[tid] = "referee" if grp == "autres" else "player"
+        if manual.get(tid) == "autres":
+            continue
+        med_x = float(np.median(xs))
+        med_y = float(np.median(ys))
+        in_left_box = float(np.mean(xs <= gk_depth)) >= 0.8
+        in_right_box = float(np.mean(xs >= length_m - gk_depth)) >= 0.8
+        centered_goal = abs(med_y - width_m / 2.0) <= box_half
+        deepest_ok = False
+        if not (in_left_box or in_right_box) and len(pts) == n_frames and field_x.shape[1] >= 6:
+            right = med_x >= length_m * 0.67
+            if right or med_x <= length_m * 0.33:
+                xi = np.asarray(pts, dtype=float)[:, 0]
+                judged = 0
+                deep = 0
+                for f in np.flatnonzero(np.isfinite(xi)):
+                    others = field_x[f][np.isfinite(field_x[f])]
+                    if len(others) < 6:
+                        continue
+                    judged += 1
+                    behind = np.mean(others < xi[f] + 1) if right else np.mean(others > xi[f] - 1)
+                    deep += int(behind >= 0.9)
+                need = 0.7 if grp == "autres" else 0.85
+                deepest_ok = judged >= 15 and deep / judged >= need and float(
+                    np.mean(np.abs(ys - width_m / 2.0) <= box_half)) >= 0.8
+        if ((in_left_box or in_right_box) and centered_goal and presence >= 0.2) or (
+                deepest_ok and presence >= 0.1):
+            goal_side = "A" if med_x <= length_m / 2.0 else "B"
+            depth = med_x if goal_side == "A" else length_m - med_x
+            # Score : présence longue, proche de la ligne de but et de l'axe.
+            score = presence - 0.02 * depth - 0.01 * abs(med_y - width_m / 2.0)
+            gk_candidates[goal_side].append((score, tid))
+
+    # Un seul gardien par but À LA FOIS : les morceaux successifs de sa piste sont gardés.
+    def _span(tid: int) -> tuple[int, int]:
+        pts = local_pos.get(tid)
+        if pts is None or len(pts) != n_frames:
+            return (0, n_frames)
+        idx = np.flatnonzero(np.all(np.isfinite(np.asarray(pts, dtype=float)), axis=1))
+        return (int(idx[0]), int(idx[-1])) if len(idx) else (0, 0)
+
+    for goal_side, cands in gk_candidates.items():
+        chosen: list[tuple[int, int]] = []
+        for _score, tid in sorted(cands, reverse=True):
+            a, b = _span(tid)
+            if any(min(b, d) - max(a, c) > 20 for c, d in chosen):
+                continue
+            chosen.append((a, b))
+            grp, conf = updated[tid]
+            if tid not in manual:
+                updated[tid] = (goal_side, max(conf, 0.78))
+            roles[tid] = "goalkeeper"
+    return updated, roles
 
 
 def sample_team_features(proxy: Path, tracks: Sequence[Any],
@@ -240,7 +422,8 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
                  team_overrides: dict[int, str] | None = None,
                  team_features: dict[int, np.ndarray] | None = None,
                  audio_peaks_s: Sequence[float] | None = None,
-                 names: dict[int, str] | None = None) -> dict[str, Any]:
+                 names: dict[int, str] | None = None,
+                 frame_times_ms: dict[int, int] | None = None) -> dict[str, Any]:
     """Construit les données du studio à partir d'un résultat de détection.
 
     `team_features` peut être fourni (tests) ; sinon il est mesuré sur le
@@ -284,7 +467,17 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             if len(xs):
                 mean_x[t.track_id] = float(np.mean(xs))
 
-    # Équipes.
+    # Normalisation PTS : si le conteneur débute avec un offset > 150 ms (edit-list AAC/MP4),
+    # aligner la première image lue sur t = 0 ms pour correspondre à `mediaTime` navigateur.
+    norm_times = dict(frame_times_ms or {})
+    if norm_times:
+        min_f = min(norm_times)
+        base_pts = int(norm_times[min_f])
+        if min_f <= 8 and base_pts > 150:
+            norm_times = {k: max(0, int(v) - base_pts) for k, v in norm_times.items()}
+    frame_times_ms = norm_times
+
+    # Équipes & Rôles (Gardien / Arbitre central / Arbitre de touche).
     if team_features is None:
         team_features = sample_team_features(proxy, result.tracks, in_match)
     weights = {tid: float(c) for tid, c in presence.items()}
@@ -294,27 +487,125 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     for tid, label in (team_overrides or {}).items():
         teams[int(tid)] = (label, 1.0)
         team_source[int(tid)] = "validated"
+    roles: dict[int, str] = {t: ("referee" if g == "autres" else "player") for t, (g, _c) in teams.items()}
+    if mf is not None:
+        teams, roles = classify_actor_roles(teams, local_pos, mf.length_m, mf.width_m, team_overrides)
     sides = {t: g for t, (g, _c) in teams.items() if g in TEAM_LABELS}
 
     # Ballon au sol (hypothèse : ballon au sol ; un ballon en l'air est mal
-    # placé — dit dans le rapport).
+    # placé — dit dans le rapport). Si plusieurs candidats coexistent dans une
+    # même image, privilégier le candidat dans le terrain et continu en position.
     ball_m = np.full((n, 2), np.nan)
     ball_px: dict[int, list[float]] = {}
-    for d in sorted(result.ball_detections, key=lambda d: -d.conf):
-        if d.frame not in pos_of or d.frame in ball_px:
+    balls_by_frame: dict[int, list[Any]] = {}
+    raw_balls = [d for d in result.ball_detections if d.frame in pos_of]
+    # Écarte les faux positifs totalement immobiles sur >= 12 détections (ex. logo/poteau).
+    static_bins: dict[tuple[int, int], int] = {}
+    for d in raw_balls:
+        key = (round((d.x1 + d.x2) / 12.0), round((d.y1 + d.y2) / 12.0))
+        static_bins[key] = static_bins.get(key, 0) + 1
+    moving_count = sum(1 for d in raw_balls if static_bins[(round((d.x1 + d.x2) / 12.0), round((d.y1 + d.y2) / 12.0))] < 12)
+    for d in raw_balls:
+        key = (round((d.x1 + d.x2) / 12.0), round((d.y1 + d.y2) / 12.0))
+        if moving_count >= 5 and static_bins[key] >= 12:
             continue
-        ball_px[d.frame] = [round(d.x1, 1), round(d.y1, 1), round(d.x2, 1), round(d.y2, 1)]
-        fc = calib.frames.get(d.frame) if calib is not None else None
-        if fc is not None and fc.calibrated and fc.projection is not None and mf is not None:
-            g = fc.projection.image_to_ground(np.array([[(d.x1 + d.x2) / 2.0, d.y2]]))[0]
-            if np.all(np.isfinite(g)):
-                ball_m[pos_of[d.frame]] = mf.to_local(g)[0]
+        balls_by_frame.setdefault(d.frame, []).append(d)
+    last_ball: tuple[float, float, float, np.ndarray | None] | None = None
+    # Ballon en l'air : son pied de boîte projeté au sol tombe loin derrière lui.
+    # On le reconnaît à un saut au sol impossible (> 42 m/s, ~150 km/h) alors que
+    # l'image reste continue ; on garde la boîte, pas la position au sol, puis la
+    # trace au sol est reconstruite plus bas (droite entre départ et retombée).
+    air: dict[int, bool] = {}
+    last_ground: tuple[float, np.ndarray] | None = None
+    for f in frames_idx:
+        candidates = balls_by_frame.get(f)
+        if not candidates:
+            continue
+        fc = calib.frames.get(f) if calib is not None else None
+        t_s = (frame_times_ms[f] / 1000.0) if (frame_times_ms and f in frame_times_ms) else (f / max(1e-6, fps))
+        scored: list[tuple[tuple[int, float, float], Any, np.ndarray | None]] = []
+        for d in candidates:
+            ground = None
+            in_pitch = 0
+            if fc is not None and fc.calibrated and fc.projection is not None and mf is not None:
+                g = fc.projection.image_to_ground(np.array([[(d.x1 + d.x2) / 2.0, d.y2]]))[0]
+                if np.all(np.isfinite(g)):
+                    loc = mf.to_local(g)[0]
+                    ground = loc
+                    if -2.0 <= loc[0] <= mf.length_m + 2.0 and -2.0 <= loc[1] <= mf.width_m + 2.0:
+                        in_pitch = 1
+            cx, cy = (d.x1 + d.x2) / 2.0, (d.y1 + d.y2) / 2.0
+            cont_score = 0.0
+            if last_ball is not None and 0 < (t_s - last_ball[0]) <= 2.5:
+                dt_b = t_s - last_ball[0]
+                if ground is not None and last_ball[3] is not None:
+                    dist_m = float(np.hypot(ground[0] - last_ball[3][0], ground[1] - last_ball[3][1]))
+                    speed_m_s = dist_m / max(1e-3, dt_b)
+                    cont_score = 1.0 - min(1.0, speed_m_s / 42.0) if speed_m_s <= 42.0 else -1.5
+                else:
+                    dist_px = math.hypot(cx - last_ball[1], cy - last_ball[2])
+                    limit_px = max(55.0, 420.0 * dt_b)
+                    cont_score = 1.0 - min(1.0, dist_px / limit_px) if dist_px <= limit_px else -1.0
+            scored.append(((in_pitch, cont_score, float(d.conf)), d, ground))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        _, best, ground = scored[0]
+        if scored[0][0][1] < -1.0 and float(best.conf) < 0.35:
+            continue
+        ball_px[f] = [round(best.x1, 1), round(best.y1, 1), round(best.x2, 1), round(best.y2, 1)]
+        aerial = ground is not None and is_ball_aerial(
+            last_ground, (t_s, ground), in_pitch=bool(scored[0][0][0]))
+        if aerial:
+            air[f] = True
+            ground = None
+        last_ball = (t_s, (best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0,
+                     ground if ground is not None else (last_ball[3] if last_ball is not None else None))
+        if ground is not None:
+            ball_m[pos_of[f]] = ground
+            last_ground = (t_s, ground)
+    # Lissage court : comble les micro-trous (<= 8 images échantillonnées) quand
+    # deux positions encadrent une trajectoire continue réaliste.
+    seen_pos = [pos_of[f] for f in frames_idx if f in ball_px]
+    for i in range(len(seen_pos) - 1):
+        p0, p1 = seen_pos[i], seen_pos[i + 1]
+        gap = p1 - p0
+        if not 2 <= gap <= 9:
+            continue
+        b0 = ball_px[frames_idx[p0]]
+        b1 = ball_px[frames_idx[p1]]
+        c0 = ((b0[0] + b0[2]) / 2.0, (b0[1] + b0[3]) / 2.0)
+        c1 = ((b1[0] + b1[2]) / 2.0, (b1[1] + b1[3]) / 2.0)
+        if math.hypot(c1[0] - c0[0], c1[1] - c0[1]) > 340.0:
+            continue
+        m0, m1 = ball_m[p0], ball_m[p1]
+        both_m = np.all(np.isfinite(m0)) and np.all(np.isfinite(m1))
+        if both_m and np.hypot(m1[0] - m0[0], m1[1] - m0[1]) / (gap * dt) > 45.0:
+            continue
+        for k in range(p0 + 1, p1):
+            alpha = (k - p0) / gap
+            fk = frames_idx[k]
+            ball_px[fk] = [round(b0[j] + alpha * (b1[j] - b0[j]), 1) for j in range(4)]
+            if both_m:
+                ball_m[k] = m0 + alpha * (m1 - m0)
+
+    # Trace au sol des ballons levés et des trous de détection (ballon roulant flou) :
+    # entre deux positions au sol, le déplacement horizontal d'un ballon est une
+    # droite à vitesse quasi constante. On comble jusqu'à 4 s, vitesse plausible.
+    fill_ball_ground_track(ball_m, dt)
 
     players_m = {t: local_pos[t] for t in sides}
+    # Positions publiées dans la frise : joueurs A/B + arbitres (jamais « hors »).
+    xy_tracks = {t: local_pos[t] for t, (g, _c) in teams.items()
+                 if t in local_pos and (g in TEAM_LABELS or g == "autres")}
     events: list[dict[str, Any]] = []
     segments: list[Any] = []
     if mf is not None and players_m:
-        carrier = carrier_series(ball_m, players_m)
+        carrier = carrier_series(ball_m, players_m, max_dist_m=3.2, dt=dt)
+        # Comble les micro-coupures de porteur de 1-2 images (dribble ou occultation brève).
+        for idx in range(1, len(carrier) - 1):
+            if carrier[idx] == NO_CARRIER and carrier[idx - 1] != NO_CARRIER:
+                nxt = next((j for j in range(idx + 1, min(len(carrier), idx + 3)) if carrier[j] != NO_CARRIER), None)
+                if nxt is not None and carrier[nxt] == carrier[idx - 1]:
+                    carrier[idx:nxt] = carrier[idx - 1]
         segments = possession_segments(carrier, sides, dt)
         for e in detect_passes(carrier, sides, ball_m, dt):
             events.append(_event_dict(e))
@@ -323,11 +614,18 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         for e in detect_goals(ball_m, carrier, sides, dt, mf.length_m, mf.width_m,
                               audio_peaks_s=list(audio_peaks_s or [])):
             events.append(_event_dict(e))
+        # Lot 5E : corners, touches, sorties de but (trajectoire du ballon au sol).
+        for e in detect_restarts(ball_m, carrier, sides, players_m, dt, mf.length_m, mf.width_m):
+            events.append(_event_dict(e))
     else:
         carrier = np.full(n, NO_CARRIER)
     # Les horodatages d'events.py partent de l'indice 0 de la frise : on les
     # recale sur le temps vidéo de l'image analysée correspondante.
-    t0_ms = frames_idx[0] / fps * 1000.0 if frames_idx else 0.0
+    t0_ms = (
+        float(frame_times_ms[frames_idx[0]])
+        if frames_idx and frame_times_ms and frames_idx[0] in frame_times_ms
+        else (frames_idx[0] / fps * 1000.0 if frames_idx else 0.0)
+    )
     for e in events:
         e["t_ms"] = int(e["t_ms"] + t0_ms)
     events.sort(key=lambda e: e["t_ms"])
@@ -349,13 +647,16 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         "tracks_in_match": len(local_pos),
         "indicative": indicative,
         "confidence": base_conf,
-        "notes": [
-            "Équipes devinées à la couleur des maillots : à valider dans le lecteur.",
-            "Ballon supposé au sol : un ballon en l'air est mal placé.",
-            "Pas de changement de côté supposé pendant la vidéo.",
-        ] + (["Calibration < 60 % du temps ou pistes courtes : chiffres indicatifs."]
-             if indicative else []),
+        "notes": [],
     }
+    if result.tracks:
+        quality["notes"].append("Équipes estimées à la couleur des maillots. Vérifie-les dans le lecteur.")
+    else:
+        quality["notes"].append("Aucune trajectoire de joueur confirmée. Les statistiques individuelles ne sont pas mesurables.")
+    if calibrated_rate:
+        quality["notes"].append("Le calcul projette le ballon au sol et suppose que les équipes gardent le même côté.")
+    if indicative:
+        quality["notes"].append("Calibration inférieure à 60 % du temps ou pistes trop courtes. Les chiffres disponibles sont indicatifs.")
     if mf is None:
         quality["notes"].append("Sans terrain loué délimité : distances, passes et tirs non mesurables.")
 
@@ -382,6 +683,9 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             "passes_failed": sum(1 for e in team_events if e["type"] == "pass_failed"),
             "shots": sum(1 for e in team_events if e["type"] == "shot"),
             "goals": sum(1 for e in team_events if e["type"] == "goal"),
+            "corners": sum(1 for e in team_events if e["type"] == "corner"),
+            "throw_ins": sum(1 for e in team_events if e["type"] == "throw_in"),
+            "goal_kicks": sum(1 for e in team_events if e["type"] == "goal_kick"),
             "xg": round(sum(e.get("xg") or 0.0 for e in team_events if e["type"] == "shot"), 2),
             "distance_m": round(dist, 1) if mf is not None else None,
             "heatmap": _heat(all_pts, mf.length_m, mf.width_m) if mf is not None else None,
@@ -400,7 +704,8 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         mine = [e for e in events if e.get("track_id") == tid]
         players.append({
             "track_id": tid, "name": (names or {}).get(tid, f"Piste {tid}"),
-            "team": team, "team_confidence": conf, "team_source": team_source.get(tid),
+            "team": team, "role": roles.get(tid, "player"),
+            "team_confidence": conf, "team_source": team_source.get(tid),
             "seconds": round(seconds, 1),
             "distance_m": round(mv.distance_m, 1) if mv else None,
             "top_speed_kmh": round(mv.top_speed_kmh, 1) if mv else None,
@@ -424,12 +729,15 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     timeline = []
     for k, f in enumerate(frames_idx):
         fc = calib.frames.get(f) if calib is not None else None
+        t_ms = int(frame_times_ms[f]) if frame_times_ms and f in frame_times_ms else int(f / fps * 1000)
         timeline.append({
-            "f": f, "t_ms": int(f / fps * 1000),
+            "f": f, "t_ms": t_ms,
             "boxes": by_frame.get(f, []),
             "ball": ball_px.get(f),
             "ball_m": _round_xy(ball_m[k]),
-            "xy": {str(t): _round_xy(p[k]) for t, p in players_m.items()
+            "ball_air": bool(air.get(f, False)),
+            # Lot 5C : arbitres et arbitres de touche aussi, pour la vue 2D.
+            "xy": {str(t): _round_xy(p[k]) for t, p in xy_tracks.items()
                    if np.all(np.isfinite(p[k]))},
             "carrier": int(carrier[k]) if k < len(carrier) else NO_CARRIER,
             "calibrated": bool(fc.calibrated) if fc is not None else False,
@@ -446,11 +754,12 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
 
     return {
         "version": 1,
-        "meta": {"fps": fps, "step_fps": step_fps, "width": width, "height": height,
+        # events_version 2 (Lot 5E) : corners, touches et sorties de but produits ici.
+        "meta": {"fps": fps, "step_fps": step_fps, "width": width, "height": height, "events_version": 2,
                  "length_m": mf.length_m if mf else None,
                  "width_m": mf.width_m if mf else None},
         "quality": quality,
-        "teams": {str(t): {"team": g, "confidence": c, "source": team_source.get(t)}
+        "teams": {str(t): {"team": g, "role": roles.get(t, "player"), "confidence": c, "source": team_source.get(t)}
                   for t, (g, c) in teams.items()},
         "team_stats": team_stats,
         "players": players,
@@ -461,3 +770,47 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         "timeline": timeline,
         "template_local": template,
     }
+
+
+def is_ball_aerial(last_ground: tuple[float, np.ndarray] | None, current: tuple[float, np.ndarray],
+                   *, in_pitch: bool) -> bool:
+    """Le pied de la boîte projeté au sol trahit un ballon levé.
+
+    Un ballon en l'air est projeté loin derrière sa vraie position : le saut au sol
+    devient impossible (> 42 m/s, ~150 km/h), ou il « sort » du terrain une seconde
+    après y avoir roulé.
+    """
+    if last_ground is None:
+        return False
+    dt_s = current[0] - last_ground[0]
+    if not 0 < dt_s <= 3.0:
+        return False
+    jump = float(np.hypot(current[1][0] - last_ground[1][0], current[1][1] - last_ground[1][1]))
+    if jump / max(1e-3, dt_s) > 42.0:
+        return True
+    return not in_pitch and dt_s <= 1.0
+
+
+def fill_ball_ground_track(ball_m: np.ndarray, dt: float, max_seconds: float = 4.0,
+                           max_speed: float = 38.0) -> int:
+    """Comble la trace au sol du ballon entre deux positions sûres.
+
+    Entre un départ et une retombée (ou un trou de détection d'un ballon roulant
+    flou), le déplacement horizontal est une droite à vitesse quasi constante.
+    Renvoie le nombre d'images comblées. Modifie `ball_m` en place.
+    """
+    n = len(ball_m)
+    known = [k for k in range(n) if np.all(np.isfinite(ball_m[k]))]
+    max_gap = max(2, round(max_seconds / max(1e-6, dt)))
+    filled = 0
+    for p0, p1 in pairwise(known):
+        gap = p1 - p0
+        if not 2 <= gap <= max_gap:
+            continue
+        m0, m1 = ball_m[p0].copy(), ball_m[p1].copy()
+        if np.hypot(m1[0] - m0[0], m1[1] - m0[1]) / (gap * dt) > max_speed:
+            continue
+        for k in range(p0 + 1, p1):
+            ball_m[k] = m0 + (k - p0) / gap * (m1 - m0)
+            filled += 1
+    return filled

@@ -117,6 +117,7 @@ async function createUser(email: string, displayName: string): Promise<string> {
 }
 
 beforeAll(async () => {
+  if (!envReady) return
   // --- Comptes de test (le déclencheur handle_new_user crée les profils).
   for (const r of ROLES) ids[r] = await createUser(EMAILS[r], `Test ${r} ${RUN}`)
   await admin.from('profiles').update({ birth_year: new Date().getFullYear() - 15 }).eq('id', ids.minor)
@@ -235,6 +236,7 @@ beforeAll(async () => {
 }, 180_000)
 
 afterAll(async () => {
+  if (!envReady) return
   // Nettoyage dans l'ordre des dépendances.
   await admin.from('invitations').delete().in('created_by', [ids.owner, ids.organizer])
   await admin.from('admin_sessions').delete().eq('profile_id', ids.superadmin)
@@ -528,6 +530,7 @@ describeDb('D-13 · signature des segments privés', () => {
   let path: string | undefined
 
   beforeAll(async () => {
+  if (!envReady) return
     const { error: membershipError } = await admin.from('org_members').insert({
       org_id: fx.org, profile_id: ids.orgadmin, role: 'admin',
     })
@@ -577,6 +580,7 @@ describeDb('D-13 · signature des segments privés', () => {
   }, T)
 
   afterAll(async () => {
+  if (!envReady) return
     if (path) {
       const { error } = await admin.storage.from('segments').remove([path])
       if (error) throw error
@@ -611,5 +615,40 @@ describeDb('D-13 · signature des segments privés', () => {
     const result = await clients[role].storage.from('segments').createSignedUrl(path!, 3_600)
     expect(Boolean(result.error)).toBe(true)
     expect(Boolean(result.data?.signedUrl)).toBe(false)
+  }, T)
+})
+
+describeDb('0025 · Fermeture usurpation tuteur légal', () => {
+  test("un tiers authentifié ne peut plus s'auto-déclarer tuteur d'un mineur", async () => {
+    const { error } = await clients.coach
+      .from('profile_guardians')
+      .insert({ profile_id: ids.minor, guardian_id: ids.coach })
+    expect(error).not.toBeNull()
+    expect(error!.code).toBe('42501')
+
+    const { data: leakedProfile } = await clients.coach
+      .from('profiles')
+      .select('id, phone')
+      .eq('id', ids.minor)
+    expect(leakedProfile).toEqual([])
+  }, T)
+
+  test('le lien tuteur passe par invitation signée créée par le titulaire du profil', async () => {
+    const bad = await clients.invitee.rpc('accept_guardian_invitation', { p_token: 'jeton-invalide' })
+    expect(bad.error).not.toBeNull()
+
+    const { data: invRows, error: invErr } = await clients.minor.rpc('create_guardian_invitation', { p_ttl_hours: 24 })
+    expect(invErr).toBeNull()
+    const token = (invRows as Array<{ token: string }>)?.[0]?.token
+    expect(typeof token).toBe('string')
+
+    const { data: acceptedProfileId, error: accErr } = await clients.invitee.rpc('accept_guardian_invitation', {
+      p_token: token,
+    })
+    expect(accErr).toBeNull()
+    expect(acceptedProfileId).toBe(ids.minor)
+
+    await admin.from('profile_guardians').delete().eq('profile_id', ids.minor).eq('guardian_id', ids.invitee)
+    await admin.from('guardian_invitations').delete().eq('profile_id', ids.minor)
   }, T)
 })

@@ -17,7 +17,7 @@ export function PlanCard({ plan, billing = "monthly" }: { plan: Plan; billing?: 
   return (
     <article
       data-reveal
-      className={cn("glass relative flex h-full flex-col rounded-3xl p-6", plan.featured && "shadow-glow ring-2 ring-primary/70")}
+      className={cn("panel-card relative flex h-full flex-col rounded-3xl p-6", plan.featured && "ring-2 ring-primary")}
     >
       {plan.featured ? (
         <p className="absolute -top-3 left-6 rounded-full bg-gold px-3 py-1 text-xs font-bold text-primary-foreground">
@@ -58,7 +58,10 @@ export function PlanCard({ plan, billing = "monthly" }: { plan: Plan; billing?: 
         variant={plan.featured ? "default" : "outline"}
         className={cn(pill, "mt-7 w-full", !plan.featured && "bg-transparent")}
       >
-        <Link to="/login">{t.pricing.cta}</Link>
+        {/* CTA nommé par offre + ?offre= pour mesurer l'intention (audit CRO). */}
+        <Link to={`/login?offre=${plan.id}`}>
+          {plan.kind === "quote" ? t.pricing.ctaQuote : plan.kind === "free" ? t.pricing.ctaFree : `${t.pricing.cta} ${copy.name}`}
+        </Link>
       </Button>
     </article>
   );

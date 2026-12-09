@@ -13,6 +13,7 @@
 
 export type Side = 'A' | 'B'
 export type TeamLabel = 'A' | 'B' | 'autres' | 'hors' | 'inconnu'
+export type ActorRole = 'player' | 'goalkeeper' | 'referee' | 'assistant_referee'
 
 export interface AnalysisEvent {
   t_ms: number
@@ -44,6 +45,7 @@ export interface PlayerStats {
   track_id: number
   name: string
   team: TeamLabel
+  role?: ActorRole
   team_confidence: number
   team_source: string | null
   seconds: number
@@ -59,6 +61,8 @@ export interface PlayerStats {
 
 export interface AnalysisQuality {
   calibrated_rate: number
+  ball_visibility?: number
+  ball_ground_rate?: number
   calibration_method: string | null
   track_median_frames: number
   tracks_in_match: number
@@ -69,9 +73,10 @@ export interface AnalysisQuality {
 
 export interface AnalysisMeta {
   schema: 1
-  meta: { fps: number; width: number; height: number; length_m: number | null; width_m: number | null }
+  /** events_version ≥ 2 (Lot 5E) : le worker publie corners, touches et sorties de but. */
+  meta: { fps: number; width: number; height: number; length_m: number | null; width_m: number | null; events_version?: number }
   quality: AnalysisQuality
-  teams: Record<string, { team: TeamLabel; confidence: number; source: string | null }>
+  teams: Record<string, { team: TeamLabel; role?: ActorRole; confidence: number; source: string | null }>
   team_stats: Partial<Record<Side, TeamStats>>
   players: PlayerStats[]
   events: AnalysisEvent[]
@@ -87,6 +92,8 @@ export interface TimelineRow {
   b?: [number, number, number, number, number, TeamLabel][]
   o?: [number, number, number, number]
   om?: [number, number]
+  /** Ballon en l'air : `om` est alors sa trace au sol reconstruite. */
+  oa?: 1
   p?: Record<string, [number, number]>
   k?: number
 }
@@ -112,6 +119,28 @@ export function fmtTime(ms: number): string {
 export function fmtValue(v: number | string | null | undefined, unit?: string): string {
   if (v === null || v === undefined) return 'non mesurable'
   return `${v}${unit ? ` ${unit}` : ''}`
+}
+
+/** Garde visibles les très faibles taux sans les arrondir à zéro (parité Studio). */
+export function fmtPercent(value: number): string {
+  if (value > 0 && value < 0.001) return 'moins de 0,1 %'
+  return new Intl.NumberFormat('fr-FR', { style: 'percent', maximumFractionDigits: 1 }).format(value)
+}
+
+/** Seuils de couverture honnêtes (terrain >= 60 %, ballon au sol >= 40 %). */
+export function metaCoverage(meta: AnalysisMeta): {
+  terrain: number
+  ball: number | null
+  ballGround: number | null
+  groundMetrics: boolean
+  ballMetrics: boolean
+} {
+  const terrain = Number(meta.quality.calibrated_rate || 0)
+  const ball = typeof meta.quality.ball_visibility === 'number' ? meta.quality.ball_visibility : null
+  const ballGround = typeof meta.quality.ball_ground_rate === 'number' ? meta.quality.ball_ground_rate : null
+  const groundMetrics = terrain >= 0.6
+  const ballMetrics = groundMetrics && (ballGround === null || ballGround >= 0.4)
+  return { terrain, ball, ballGround, groundMetrics, ballMetrics }
 }
 
 /** Indice de l'image la plus proche avant ou à tMs ; -1 si aucune. */
@@ -220,4 +249,53 @@ export function calibLabel(m: string | null | undefined): string {
 
 export const EVENT_NAMES: Record<string, string> = {
   pass: 'Passe', pass_failed: 'Passe perdue', shot: 'Tir', goal: 'But', pic_sonore: 'Pic sonore',
+  corner: 'Corner', throw_in: 'Touche', goal_kick: 'Sortie de but',
+}
+
+/**
+ * Interpole linéairement les boîtes vidéo (joueurs + ballon) et les coordonnées 2D
+ * entre deux images analysées afin de garder le suivi calé sur la vidéo à 60 FPS.
+ */
+export function interpolateTimelineRow(rows: TimelineRow[], tMs: number): TimelineRow | null {
+  const k = frameAt(rows, tMs)
+  if (k < 0) return null
+  const r0 = rows[k]
+  if (tMs - r0.t >= 450) return null
+  const r1 = rows[k + 1]
+  if (!r1 || r1.t <= r0.t || r1.t - r0.t > 1000) return r0
+  const alpha = Math.max(0, Math.min(1, (tMs - r0.t) / (r1.t - r0.t)))
+  const nextById = new Map<number, [number, number, number, number, number, string]>()
+  for (const box of r1.b ?? []) nextById.set(box[0], box)
+  const b: TimelineRow['b'] = (r0.b ?? []).map((box0) => {
+    const box1 = nextById.get(box0[0])
+    if (!box1) return box0
+    return [
+      box0[0],
+      box0[1] + (box1[1] - box0[1]) * alpha,
+      box0[2] + (box1[2] - box0[2]) * alpha,
+      box0[3] + (box1[3] - box0[3]) * alpha,
+      box0[4] + (box1[4] - box0[4]) * alpha,
+      box0[5],
+    ]
+  })
+  const o: [number, number, number, number] | undefined = r0.o && r1.o
+    ? [
+        r0.o[0] + (r1.o[0] - r0.o[0]) * alpha,
+        r0.o[1] + (r1.o[1] - r0.o[1]) * alpha,
+        r0.o[2] + (r1.o[2] - r0.o[2]) * alpha,
+        r0.o[3] + (r1.o[3] - r0.o[3]) * alpha,
+      ]
+    : r0.o
+  if (!r0.c || !r1.c) return { ...r0, b, o }
+  const p: Record<string, [number, number]> = {}
+  for (const [tid, pos0] of Object.entries(r0.p ?? {})) {
+    const pos1 = r1.p?.[tid]
+    p[tid] = pos1
+      ? [pos0[0] + (pos1[0] - pos0[0]) * alpha, pos0[1] + (pos1[1] - pos0[1]) * alpha]
+      : pos0
+  }
+  const om: [number, number] | undefined = r0.om && r1.om
+    ? [r0.om[0] + (r1.om[0] - r0.om[0]) * alpha, r0.om[1] + (r1.om[1] - r0.om[1]) * alpha]
+    : r0.om
+  return { ...r0, b, o, p, om }
 }

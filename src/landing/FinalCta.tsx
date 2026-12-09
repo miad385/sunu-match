@@ -16,12 +16,12 @@ export function FinalCta() {
 
   return (
     <section ref={root} aria-labelledby="cta-title" className="shell py-20 lg:py-28">
-      <div data-reveal className="glass relative isolate overflow-hidden rounded-3xl px-6 py-14 text-center shadow-glow sm:px-12 sm:py-20">
-        <PitchLines className="text-primary/15" />
-        <h2 id="cta-title" className="text-4xl font-extrabold sm:text-6xl">
+      <div className="relative isolate overflow-hidden rounded-3xl bg-slate-950 px-6 py-14 text-center text-white shadow-xl sm:px-12 sm:py-20">
+        <PitchLines className="text-white/10" />
+        <h2 id="cta-title" className="text-4xl font-extrabold text-white sm:text-6xl">
           {t.cta.title}
         </h2>
-        <p className="mx-auto mt-4 max-w-xl text-base text-muted-foreground sm:text-lg">{t.cta.text}</p>
+        <p className="mx-auto mt-4 max-w-xl text-base text-slate-300 sm:text-lg">{t.cta.text}</p>
         <Button asChild className={cn(pill, "mt-8 h-12 px-8 text-base")}>
           <Link to="/login">
             {t.cta.button}

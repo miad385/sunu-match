@@ -3,17 +3,27 @@ const landingColor = (name) => ({ opacityValue }) => opacityValue === undefined
   ? `var(--${name})`
   : `color-mix(in oklab, var(--${name}) calc(${opacityValue} * 100%), transparent)`
 
+// Couleur de thème : triplet RVB dans une variable CSS, compatible avec les opacités.
+const themeColor = (name) => `rgb(var(--sm-${name}) / <alpha-value>)`
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        night: '#0a0f0d',
-        card: '#121a16',
-        line: '#1f2b24',
+        // Lot 6A : couleurs de l'app pilotées par thème (clair / sombre / automatique).
+        // Valeurs dans src/index.css ; l'opacité Tailwind reste disponible (text-ink/70).
+        night: themeColor('night'),
+        card: themeColor('card'),
+        line: themeColor('line'),
+        ink: themeColor('ink'),
+        ok: themeColor('ok'),
+        warn: themeColor('warn'),
+        bad: themeColor('bad'),
+        info: themeColor('info'),
+        teranga: themeColor('teranga'),
         pitch: '#0b7a3b',
-        teranga: '#f2b01e',
         alert: '#e5484d',
         'background': landingColor('background'),
         'foreground': landingColor('foreground'),

@@ -375,3 +375,283 @@ def test_work_once_gpu_sans_carte_repli_c8(video: Path, monkeypatch: pytest.Monk
     assert captured["venue_map"] is None
     assert captured["landmarks"] is None
     assert captured["match_format"] is None
+
+
+def test_cadence_reelle_et_image_non_recalee(tmp_path: Path) -> None:
+    """sample_fps reflète fps/stride (12,5 i/s à 25 i/s avec step_fps=10) et
+    write_control_images n'hérite pas d'une projection distante sur une image non recalée."""
+    import cv2
+    import numpy as np
+
+    from eav.calibration import CalibrationResult, FrameCalibration, HomographyProjection, VenueMap
+
+    clip = tmp_path / "clip.mp4"
+    writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (160, 90))
+    for _ in range(25):
+        writer.write(np.full((90, 160, 3), (30, 110, 30), dtype=np.uint8))
+    writer.release()
+
+    result = run_detect(clip, tmp_path / "out", detector=FakeDetector(), step_fps=10.0)
+    assert result.summary["requested_sample_fps"] == 10.0
+    assert result.summary["sample_fps"] == pytest.approx(12.5)
+
+    vm = VenueMap(105.0, 68.0, "full_11", pitch_polygon_m=[(0.0, 0.0), (68.0, 0.0), (68.0, 105.0), (0.0, 105.0)])
+    proj = HomographyProjection(np.eye(3))
+    calib = CalibrationResult(frames={
+        0: FrameCalibration(0, proj, 0.9, 1.0, True, "reperes"),
+        12: FrameCalibration(12, None, 0.0, float("nan"), False, "aucun"),
+    })
+    blank = np.zeros((90, 160, 3), dtype=np.uint8)
+    ctrl_dir = tmp_path / "ctrl"
+    ctrl_dir.mkdir()
+    paths = detect_worker.write_control_images(
+        {12: blank}, ctrl_dir, None, None, None, [], [], [], stride=2, calib=calib, venue_map=vm,
+    )
+    rendered = cv2.imread(str(paths[0]))
+    assert rendered is not None
+    # L'avertissement orange « image non recalee » est dessiné en haut (y < 40), aucun gabarit en bas.
+    assert np.any(rendered[:40, :, 2] > 180)
+    assert np.all(rendered[40:, :, :] < 20)
+
+
+def test_split_by_membership_apparie_boites_lissees_par_iou() -> None:
+    """ByteTrack renvoie des boîtes float32 légèrement lissées : _split_by_membership
+    doit exclure les détections hors match même sans égalité exacte des flottants."""
+    from eav.calibration import MembershipResult
+    from eav.detect import Detection
+    from eav.track import Track
+
+    d_in = Detection(0, "player", 0.9, 10.0, 10.0, 30.0, 60.0)
+    d_out = Detection(0, "player", 0.9, 100.0, 10.0, 120.0, 60.0)
+    tracks = [
+        Track(track_id=1, frames=[0], boxes=[(10.4, 10.2, 30.3, 60.1)], last_seen=0),
+        Track(track_id=2, frames=[0], boxes=[(100.5, 9.8, 120.2, 59.9)], last_seen=0),
+    ]
+    mem = MembershipResult(in_match={1: [True], 2: [False]})
+    kept, excluded = detect_worker._split_by_membership([d_in, d_out], tracks, mem)
+    assert kept == [d_in] and excluded == [d_out]
+
+
+def test_source_detector_reprend_le_ballon_sur_tuile_ciblee(video: Path) -> None:
+    """Lorsque le ballon disparaît 1 image, SourceDetector le cherche sur une tuile
+    prédite avec seuil 0,22 et restaure le seuil initial ensuite."""
+    import numpy as np
+
+    from eav.detect import SourceDetector
+
+    class _StubDet:
+        def __init__(self) -> None:
+            self.conf = 0.35
+            self.confs_seen: list[float] = []
+
+        def infer_batch(self, frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            self.confs_seen.append(float(self.conf))
+            _h, w = frames[0].shape[:2]
+            idx = indices[0]
+            # Image 0 pleine taille : joueurs + ballon ; image 1 : détecte ballon uniquement sur tuile (< pleine largeur)
+            out = [Detection(idx, "player", 0.9, 10, 10, 30, 50)]
+            if idx == 0 or w < 160:
+                out.append(Detection(idx, "ball", 0.28, 30, 30, 38, 38))
+            return out
+
+    inner = _StubDet()
+    sd = SourceDetector(inner, video, proxy_fps=25.0, tiled=True)
+    try:
+        frame = np.zeros((90, 160, 3), dtype=np.uint8)
+        d0 = sd.infer_batch([frame], [0])
+        assert any(d.cls == "ball" for d in d0)
+        d1 = sd.infer_batch([frame], [1])
+        assert any(d.cls == "ball" for d in d1)
+        # Lot 4A : seuil de la passe ciblée abaissé à 0,16 (ballon lointain en 180°).
+        assert 0.16 in inner.confs_seen
+        assert inner.conf == pytest.approx(0.35)
+    finally:
+        sd.close()
+
+
+def test_panoramic_strips_et_dedup_sur_4k(tmp_path: Path) -> None:
+    """Un flux panoramique (>= 2.1x ratio) est découpé en 3 bandes horizontales avec chevauchement."""
+    import cv2
+    import numpy as np
+
+    from eav.detect import SourceDetector, panoramic_strips
+
+    strips = panoramic_strips(4096, 1080)
+    assert len(strips) == 3
+    assert strips[0][0] == 0
+    assert strips[-1][2] == 4096
+    assert strips[0][2] > strips[1][0]  # chevauchement effectif
+
+    pano_vid = tmp_path / "pano.mp4"
+    writer = cv2.VideoWriter(str(pano_vid), cv2.VideoWriter_fourcc(*"mp4v"), 25.0, (1280, 360))
+    for _ in range(3):
+        writer.write(np.zeros((360, 1280, 3), dtype=np.uint8))
+    writer.release()
+
+    class _PanoStub:
+        def __init__(self) -> None:
+            self.conf = 0.35
+            self.calls = 0
+
+        def infer_batch(self, frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            self.calls += len(frames)
+            return [Detection(indices[0], "player", 0.9, 10, 10, 40, 80)]
+
+    inner = _PanoStub()
+    sd = SourceDetector(inner, pano_vid, proxy_fps=25.0, tiled=True)
+    try:
+        proxy = np.zeros((360, 1280, 3), dtype=np.uint8)
+        dets = sd.infer_batch([proxy], [0])
+        assert inner.calls >= 3  # 3 bandes panoramiques évaluées
+        assert any(d.cls == "player" for d in dets)
+    finally:
+        sd.close()
+
+
+
+def test_reprise_detect_checkpoint_saute_les_frames_deja_traitees(tmp_path: Path) -> None:
+    """detect_checkpoint.json permet de reprendre l'analyse sans ré-inférer les frames déjà sauvées."""
+    import cv2
+    import numpy as np
+
+    vid = tmp_path / "resume.mp4"
+    writer = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 90))
+    for _ in range(10):
+        writer.write(np.zeros((90, 160, 3), dtype=np.uint8))
+    writer.release()
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    ckpt = {
+        "proxy": "resume.mp4",
+        "stride": 1,
+        "last_index": 5,
+        "detections": [[2, "ball", 0.9, 10.0, 10.0, 18.0, 18.0]],
+    }
+    (out_dir / "detect_checkpoint.json").write_text(json.dumps(ckpt), encoding="utf-8")
+
+    class _ResumeDet:
+        def __init__(self) -> None:
+            self.seen: list[int] = []
+
+        def infer_batch(self, _frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            self.seen.extend(indices)
+            return [Detection(idx, "ball", 0.85, 12.0, 12.0, 20.0, 20.0) for idx in indices]
+
+    import pyarrow.parquet as pq
+
+    det = _ResumeDet()
+    res = run_detect(vid, out_dir, detector=det, step_fps=10.0, pitch=None)
+    assert det.seen and all(idx > 5 for idx in det.seen)
+    assert not (out_dir / "detect_checkpoint.json").exists()
+    table = pq.read_table(res.detections_path)
+    frames_written = sorted(set(table["frame"].to_pylist()))
+    assert 2 in frames_written and all(idx in frames_written for idx in det.seen)
+
+
+def test_interruption_sauve_checkpoint_immediat(tmp_path: Path) -> None:
+    """Une interruption en cours de détection écrit aussitôt detect_checkpoint.json."""
+    import cv2
+    import numpy as np
+
+    vid = tmp_path / "pause_ckpt.mp4"
+    writer = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 90))
+    for _ in range(8):
+        writer.write(np.zeros((90, 160, 3), dtype=np.uint8))
+    writer.release()
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    class _InterruptDet:
+        def infer_batch(self, _frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            return [Detection(idx, "ball", 0.9, 10.0, 10.0, 18.0, 18.0) for idx in indices]
+
+    def stop_after_first_batch(frac: float, _msg: str) -> None:
+        if frac > 0.0:
+            raise RuntimeError("interrompu")
+
+    with pytest.raises(RuntimeError, match="interrompu"):
+        run_detect(vid, out_dir, detector=_InterruptDet(), step_fps=10.0, pitch=None, on_progress=stop_after_first_batch)
+
+    ckpt_file = out_dir / "detect_checkpoint.json"
+    assert ckpt_file.is_file()
+    saved = json.loads(ckpt_file.read_text(encoding="utf-8"))
+    assert saved["last_index"] == 3 and len(saved["detections"]) == 4
+
+
+def test_budget_de_temps_met_en_pause_puis_reprend_a_l_identique(tmp_path: Path) -> None:
+    """Match long (#634) : au budget atteint, pause propre + point de reprise ; la reprise
+    termine sans ré-inférer et donne les mêmes détections qu'une passe continue."""
+    import cv2
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    from eav.detect_worker import DetectionPaused
+
+    vid = tmp_path / "long.mp4"
+    writer = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 90))
+    for _ in range(24):
+        writer.write(np.zeros((90, 160, 3), dtype=np.uint8))
+    writer.release()
+
+    class _Det:
+        def __init__(self) -> None:
+            self.seen: list[int] = []
+            self.state: dict = {}
+
+        def infer_batch(self, _frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            self.seen.extend(indices)
+            return [Detection(i, "ball", 0.9, 10.0 + i, 10.0, 18.0 + i, 18.0) for i in indices]
+
+        def checkpoint_state(self) -> dict:
+            return {"vu": len(self.seen)}
+
+        def restore_state(self, state: dict) -> None:
+            self.state = state
+
+    sent: list[Path] = []
+    first = _Det()
+    out = tmp_path / "out"
+    with pytest.raises(DetectionPaused) as pause:
+        run_detect(vid, out, detector=first, step_fps=10.0, pitch=None,
+                   deadline=0.0, on_checkpoint=sent.append)
+    assert pause.value.last_index == 3 and first.seen == [0, 1, 2, 3]
+    assert sent and sent[-1].is_file()
+    saved = json.loads(sent[-1].read_text(encoding="utf-8"))
+    assert saved["detector_state"] == {"vu": 4}
+
+    second = _Det()
+    res = run_detect(vid, out, detector=second, step_fps=10.0, pitch=None)
+    assert second.state == {"vu": 4}
+    assert second.seen and min(second.seen) == 4
+    resumed = sorted(set(pq.read_table(res.detections_path)["frame"].to_pylist()))
+
+    continuous = run_detect(vid, tmp_path / "ref", detector=_Det(), step_fps=10.0, pitch=None)
+    assert resumed == sorted(set(pq.read_table(continuous.detections_path)["frame"].to_pylist()))
+
+
+def test_point_de_reprise_periodique_confie_a_l_envoi(tmp_path: Path) -> None:
+    """Le point de reprise part sur R2 à intervalle de temps, sans arrêter l'analyse."""
+    import cv2
+    import numpy as np
+
+    vid = tmp_path / "periodique.mp4"
+    writer = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 90))
+    for _ in range(12):
+        writer.write(np.zeros((90, 160, 3), dtype=np.uint8))
+    writer.release()
+
+    class _Det:
+        def infer_batch(self, _frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            return []
+
+    sent: list[int] = []
+
+    def boom(path: Path) -> None:
+        sent.append(json.loads(path.read_text(encoding="utf-8"))["last_index"])
+        raise OSError("réseau coupé")  # un envoi raté ne doit pas arrêter l'analyse
+
+    run_detect(vid, tmp_path / "out", detector=_Det(), step_fps=10.0, pitch=None,
+               checkpoint_every_s=0.0, on_checkpoint=boom)
+    assert sent[:2] == [3, 7]

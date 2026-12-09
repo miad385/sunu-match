@@ -5,6 +5,11 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  VITE_ENABLE_LOCAL_ADMIN = "false"
+  VITE_ENABLE_TOURNAMENTS_UI = "false"
+  VITE_ENABLE_RECRUITING = "false"
+  VITE_ENABLE_SUPPORTERS_LIVE = "false"
+  VITE_ENABLE_BILLING_MOMO = "false"
 
 [[redirects]]
   from = "/*"
@@ -19,6 +24,7 @@
     Referrer-Policy = "strict-origin-when-cross-origin"
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
     Permissions-Policy = "camera=(self), microphone=(self), geolocation=(self)"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co https://*.r2.cloudflarestorage.com https://*.googleusercontent.com; media-src 'self' blob: https://*.supabase.co https://*.r2.cloudflarestorage.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.r2.cloudflarestorage.com; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
 [[headers]]
   for = "/assets/*"
@@ -28,5 +34,10 @@
 # Le service worker ne doit jamais être mis en cache
 [[headers]]
   for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/registerSW.js"
   [headers.values]
     Cache-Control = "no-cache"

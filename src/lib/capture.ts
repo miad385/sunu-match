@@ -94,6 +94,7 @@ export class SegmentedRecorder {
   private rotateTimer: number | null = null
   private wakeLock: { release: () => Promise<void> } | null = null
   private stopping = false
+  private final = false
   private pendingStop: Promise<void> = Promise.resolve()
   private pendingSave: Promise<void> = Promise.resolve()
   private readonly segmentMs: number
@@ -103,7 +104,7 @@ export class SegmentedRecorder {
   constructor(opts: SegmentedRecorderOptions) {
     this.opts = opts
     const seconds = Number(import.meta.env.VITE_SEGMENT_SECONDS)
-    this.segmentMs = opts.segmentMs ?? (seconds > 0 && seconds <= 2_147_483 ? seconds * 1000 : 60_000)
+    this.segmentMs = opts.segmentMs ?? (seconds > 0 && seconds <= 2_147_483 ? seconds * 1000 : 30_000)
   }
 
   private setState(s: RecorderState) {
@@ -130,7 +131,7 @@ export class SegmentedRecorder {
   private onVisibility = () => {
     // L'onglet passe en arrière-plan (appel entrant, écran verrouillé) :
     // on clôture proprement le segment en cours pour ne rien perdre.
-    if (document.hidden && this.state === 'recording') this.rotate()
+    if (document.hidden && (this.state === 'recording' || this.state === 'rotating')) void this.stop(false)
   }
 
   private startSegment() {
@@ -170,7 +171,7 @@ export class SegmentedRecorder {
           startedAt: this.segmentStart,
           durationMs,
           mimeType: blob.type,
-          final: this.stopping,
+          final: this.final,
         }
         this.pendingSave = this.pendingSave
           .then(() => this.opts.onSegment(segment))
@@ -197,8 +198,10 @@ export class SegmentedRecorder {
     }
   }
 
-  async stop() {
+  /** Ferme le fichier en cours et rend la caméra au système. */
+  async stop(final = true) {
     this.stopping = true
+    this.final = this.final || final
     if (this.rotateTimer) clearTimeout(this.rotateTimer)
     document.removeEventListener('visibilitychange', this.onVisibility)
     if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop()

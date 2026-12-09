@@ -39,7 +39,7 @@ from .calibration import (
     expected_from_format,
 )
 from .capture import CaptureMeasurer, CaptureMetrics, propose_profile, resolve_profile
-from .detect import Detection, Detector, detections_to_table, iter_frames
+from .detect import Detection, Detector, detections_to_table, iter_frames, iter_frames_with_pts
 from .ingest import probe
 from .jobs import JobClient
 from .local_worker import IngestStorage, load_work_settings
@@ -91,6 +91,20 @@ UNSAPPED_SECONDS = 8.0
 BALL_ABOVE_LINE_PX = 60.0
 
 
+class DetectionPaused(RuntimeError):
+    """Budget de temps atteint : la détection s'arrête proprement, point de reprise écrit.
+
+    Le worker RunPod le transforme en résultat « partiel » ; la tâche suivante
+    reprend au même endroit au lieu de tout recalculer (matchs de 90 minutes).
+    """
+
+    def __init__(self, checkpoint: Path, last_index: int, total_frames: int) -> None:
+        super().__init__(f"Pause à l'image {last_index}/{total_frames}")
+        self.checkpoint = checkpoint
+        self.last_index = last_index
+        self.total_frames = total_frames
+
+
 class DetectionJobError(RuntimeError):
     """Motif sans secret que l'utilisateur peut lire."""
 
@@ -132,6 +146,7 @@ class DetectResult:
     control_paths: list[Path] = field(default_factory=list)
     calibration: CalibrationResult | None = None
     membership: MembershipResult | None = None
+    frame_times_ms: dict[int, int] = field(default_factory=dict)
 
 
 def _percentile(values: list[float], q: float) -> float:
@@ -358,27 +373,43 @@ def _venue_ball_zone_checker(
     return in_zone
 
 
+def _box_iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    ix1, iy1 = max(a[0], b[0]), max(a[1], b[1])
+    ix2, iy2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    if inter <= 0.0:
+        return 0.0
+    area_a = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1])
+    area_b = max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+    return inter / max(1e-9, area_a + area_b - inter)
+
+
 def _split_by_membership(
     persons: list[Detection],
     tracks: list[Track],
     membership: Any,
 ) -> tuple[list[Detection], list[Detection]]:
     """Répartit les détections selon l'appartenance décidée PAR PISTE
-    (correspondance exacte image + boîte, comme pour le ballon E-039).
-    Une détection non rattachée à une piste est gardée : jamais d'exclusion
-    sans preuve."""
+    (correspondance exacte ou par meilleur recouvrement IoU, car ByteTrack
+    arrondit et lisse les boîtes en float32). Une détection non rattachée
+    à une piste est gardée : jamais d'exclusion sans preuve."""
     by_frame: dict[int, list[Detection]] = {}
     for d in persons:
         by_frame.setdefault(d.frame, []).append(d)
-    flag_by_id: dict[int, bool] = {}
+    best_match: dict[int, tuple[float, bool]] = {}
     for t in tracks:
         flags = membership.in_match.get(t.track_id) or []
         for i, (f, box) in enumerate(zip(t.frames, t.boxes)):
+            flag = bool(flags[i]) if i < len(flags) else True
             for d in by_frame.get(f, []):
-                if (d.x1, d.y1, d.x2, d.y2) == box:
-                    flag_by_id[id(d)] = bool(flags[i]) if i < len(flags) else True
-    kept = [d for d in persons if flag_by_id.get(id(d), True)]
-    excluded = [d for d in persons if not flag_by_id.get(id(d), True)]
+                d_box = (d.x1, d.y1, d.x2, d.y2)
+                iou = 1.0 if d_box == box else _box_iou(d_box, box)
+                if iou >= 0.35:
+                    prev = best_match.get(id(d))
+                    if prev is None or iou > prev[0]:
+                        best_match[id(d)] = (iou, flag)
+    kept = [d for d in persons if best_match.get(id(d), (0.0, True))[1]]
+    excluded = [d for d in persons if not best_match.get(id(d), (0.0, True))[1]]
     return kept, excluded
 
 
@@ -397,6 +428,9 @@ def run_detect(
     sensors: dict | None = None,
     match_format: str | None = None,
     on_progress: Callable[[float, str], None] | None = None,
+    deadline: float | None = None,
+    checkpoint_every_s: float = 600.0,
+    on_checkpoint: Callable[[Path], None] | None = None,
 ) -> DetectResult:
     """Détecte joueurs et ballon sur un proxy local, puis suit les joueurs.
 
@@ -415,6 +449,10 @@ def run_detect(
     deviennent des mètres et l'appartenance est décidée au sol, avec
     hystérésis par piste et replis mesurés (continuité, perspective). Les
     stratégies C8 restent le repli quand aucune carte n'existe.
+
+    Matchs longs : `deadline` (horloge time.monotonic) arrête la détection
+    proprement avec DetectionPaused ; le point de reprise est écrit toutes les
+    `checkpoint_every_s` secondes et confié à `on_checkpoint` (envoi sur R2).
     """
     if not proxy.is_file():
         raise DetectionJobError(f"Proxy introuvable : {proxy}")
@@ -425,6 +463,7 @@ def run_detect(
     info = probe(proxy)
     fps = float(info.fps or 25.0)
     stride = max(1, round(fps / step_fps))
+    sampled_fps = fps / stride
     width, height = int(info.width), int(info.height)
 
     measurer = CaptureMeasurer(width=width, height=height)
@@ -445,7 +484,7 @@ def run_detect(
             far_estimator = FarLineEstimator(
                 pitch.far_line or [], reference_frame, width=width, height=height,
                 snap=pitch.snap,
-                max_unsnapped_frames=max(1, round(UNSAPPED_SECONDS * step_fps)),
+                max_unsnapped_frames=max(1, round(UNSAPPED_SECONDS * sampled_fps)),
                 side_lines=pitch.side_lines,
             )
 
@@ -457,6 +496,7 @@ def run_detect(
         calibrator = Calibrator(
             venue_map, width=width, height=height, fps=fps,
             landmarks=landmarks, sensors=sensors,
+            capture_profile=declared_profile,
         )
     vram_probe = None
     try:
@@ -473,49 +513,126 @@ def run_detect(
     control_targets = [round(total_frames * r) for r in (0.1, 0.5, 0.9)]
     control_frames: dict[int, np.ndarray] = {}
 
+    ckpt_path = out_dir / "detect_checkpoint.json"
+    cached_by_frame: dict[int, list[Detection]] = {}
+    resume_until = -1
+    if ckpt_path.is_file():
+        try:
+            ckpt = json.loads(ckpt_path.read_text(encoding="utf-8"))
+            if ckpt.get("stride") == stride and ckpt.get("proxy") == proxy.name:
+                resume_until = int(ckpt.get("last_index", -1))
+                for row in ckpt.get("detections", []):
+                    d = Detection(int(row[0]), str(row[1]), float(row[2]),
+                                  float(row[3]), float(row[4]), float(row[5]), float(row[6]))
+                    cached_by_frame.setdefault(d.frame, []).append(d)
+                if ckpt.get("detector_state") and hasattr(det, "restore_state"):
+                    det.restore_state(ckpt["detector_state"])
+                LOGGER.info("Reprise détectée depuis la sauvegarde locale jusqu'à l'image %s.", resume_until)
+        except (OSError, ValueError, TypeError, IndexError):
+            cached_by_frame, resume_until = {}, -1
+
+    def save_checkpoint(last_idx: int) -> None:
+        payload = {
+            "proxy": proxy.name,
+            "stride": stride,
+            "last_index": last_idx,
+            "detections": [
+                [d.frame, d.cls, round(d.conf, 4), round(d.x1, 2), round(d.y1, 2), round(d.x2, 2), round(d.y2, 2)]
+                for d in detections
+            ],
+        }
+        if hasattr(det, "checkpoint_state"):
+            payload["detector_state"] = det.checkpoint_state()
+        tmp = ckpt_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        tmp.replace(ckpt_path)
+        if on_checkpoint is not None:
+            try:
+                on_checkpoint(ckpt_path)
+            except Exception:  # noqa: BLE001 — un envoi raté ne doit pas tuer l'analyse
+                LOGGER.warning("Envoi du point de reprise impossible ; nouvel essai au prochain.")
+
     start = time.monotonic()
+    last_ckpt_time = start
     detections: list[Detection] = []
     batch: list[np.ndarray] = []
     batch_indices: list[int] = []
     sampled = 0
+    last_ckpt_idx = resume_until
     first_frame: np.ndarray | None = None
+    frame_times_ms: dict[int, int] = {}
     if on_progress is not None:
         on_progress(0.0, 'Début de la détection')
-    for index, frame in iter_frames(proxy, stride=stride):
-        measurer.add_frame(index, frame)
-        if venue_map is not None and first_frame is None:
-            # C9 / D-31 : la première image analysée sert de surface à la
-            # tâche des repères — le calibrateur y initialise la pose, les
-            # coordonnées touchées par l'utilisateur sont donc exactes.
-            first_frame = frame.copy()
-        if pitch_estimator is not None:
-            pitch_estimator.add_frame(index, frame)
-        if far_estimator is not None:
-            # Les segments blancs déjà calculés par le mesureur (même largeur
-            # de travail) sont réutilisés : un Hough de moins par image.
-            far_estimator.add_frame(index, frame, white_segments=measurer.last_segments)
-        if control_targets and index >= control_targets[0] and len(control_frames) < 3:
-            control_targets.pop(0)
-            # Clé = l'indice réellement ÉCHANTILLONNÉ : détections, géométrie
-            # et annotations sont toutes indexées sur les images lues, pas sur
-            # la cible théorique (qui tombe entre deux images dès stride > 1).
-            control_frames[index] = frame.copy()
-        batch.append(frame)
-        batch_indices.append(index)
-        if len(batch) == 4:
+    try:
+        for index, pts_ms, frame in iter_frames_with_pts(proxy, stride=stride):
+            frame_times_ms[index] = max(0, round(pts_ms))
+            measurer.add_frame(index, frame)
+            if venue_map is not None and first_frame is None:
+                # C9 / D-31 : la première image analysée sert de surface à la
+                # tâche des repères — le calibrateur y initialise la pose, les
+                # coordonnées touchées par l'utilisateur sont donc exactes.
+                first_frame = frame.copy()
+            if pitch_estimator is not None:
+                pitch_estimator.add_frame(index, frame)
+            if far_estimator is not None:
+                # Les segments blancs déjà calculés par le mesureur (même largeur
+                # de travail) sont réutilisés : un Hough de moins par image.
+                far_estimator.add_frame(index, frame, white_segments=measurer.last_segments)
+            if control_targets and index >= control_targets[0] and len(control_frames) < 3:
+                control_targets.pop(0)
+                # Clé = l'indice réellement ÉCHANTILLONNÉ : détections, géométrie
+                # et annotations sont toutes indexées sur les images lues, pas sur
+                # la cible théorique (qui tombe entre deux images dès stride > 1).
+                control_frames[index] = frame.copy()
+            if index <= resume_until:
+                replayed = cached_by_frame.get(index, [])
+                detections.extend(replayed)
+                if calibrator is not None:
+                    _feed_calibrator(calibrator, replayed, [frame], [index])
+                if on_progress is not None and sampled % 16 == 0:
+                    on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Reprise et recalage')
+                sampled += 1
+                continue
+            batch.append(frame)
+            batch_indices.append(index)
+            if len(batch) == 4:
+                if hasattr(det, "set_frame_times"):
+                    det.set_frame_times({idx: frame_times_ms[idx] for idx in batch_indices if idx in frame_times_ms})
+                found = det.infer_batch(batch, batch_indices)
+                detections.extend(found)
+                if calibrator is not None:
+                    _feed_calibrator(calibrator, found, batch, batch_indices)
+                last_ckpt_idx = batch_indices[-1]
+                batch, batch_indices = [], []
+                now = time.monotonic()
+                if deadline is not None and now >= deadline:
+                    save_checkpoint(last_ckpt_idx)
+                    LOGGER.info("Budget de temps atteint à l'image %s/%s : pause et reprise.",
+                                last_ckpt_idx, total_frames)
+                    raise DetectionPaused(ckpt_path, last_ckpt_idx, total_frames)
+                if now - last_ckpt_time >= checkpoint_every_s:
+                    # Toutes les N secondes (et non toutes les 24 images) : sur 90 minutes,
+                    # réécrire le fichier entier à chaque lot coûtait cher.
+                    save_checkpoint(last_ckpt_idx)
+                    last_ckpt_time = now
+                if on_progress is not None:
+                    on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Détection et recalage')
+            sampled += 1
+        if batch:
+            if hasattr(det, "set_frame_times"):
+                det.set_frame_times({idx: frame_times_ms[idx] for idx in batch_indices if idx in frame_times_ms})
             found = det.infer_batch(batch, batch_indices)
             detections.extend(found)
             if calibrator is not None:
                 _feed_calibrator(calibrator, found, batch, batch_indices)
-            batch, batch_indices = [], []
-            if on_progress is not None:
-                on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Détection et recalage')
-        sampled += 1
-    if batch:
-        found = det.infer_batch(batch, batch_indices)
-        detections.extend(found)
-        if calibrator is not None:
-            _feed_calibrator(calibrator, found, batch, batch_indices)
+            last_ckpt_idx = batch_indices[-1]
+    except DetectionPaused:
+        raise
+    except BaseException:
+        if last_ckpt_idx > resume_until:
+            save_checkpoint(last_ckpt_idx)
+        raise
+    ckpt_path.unlink(missing_ok=True)
     gpu_seconds = time.monotonic() - start
     if on_progress is not None:
         on_progress(0.95, 'Suivi des pistes et images de contrôle')
@@ -559,7 +676,13 @@ def run_detect(
                        len(unreliable))
 
     persons = [d for d in detections if d.cls != "ball"]
-    all_ball = [d for d in detections if d.cls == "ball"]
+    all_ball = [
+        d for d in detections
+        if d.cls == "ball"
+        and (d.y2 - d.y1) > 0 and (d.x2 - d.x1) > 0
+        and 0.3 <= (d.x2 - d.x1) / (d.y2 - d.y1) <= 3.3
+        and max(d.x2 - d.x1, d.y2 - d.y1) <= 0.15 * max(width, height)
+    ]
     kept_persons: list[Detection] = []
     excluded: list[Detection] = []
     foreground_excluded = 0
@@ -645,12 +768,18 @@ def run_detect(
     # E-035 : ByteTrack dès qu'il est installé (groupe « infer ») ; sinon
     # repli glouton, signalé dans le résumé (dégradation gracieuse).
     if bytetrack_available():
-        tracks = track_detections_bytetrack(players, frame_rate=step_fps)
+        tracks = track_detections_bytetrack(players, frame_rate=sampled_fps)
         tracker_name = TRACKER_NAME
     else:
         LOGGER.warning("Paquet « trackers » absent : repli sur l'association gloutonne.")
         tracks = track_detections(players)
         tracker_name = TRACKER_FALLBACK
+    if tracks and proxy.is_file():
+        from .studio.analysis import sample_team_features
+        from .track import stitch_tracks
+
+        raw_feats = sample_team_features(proxy, tracks, lambda _t, _i: True, per_track=4)
+        tracks = stitch_tracks(tracks, fps=fps, frame_height=float(height), features=raw_feats)
     # reject_offpitch_tracks exige une homographie (job « calibrate », pas
     # encore câblé) : sans positions en mètres il écarterait TOUTES les
     # pistes. Il sera appelé quand la calibration existera.
@@ -708,7 +837,9 @@ def run_detect(
                   if np.isfinite(fc.reproj_error_px)]
         if errors:
             reproj_error = {"median": _percentile(errors, 50), "p90": _percentile(errors, 90)}
-        needs_landmarks = calib_result.needs_landmarks
+        needs_landmarks = calib_result.needs_landmarks or (
+            calibrated_rate < 0.3 and venue_map is not None and venue_map.spot is None
+        )
     if membership is not None:
         counts = list(membership.per_frame_count.values())
         persons_in_match = {
@@ -754,6 +885,7 @@ def run_detect(
         expected_players=expected,
         needs_landmarks=needs_landmarks,
     )
+    summary.update(sample_fps=sampled_fps, requested_sample_fps=step_fps)
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # D-25 : 3 images de contrôle (début, milieu, fin), JPEG < 200 Ko.
@@ -777,6 +909,7 @@ def run_detect(
     return DetectResult(
         detections_path, tracks_path, summary_path, summary, tracks, ball, excluded,
         pitch_track, far_track, metrics, control_paths, calib_result, membership,
+        frame_times_ms=frame_times_ms,
     )
 
 
@@ -818,18 +951,14 @@ def write_control_images(
         excluded_by_frame.setdefault(d.frame, []).append((d.x1, d.y1, d.x2, d.y2))
     known_poly = sorted(pitch_track.polygons_px) if pitch_track else []
     known_line = sorted(far_track.lines_px) if far_track else []
-    calibrated_frames = (
-        sorted(f for f, fc in calib.frames.items() if fc.calibrated and fc.projection is not None)
-        if calib is not None else []
-    )
     template_segs = marking_segments(venue_map) if venue_map is not None else []
 
     for n, (sampled, frame) in enumerate(sorted(control_frames.items()), start=1):
         image = frame.copy()
         if venue_map is not None and calib is not None:
-            if calibrated_frames:
-                nearest = min(calibrated_frames, key=lambda f: abs(f - sampled))
-                projection = calib.frames[nearest].projection
+            current = calib.frames.get(sampled)
+            if current is not None and current.calibrated and current.projection is not None:
+                projection = current.projection
                 for x1, y1, x2, y2 in template_segs:
                     pts = projection.ground_to_image(
                         np.array([[x1, y1], [x2, y2]], dtype=np.float64))
@@ -843,9 +972,9 @@ def write_control_images(
                     if int(finite.sum()) >= 3:
                         cv2.polylines(image, [pts[finite].astype(np.int32)], True,
                                       (255, 160, 40), 2)
-                if abs(nearest - sampled) > 4 * stride:
-                    cv2.putText(image, "image non recalee", (10, 30),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2)
+            else:
+                cv2.putText(image, "image non recalee", (10, 30),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2)
         elif pitch is not None and pitch.strategy == "polygon":
             if pitch.fixed_camera and pitch.polygon is not None:
                 contour = to_pixels(pitch.polygon, image.shape[1], image.shape[0]).astype(np.int32)
@@ -920,14 +1049,12 @@ def write_annotated_excerpt(
         and result.membership is not None
     )
     membership = result.membership
-    calibrated_frames: list[int] = []
+    calibration_indices: list[int] = []
     template_segs: list[tuple[float, float, float, float]] = []
     if venue_mode:
-        calibrated_frames = sorted(
-            f for f, fc in result.calibration.frames.items()
-            if fc.calibrated and fc.projection is not None
-        )
+        calibration_indices = sorted(result.calibration.frames)
         template_segs = marking_segments(venue_map)
+    sample_gap = max(1, round(fps / float(result.summary.get("sample_fps") or fps)))
 
     # label, boîte, in_match (None = inconnu : couleur par défaut)
     boxes_by_frame: dict[int, list[tuple[str, float, float, float, float, bool | None]]] = {}
@@ -953,20 +1080,14 @@ def write_annotated_excerpt(
         for index, frame in iter_frames(proxy, stride=1, max_frames=max_frame):
             if venue_mode:
                 projection = None
-                if calibrated_frames:
-                    pos = bisect.bisect_left(calibrated_frames, index)
-                    nearest = min(
-                        (calibrated_frames[p] for p in (pos - 1, pos)
-                         if 0 <= p < len(calibrated_frames)),
-                        key=lambda f: abs(f - index),
-                    )
-                    if abs(nearest - index) > 100:  # plus de ~4 s sans recalage
-                        cv2.putText(
-                            frame, "image non recalee", (10, 30),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2,
-                        )
-                    else:
-                        projection = result.calibration.frames[nearest].projection
+                pos = bisect.bisect_right(calibration_indices, index) - 1
+                if pos >= 0 and index - calibration_indices[pos] < sample_gap:
+                    current = result.calibration.frames[calibration_indices[pos]]
+                    if current.calibrated:
+                        projection = current.projection
+                if projection is None:
+                    cv2.putText(frame, "image non recalee", (10, 30),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (60, 120, 255), 2)
                 if projection is not None:
                     for x1, y1, x2, y2 in template_segs:
                         pts = projection.ground_to_image(
@@ -1137,9 +1258,11 @@ def _build_and_upload(storage: IngestStorage, prefix: str, *, result: Any, proxy
                       overrides: dict[int, str], peaks: list[float]) -> list[str]:
     from .studio.analysis import build_studio
 
-    data = build_studio(result, proxy=proxy, venue_map=venue_map, fps=fps, step_fps=STEP_FPS,
+    sampled_fps = (getattr(result, "summary", None) or {}).get("sample_fps", STEP_FPS)
+    data = build_studio(result, proxy=proxy, venue_map=venue_map, fps=fps, step_fps=sampled_fps,
                         width=width, height=height, team_overrides=overrides,
-                        audio_peaks_s=peaks)
+                        audio_peaks_s=peaks,
+                        frame_times_ms=getattr(result, "frame_times_ms", None) or None)
     files = web_results.web_payloads(data)
     return web_results.publish(
         lambda path, key, ctype: storage.upload_object("proxies", path, key, ctype),
@@ -1281,13 +1404,31 @@ def work_once_gpu(
         landmarks = None
         match_format = None
         match_rows = jobs.select("matches", {"id": job.match_id},
-                                 "venue_pitch_id,camera_spot_id,format")
+                                 "venue_pitch_id,camera_spot_id,format,pitch_profiles(length_m,width_m,marking)")
         if match_rows:
             match_format = match_rows[0].get("format") or None
             pitch_id = match_rows[0].get("venue_pitch_id")
             if pitch_id:
                 venue_map = _venue_map_for_job(
                     jobs, str(pitch_id), match_rows[0].get("camera_spot_id"))
+            if venue_map is None and isinstance(match_rows[0].get("pitch_profiles"), dict):
+                pp = match_rows[0]["pitch_profiles"]
+                lm = float(pp.get("length_m") or 0)
+                wm = float(pp.get("width_m") or 0)
+                if lm > 0 and wm > 0:
+                    mk = str(pp.get("marking") or "full")
+                    tmpl = "half_pitch" if mk == "half" else "none" if mk == "none" else "full_11"
+                    try:
+                        venue_map = VenueMap.from_json({
+                            "length_m": lm,
+                            "width_m": wm,
+                            "marking_template": tmpl,
+                            "custom_lines": [],
+                            "pitch_polygon_m": [[0.0, 0.0], [wm, 0.0], [wm, lm], [0.0, lm]],
+                            "pitch_lines": [],
+                        })
+                    except (KeyError, TypeError, ValueError):
+                        venue_map = None
         rec_cal = jobs.select("recording_calibrations",
                               {"recording_id": job.recording_id},
                               "method,landmarks,reference_ms")

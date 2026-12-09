@@ -69,14 +69,18 @@ def run_analysis(state: StudioState, peaks: list[float], *, step_fps: float = 10
     from ..detect_worker import run_detect
     from .analysis import build_studio
 
-    venue_map = VenueMap.from_json(config["venue"]) if config.get("venue") else None
+    venue_map = (VenueMap.from_json(config["venue"])
+                 if config.get("venue") and config.get("calibration_mode") != "indicative" else None)
     landmarks = config.get("landmarks") or None
     match_format = config.get("format") or state.info.get("format")
     state.message = "Détection des joueurs et recalage (carte graphique)…"
     result = run_detect(proxy, out_dir / "detect", step_fps=step_fps,
                         venue_map=venue_map, landmarks=landmarks,
+                        declared_profile=config.get("capture_profile"),
                         match_format=match_format, detector=detector,
                         on_progress=progress)
+    summary = getattr(result, "summary", None) or {}
+    sampled_fps = summary.get("sample_fps", step_fps)
 
     overrides_file = out_dir / "equipes.json"
 
@@ -91,7 +95,7 @@ def run_analysis(state: StudioState, peaks: list[float], *, step_fps: float = 10
         state.message = "Calcul des statistiques…"
         data = build_studio(
             result, proxy=proxy, venue_map=venue_map, fps=float(state.info["fps"] or 25.0),
-            step_fps=step_fps, width=int(state.info["width"]), height=int(state.info["height"]),
+            step_fps=sampled_fps, width=int(state.info["width"]), height=int(state.info["height"]),
             team_overrides={int(k): v for k, v in saved.items()},
             audio_peaks_s=peaks,
         )
@@ -99,7 +103,8 @@ def run_analysis(state: StudioState, peaks: list[float], *, step_fps: float = 10
         data["meta"]["video_name"] = state.info["video_name"]
         data["meta"]["duration_ms"] = state.info["duration_ms"]
         data["meta"]["format"] = match_format
-        data["meta"]["capture_profile"] = config.get("capture_profile")
+        data["meta"]["capture_profile"] = summary.get("capture_profile", config.get("capture_profile"))
+        data["meta"]["requested_step_fps"] = step_fps
         _write_outputs(out_dir, data)
 
     if progress is not None:

@@ -297,18 +297,82 @@ class HomographyProjection:
         return out
 
 
-Projection = PoseProjection | HomographyProjection
+class PanoramicProjection:
+    """Projection cylindrique ↔ sol pour vidéos panoramiques ou 2 téléphones assemblés.
+
+    Redresse la courbure horizontale des lignes avant d'appliquer l'homographie plane
+    entre vue redressée et mètres du terrain.
+    """
+
+    def __init__(self, image_to_ground: np.ndarray, width: int, height: int,
+                 focal_px: float, cy_px: float | None = None) -> None:
+        self.h_ig = np.asarray(image_to_ground, dtype=np.float64)
+        self.h_gi = np.linalg.inv(self.h_ig)
+        self.width = int(width)
+        self.height = int(height)
+        self.focal_px = max(100.0, float(focal_px))
+        self.cx_px = self.width / 2.0
+        self.cy_px = self.height / 2.0 if cy_px is None else float(cy_px)
+
+    def unwrap_points(self, px: np.ndarray) -> np.ndarray:
+        """Passe d'un pixel panoramique courbe à son équivalent sténopé plat."""
+        px = np.asarray(px, dtype=np.float64).reshape(-1, 2)
+        theta = np.clip((px[:, 0] - self.cx_px) / self.focal_px, -1.48, 1.48)
+        u = self.cx_px + self.focal_px * np.tan(theta)
+        v = self.cy_px + (px[:, 1] - self.cy_px) / np.cos(theta)
+        return np.column_stack([u, v])
+
+    def wrap_points(self, flat_px: np.ndarray) -> np.ndarray:
+        """Projette un pixel sténopé plat vers l'image panoramique courbe."""
+        pts = np.asarray(flat_px, dtype=np.float64).reshape(-1, 2)
+        theta = np.arctan((pts[:, 0] - self.cx_px) / self.focal_px)
+        u = self.cx_px + self.focal_px * theta
+        v = self.cy_px + (pts[:, 1] - self.cy_px) * np.cos(theta)
+        out = np.column_stack([u, v])
+        out[~np.isfinite(pts).all(axis=1)] = np.nan
+        return out
+
+    def ground_to_image(self, pts_m: np.ndarray) -> np.ndarray:
+        pts = np.asarray(pts_m, dtype=np.float64).reshape(-1, 2)
+        hom = np.column_stack([pts, np.ones(len(pts))]) @ self.h_gi.T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            flat = hom[:, :2] / hom[:, 2:3]
+        flat[np.abs(hom[:, 2]) < 1e-9] = np.nan
+        return self.wrap_points(flat)
+
+    def image_to_ground(self, px: np.ndarray) -> np.ndarray:
+        flat = self.unwrap_points(px)
+        hom = np.column_stack([flat, np.ones(len(flat))]) @ self.h_ig.T
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out = hom[:, :2] / hom[:, 2:3]
+        out[np.abs(hom[:, 2]) < 1e-9] = np.nan
+        return out
+
+
+Projection = PoseProjection | HomographyProjection | PanoramicProjection
 
 
 # ── Masque blanc et distance de chanfrein ────────────────────────────────────
 
-def white_mask(frame_bgr: np.ndarray) -> np.ndarray:
-    """Pixels blancs peu saturés et clairs (lignes peintes), image 0/255."""
+def white_mask(frame_bgr: np.ndarray, *, relaxed: bool = False) -> np.ndarray:
+    """Pixels blancs peu saturés et clairs (lignes peintes), image 0/255.
+
+    Par défaut : seuil strict + ouverture 3×3 (zéro bruit sur gazon net).
+    En mode `relaxed` : ajoute les crêtes claires peu saturées (top-hat) pour
+    retrouver les lignes fines ou ombragées d'une vidéo compressée.
+    """
     import cv2
 
     hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, (0, 0, 180), (180, 70, 255))
-    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    strict = cv2.inRange(hsv, (0, 0, 180), (180, 70, 255))
+    opened = cv2.morphologyEx(strict, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    if not relaxed:
+        return opened
+    gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+    tophat = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, kernel)
+    ridge = ((tophat >= 18) & (hsv[:, :, 1] <= 95) & (hsv[:, :, 2] >= 135)).astype(np.uint8) * 255
+    return cv2.bitwise_or(opened, ridge)
 
 
 def _distance_to_white(mask: np.ndarray) -> np.ndarray:
@@ -557,9 +621,114 @@ def homography_from_landmarks(
     ground = np.array([[lm["ground"][0], lm["ground"][1]] for lm in landmarks],
                       dtype=np.float64).reshape(-1, 1, 2)
     h_mat, _mask = cv2.findHomography(image, ground, 0)
-    if h_mat is None:
+    if h_mat is None or not np.all(np.isfinite(h_mat)):
         return None
-    return HomographyProjection(h_mat)
+    try:
+        return HomographyProjection(h_mat)
+    except np.linalg.LinAlgError:
+        return None
+
+
+def landmark_reproj_error_px(proj: Projection, landmarks: Sequence[dict]) -> float:
+    """Erreur médiane de reprojection (en pixels) sur les repères fournis."""
+    ground = np.array([lm["ground"] for lm in landmarks], dtype=np.float64)
+    image = np.array([lm["image"] for lm in landmarks], dtype=np.float64)
+    est = proj.ground_to_image(ground)
+    if not np.isfinite(est).all():
+        return float("inf")
+    return float(np.median(np.hypot(*(est - image).T)))
+
+
+def panoramic_from_landmarks(
+    landmarks: Sequence[dict],
+    width: int,
+    height: int,
+) -> PanoramicProjection | None:
+    """Ajuste une projection panoramique cylindrique + homographie (4+ repères)."""
+    import cv2
+
+    if len(landmarks) < 4 or width <= 0 or height <= 0:
+        return None
+    image = np.array([[lm["image"][0], lm["image"][1]] for lm in landmarks], dtype=np.float64)
+    ground = np.array([[lm["ground"][0], lm["ground"][1]] for lm in landmarks], dtype=np.float64)
+    cx = width / 2.0
+
+    def build_candidate(focal_px: float, cy_px: float) -> tuple[PanoramicProjection, float] | None:
+        focal = max(0.35 * width, min(2.0 * width, float(focal_px)))
+        theta = np.clip((image[:, 0] - cx) / focal, -1.48, 1.48)
+        flat = np.column_stack([cx + focal * np.tan(theta), cy_px + (image[:, 1] - cy_px) / np.cos(theta)])
+        h_mat, _ = cv2.findHomography(flat.reshape(-1, 1, 2), ground.reshape(-1, 1, 2), 0)
+        if h_mat is None or not np.all(np.isfinite(h_mat)):
+            return None
+        try:
+            proj = PanoramicProjection(h_mat, width, height, focal, cy_px)
+        except np.linalg.LinAlgError:
+            return None
+        est = proj.ground_to_image(ground)
+        if not np.isfinite(est).all():
+            return None
+        err = float(np.sqrt(np.mean(np.sum((est - image) ** 2, axis=1))))
+        return proj, err
+
+    best_proj: PanoramicProjection | None = None
+    best_err = float("inf")
+    if len(landmarks) == 4:
+        return (built[0] if (built := build_candidate(0.58 * width, height / 2.0)) is not None else None)
+    for alpha in (0.42, 0.50, 0.58, 0.70, 0.85, 1.10, 1.40):
+        for cy_r in (0.35, 0.50, 0.65):
+            cand = build_candidate(alpha * width, cy_r * height)
+            if cand is not None and cand[1] < best_err:
+                best_proj, best_err = cand
+    if best_proj is None:
+        return None
+
+    def obj(params: Sequence[float]) -> float:
+        cand = build_candidate(params[0], params[1])
+        return cand[1] if cand is not None else float("inf")
+
+    opt, _ = _descend(obj, [best_proj.focal_px, best_proj.cy_px], [0.06 * width, 0.06 * height], rounds=6)
+    final = build_candidate(opt[0], opt[1])
+    return final[0] if final is not None else best_proj
+
+
+def prefer_projection_for_landmarks(
+    landmarks: Sequence[dict],
+    *,
+    spot: tuple[float, float, float] | None,
+    width: int,
+    height: int,
+    capture_profile: str | None = None,
+) -> tuple[Projection | None, bool]:
+    """Choisit la projection la plus fidèle : panoramique (si profil panoramic ou
+    très grand angle >= 2,2:1), sténopé si le poste explique les repères (< 12 px),
+    sinon repli homographie dès 4 repères."""
+    is_pano = capture_profile == "panoramic" or (width > 0 and height > 0 and width >= 2.2 * height)
+    if is_pano and len(landmarks) >= 4:
+        pano = panoramic_from_landmarks(landmarks, width, height)
+        if pano is not None:
+            h_proj = homography_from_landmarks(landmarks)
+            h_err = landmark_reproj_error_px(h_proj, landmarks) if h_proj is not None else float("inf")
+            p_err = landmark_reproj_error_px(pano, landmarks)
+            if capture_profile == "panoramic" or p_err <= h_err:
+                return pano, True
+    pose_proj: PoseProjection | None = None
+    pose_err = float("inf")
+    if spot is not None and len(landmarks) >= 3:
+        pose = pose_from_landmarks(landmarks, spot=spot, width=width, height=height)
+        if pose is not None:
+            pose_proj = PoseProjection(pose, spot, width, height)
+            pose_err = landmark_reproj_error_px(pose_proj, landmarks)
+            if pose_err < 12.0:
+                return pose_proj, False
+    if len(landmarks) >= 4:
+        h_proj = homography_from_landmarks(landmarks)
+        if h_proj is not None:
+            h_err = landmark_reproj_error_px(h_proj, landmarks)
+            if h_err < pose_err:
+                return h_proj, True
+    if pose_proj is not None:
+        return pose_proj, False
+    return None, False
 
 
 # ── Capteurs : le gyroscope comme prédiction prioritaire (D-28) ──────────────
@@ -655,10 +824,12 @@ class Calibrator:
         fps: float,
         landmarks: Sequence[dict] | None = None,
         sensors: dict | None = None,
+        capture_profile: str | None = None,
     ) -> None:
         self.vm = vm
         self.width, self.height = width, height
         self.fps = max(1e-6, fps)
+        self.capture_profile = capture_profile
         # C10 (D-32) : des repères à PLUSIEURS instants. Chaque repère peut
         # porter « frame » (index d'image du proxy) ; sans « frame », il vaut
         # pour la première image analysée (comportement de C9). Chaque groupe
@@ -668,12 +839,24 @@ class Calibrator:
         groups: dict[int, list[dict]] = {}
         for lm in self.landmarks:
             groups.setdefault(int(lm.get("frame", 0) or 0), []).append(lm)
-        self._anchors: list[tuple[int, list[dict]]] = sorted(groups.items())
+        is_fixed_wide = capture_profile in ("panoramic", "fixed_wide") or (
+            height > 0 and width >= 2.05 * height
+        )
+        single_manual = (
+            len(groups) == 1
+            and not all(mark.get("source") == "auto" for mark in next(iter(groups.values())))
+        )
+        self._static_locked = bool(is_fixed_wide and single_manual)
+        if self._static_locked:
+            self._anchors: list[tuple[int, list[dict]]] = [(0, next(iter(groups.values())))]
+        else:
+            self._anchors = sorted(groups.items())
         self.sensors = sensors
         self._tmpl_segs = marking_segments(vm)
         self._tmpl_pts = list(zip(_resample(self._tmpl_segs), self._tmpl_segs))
         self._pose: Pose | None = None
         self._h_ig: np.ndarray | None = None      # poste inconnu
+        self._pano: tuple[float, float] | None = None  # (focal_px, cy_px) si panoramique
         self._last_solid = -10**9                 # dernier index calibré par les lignes
         self._last_conf = 0.0
         self._frames: dict[int, FrameCalibration] = {}
@@ -681,6 +864,11 @@ class Calibrator:
         self._prev_index = -1
         self._method = "auto"
         self._needs_reinit = True
+        # C13 : images-clés ORB pour ré-ancrer une homographie (poste inconnu)
+        # après perte, coupure ou panoramique prolongé.
+        self._keyframes: list[tuple[int, Any, Any, np.ndarray, bool]] = []
+        self._orb: Any = None
+        self._bf: Any = None
 
     # ── outils internes ──────────────────────────────────────────────────
 
@@ -688,17 +876,22 @@ class Calibrator:
         segs_px = [(projection.ground_to_image(pts), meta) for pts, meta in self._tmpl_pts]
         return _chamfer(dist, segs_px, self.width, self.height)
 
+    def _wrap_h(self, h_ig: np.ndarray) -> Projection:
+        if self._pano is not None:
+            return PanoramicProjection(h_ig, self.width, self.height, self._pano[0], self._pano[1])
+        return HomographyProjection(h_ig)
+
     def _projection(self) -> Projection | None:
         if self.vm.spot is not None and self._pose is not None:
             return PoseProjection(self._pose, self.vm.spot, self.width, self.height)
         if self._h_ig is not None:
-            return HomographyProjection(self._h_ig)
+            return self._wrap_h(self._h_ig)
         return None
 
     def _init_locked(self, frame_bgr: np.ndarray,
                      person_boxes: Sequence[tuple[float, float, float, float]] = ()) -> bool:
         """Première initialisation : automatique (les repères sont appliqués
-        par les ancres, voir _take_anchor)."""
+        par les ancres, voir _take_anchor), ou ré-ancrage d'homographie."""
         if self.vm.spot is not None:
             found = auto_initial_pose(self.vm, frame_bgr, spot=self.vm.spot)
             if found is not None:
@@ -712,21 +905,38 @@ class Calibrator:
                         return False
                     self._pose = pose
                     return True
+        elif self._keyframes:
+            import cv2
+
+            gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+            ok, _conf, _err = self._reinit_homography(frame_bgr, gray, person_boxes)
+            return ok
         return False
 
     def _apply_landmarks(self, lms: Sequence[dict]) -> bool:
-        """Cale la caméra sur un groupe de repères (D-31 : 3 avec poste
-        connu, 4 sinon). Vrai si la pose ou l'homographie a pu être calculée."""
-        if self.vm.spot is not None:
-            pose = pose_from_landmarks(lms, spot=self.vm.spot,
-                                       width=self.width, height=self.height)
-            if pose is not None:
-                self._pose, self._h_ig, self._method = pose, None, "landmarks"
-                return True
+        """Cale la caméra sur un groupe de repères (panoramique, sténopé ou homographie)."""
+        from dataclasses import replace
+
+        proj, used_homography = prefer_projection_for_landmarks(
+            lms, spot=self.vm.spot, width=self.width, height=self.height,
+            capture_profile=self.capture_profile,
+        )
+        if proj is None:
             return False
-        proj = homography_from_landmarks(lms)
-        if proj is not None:
-            self._h_ig, self._pose, self._method = proj.h_ig, None, "landmarks"
+        if isinstance(proj, PoseProjection) and not used_homography:
+            self._pose, self._h_ig, self._pano, self._method = proj.pose, None, None, "landmarks"
+            return True
+        if isinstance(proj, PanoramicProjection):
+            if self.vm.spot is not None:
+                self.vm = replace(self.vm, spot=None)
+            self._h_ig, self._pose, self._pano, self._method = (
+                proj.h_ig, None, (proj.focal_px, proj.cy_px), "landmarks"
+            )
+            return True
+        if isinstance(proj, HomographyProjection):
+            if self.vm.spot is not None:
+                self.vm = replace(self.vm, spot=None)
+            self._h_ig, self._pose, self._pano, self._method = proj.h_ig, None, None, "landmarks"
             return True
         return False
 
@@ -765,7 +975,7 @@ class Calibrator:
         if len(p0) < 8:
             return None
         h_delta, inliers = cv2.findHomography(p0, p1, cv2.RANSAC, 3.0)
-        if h_delta is None or inliers is None or int(inliers.sum()) < 8:
+        if h_delta is None or inliers is None or int(inliers.sum()) < 8 or not np.all(np.isfinite(h_delta)):
             return None
         keep = inliers.reshape(-1) == 1
         # goodFeaturesToTrack rend des points (N, 1, 2) : on aplatit pour les
@@ -786,12 +996,21 @@ class Calibrator:
         existe (mouvement mesuré ou gyroscope)."""
         if self.vm.spot is None:
             if motion is not None and self._h_ig is not None:
+                h_delta = motion[0]
+                det = float(np.linalg.det(h_delta))
+                if abs(det) < 1e-4 or abs(det) > 1e4 or abs(h_delta[2, 0]) > 2e-3 or abs(h_delta[2, 1]) > 2e-3:
+                    return False
                 # Caméra qui pivote : l'homographie inter-image s'applique à
                 # n'importe quelle profondeur. p_sol = H_ig · p(t−1) et
                 # p(t) = H_delta · p(t−1) → H_ig_new = H_ig · H_delta⁻¹
                 # (l'ordre compte : ces matrices ne commutent pas).
-                self._h_ig = self._h_ig @ np.linalg.inv(motion[0])
-                return True
+                try:
+                    cand = self._h_ig @ np.linalg.inv(h_delta)
+                except np.linalg.LinAlgError:
+                    return False
+                if np.all(np.isfinite(cand)) and abs(float(np.linalg.det(cand))) > 1e-12:
+                    self._h_ig = cand
+                    return True
             return False
         if self._pose is None:
             return False
@@ -827,11 +1046,57 @@ class Calibrator:
         self._pose = Pose(x[0], x[1], x[2], x[3])
         return True
 
+    def _correct_homography_on_lines(self, h_ig: np.ndarray,
+                                     dist: np.ndarray) -> tuple[np.ndarray, ChamferScore]:
+        """Affine une homographie par similitude locale (dx, dy, rotation, échelle)
+        sur le masque blanc, sans jamais déformer le plan projectif."""
+        sc0 = self._chamfer_of(self._wrap_h(h_ig), dist)
+        if sc0.coverage >= 0.44 and sc0.error_px <= 4.0 and sc0.orientations >= 2:
+            return h_ig, sc0
+        cx, cy = self.width / 2.0, self.height / 2.0
+
+        def apply_sim(params: Sequence[float]) -> np.ndarray | None:
+            dx, dy, deg, log_s = params
+            rad = math.radians(deg)
+            s = math.exp(log_s)
+            c, sn = s * math.cos(rad), s * math.sin(rad)
+            a = np.array([
+                [c, -sn, dx + cx - c * cx + sn * cy],
+                [sn, c, dy + cy - sn * cx - c * cy],
+                [0.0, 0.0, 1.0],
+            ], dtype=np.float64)
+            try:
+                return h_ig @ np.linalg.inv(a)
+            except np.linalg.LinAlgError:
+                return None
+
+        def fn(params: Sequence[float]) -> float:
+            if abs(params[0]) > 25.0 or abs(params[1]) > 25.0 \
+                    or abs(params[2]) > 3.0 or abs(params[3]) > 0.12:
+                return float("inf")
+            cand = apply_sim(params)
+            if cand is None or not np.all(np.isfinite(cand)):
+                return float("inf")
+            return self._chamfer_of(self._wrap_h(cand), dist).score
+
+        x, after = _descend(fn, [0.0, 0.0, 0.0, 0.0], [3.0, 3.0, 0.4, 0.015], rounds=3)
+        if after < sc0.score - 1e-6:
+            cand = apply_sim(x)
+            if cand is not None and np.all(np.isfinite(cand)) and abs(float(np.linalg.det(cand))) > 1e-12:
+                return cand, self._chamfer_of(self._wrap_h(cand), dist)
+        return h_ig, sc0
+
     def _correct_on_lines(self, dist: np.ndarray) -> ChamferScore | None:
         """Recalage du gabarit sur les pixels blancs autour de la prédiction ;
         la correction n'est acceptée que si l'erreur baisse (ADR-006 § 4c)."""
-        if self.vm.spot is None or self._pose is None:
-            return None  # homographie libre : correction par ré-initialisation
+        if self.vm.spot is None:
+            if self._h_ig is None:
+                return None
+            new_h, sc = self._correct_homography_on_lines(self._h_ig, dist)
+            self._h_ig = new_h
+            return sc
+        if self._pose is None:
+            return None
         width, height = self.width, self.height
         spot = self.vm.spot
 
@@ -858,6 +1123,95 @@ class Calibrator:
         return self._chamfer_of(proj, dist)
 
     # ── boucle principale ────────────────────────────────────────────────
+
+    def _orb_features(self, gray: np.ndarray,
+                      person_boxes: Sequence[tuple[float, float, float, float]] = (),
+                      ) -> tuple[Any, Any]:
+        """Points ORB sur le décor (personnes masquées)."""
+        import cv2
+
+        if self._orb is None:
+            self._orb = cv2.ORB_create(600)
+        mask = np.full(gray.shape, 255, np.uint8)
+        h_img, w_img = gray.shape[:2]
+        for x1, y1, x2, y2 in person_boxes:
+            pad_x, pad_y = 0.2 * (x2 - x1), 0.2 * (y2 - y1)
+            xa, ya = max(0, int(x1 - pad_x)), max(0, int(y1 - pad_y))
+            xb, yb = min(w_img, int(x2 + pad_x) + 1), min(h_img, int(y2 + pad_y) + 1)
+            mask[ya:yb, xa:xb] = 0
+        return self._orb.detectAndCompute(gray, mask)
+
+    def _save_homography_keyframe(
+        self, index: int, gray: np.ndarray,
+        person_boxes: Sequence[tuple[float, float, float, float]] = (),
+        *, is_manual: bool = False,
+    ) -> None:
+        """Mémorise une image-clé ORB pour ré-ancrer l'homographie après coupure."""
+        if self._h_ig is None:
+            return
+        auto_frames = [kf[0] for kf in self._keyframes if not kf[4]]
+        if not is_manual and auto_frames and (index - auto_frames[-1]) < max(1, round(2.0 * self.fps)):
+            return
+        kp, des = self._orb_features(gray, person_boxes)
+        if des is None or len(kp) < 12:
+            return
+        self._keyframes.append((index, kp, des, self._h_ig.copy(), is_manual))
+        manuals = [kf for kf in self._keyframes if kf[4]][-8:]
+        autos = [kf for kf in self._keyframes if not kf[4]][-12:]
+        self._keyframes = manuals + autos
+
+    def _reinit_homography(
+        self, frame_bgr: np.ndarray, gray: np.ndarray,
+        person_boxes: Sequence[tuple[float, float, float, float]] = (),
+    ) -> tuple[bool, float, float]:
+        """Ré-ancrage d'homographie par mise en correspondance ORB sur les
+        images-clés mémorisées (ancres manuelles + vues déjà prouvées)."""
+        import cv2
+
+        if self.vm.spot is not None or not self._keyframes:
+            return False, 0.0, float("nan")
+        mask = white_mask(frame_bgr, relaxed=True)
+        if float(np.mean(mask > 0)) < 0.002:
+            return False, 0.0, float("nan")
+        kp, des = self._orb_features(gray, person_boxes)
+        if des is None or len(kp) < 12:
+            return False, 0.0, float("nan")
+        if self._bf is None:
+            self._bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+        dist = _distance_to_white(mask)
+        # Priorité aux images-clés les plus récentes puis aux ancres manuelles.
+        ordered = list(reversed(self._keyframes))
+        for _kf, kkp, kdes, kh, _is_manual in ordered:
+            matches = sorted(self._bf.match(kdes, des), key=lambda m: m.distance)[:80]
+            if len(matches) < 12:
+                continue
+            p0 = np.float32([kkp[m.queryIdx].pt for m in matches]).reshape(-1, 1, 2)
+            p1 = np.float32([kp[m.trainIdx].pt for m in matches]).reshape(-1, 1, 2)
+            hd, inl = cv2.findHomography(p0, p1, cv2.RANSAC, 4.0)
+            if hd is None or inl is None or int(inl.sum()) < 12 or not np.all(np.isfinite(hd)):
+                continue
+            det = float(np.linalg.det(hd))
+            if abs(det) < 0.05 or abs(det) > 20.0 or abs(hd[2, 0]) > 2e-3 or abs(hd[2, 1]) > 2e-3:
+                continue
+            try:
+                base_h = kh @ np.linalg.inv(hd)
+            except np.linalg.LinAlgError:
+                continue
+            if not np.all(np.isfinite(base_h)):
+                continue
+            cand_h, sc = self._correct_homography_on_lines(base_h, dist)
+            if sc.visible < 30 or not math.isfinite(sc.error_px):
+                continue
+            conf = max(0.0, min(0.95, sc.coverage * (1.0 - sc.error_px / 12.0)))
+            if sc.orientations < 2:
+                conf = min(conf, SINGLE_LINE_CONF_CAP)
+            relaxed_ok = _is_manual and int(inl.sum()) >= 20 and sc.coverage >= 0.22 and sc.error_px <= 2 * ERROR_MAX_PX
+            if (sc.coverage >= COVERAGE_MIN and sc.error_px <= ERROR_MAX_PX and conf >= CALIBRATED_CONF_MIN) or relaxed_ok:
+                self._h_ig = base_h if relaxed_ok and sc.coverage < COVERAGE_MIN else cand_h
+                best_conf = max(conf, 0.55 if relaxed_ok else 0.0)
+                self._last_solid, self._last_conf = self._current_index, best_conf
+                return True, best_conf, sc.error_px
+        return False, 0.0, float("nan")
 
     def _reinit_around(self, frame_bgr: np.ndarray, index: int,
                        person_boxes: Sequence[tuple[float, float, float, float]] = (),
@@ -897,41 +1251,62 @@ class Calibrator:
         import cv2
 
         gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+        self._current_index = index
         t_ms = index / self.fps * 1000.0
         prev_ms = self._prev_index / self.fps * 1000.0 if self._prev_index >= 0 else None
 
         just_inited_with_landmarks = False
         anchor = self._take_anchor(index)
+        manual_anchor = bool(anchor and not all(mark.get("source") == "auto" for mark in anchor))
         if anchor is not None and self._apply_landmarks(anchor):
             self._needs_reinit = False
             just_inited_with_landmarks = True
+            if not manual_anchor:
+                self._method = "auto"
+            if self.vm.spot is None:
+                self._save_homography_keyframe(index, gray, person_boxes, is_manual=manual_anchor)
         elif self._needs_reinit and self._projection() is None and self._init_locked(frame_bgr, person_boxes):
             self._needs_reinit = False
             just_inited_with_landmarks = self._method == "landmarks"
 
         has_prediction = False
         if (self._projection() is not None and self._prev_gray is not None
-                and not just_inited_with_landmarks):
+                and not just_inited_with_landmarks and not self._static_locked):
             motion = self._motion_homography(gray, person_boxes)
             gyro = None
             if self.sensors and prev_ms is not None:
                 gyro = gyro_delta(self.sensors, prev_ms, t_ms)
             has_prediction = self._predict_pose(motion, gyro)
         elif self._projection() is not None:
-            has_prediction = True  # première image : la pose vient d'être prouvée
+            has_prediction = True  # première image ou caméra fixe verrouillée : la pose vient d'être prouvée
 
         score: ChamferScore | None = None
         if self._projection() is not None:
             mask = white_mask(frame_bgr)
             if float(np.mean(mask > 0)) >= 0.002:
                 dist = _distance_to_white(mask)
-                if self.vm.spot is not None and not just_inited_with_landmarks:
+                if not just_inited_with_landmarks and not self._static_locked:
                     score = self._correct_on_lines(dist)
                 else:
-                    # Repères manuels à cette image : la pose qu'ils fixent
-                    # est la preuve la plus forte — le chanfrein (dont le
-                    # plateau de glissement) ne doit pas la déplacer.
+                    # Repères manuels ou caméra fixe 180° : la pose qu'ils fixent
+                    # est la preuve la plus forte — le chanfrein ne doit pas la déplacer.
                     score = self._chamfer_of(self._projection(), dist)
+            # Repli adaptatif : si le masque strict échoue (lignes fines ou
+            # ombragées en vidéo réelle compressée), retenter avec top-hat.
+            if self.vm.spot is None and (
+                score is None or score.coverage < COVERAGE_MIN or score.error_px > ERROR_MAX_PX
+            ):
+                relaxed_mask = white_mask(frame_bgr, relaxed=True)
+                if float(np.mean(relaxed_mask > 0)) >= 0.002:
+                    dist_rel = _distance_to_white(relaxed_mask)
+                    if not just_inited_with_landmarks and not self._static_locked:
+                        score_rel = self._correct_on_lines(dist_rel)
+                    else:
+                        score_rel = self._chamfer_of(self._projection(), dist_rel)
+                    if score_rel is not None and (
+                        score is None or score_rel.score < score.score
+                    ):
+                        score = score_rel
 
         calibrated = False
         conf = 0.0
@@ -947,21 +1322,27 @@ class Calibrator:
                     and conf >= CALIBRATED_CONF_MIN:
                 calibrated, err, source = True, score.error_px, "lignes"
                 self._last_solid, self._last_conf = index, conf
+                if self.vm.spot is None and score.coverage >= 0.40:
+                    self._save_homography_keyframe(index, gray, person_boxes)
         # Ancre de repères (C10) : les points touchés par l'utilisateur sont
         # la preuve la plus forte. Même si peu de lignes sont visibles à cet
-        # instant, l'image est calibrée ; la prédiction repart de là.
-        if just_inited_with_landmarks and not calibrated:
-            calibrated, conf, source = True, ANCHOR_CONF, "reperes"
-            self._last_solid, self._last_conf = index, ANCHOR_CONF
+        # instant, l'image est calibrée ; en mode caméra fixe / 180° verrouillée,
+        # la pose reste active sur tout le match sans ré-initialisation ni perte.
+        if ((just_inited_with_landmarks and manual_anchor) or self._static_locked) and not calibrated and self._projection() is not None:
+            calibrated, conf, source = True, max(conf, ANCHOR_CONF), "reperes"
+            self._last_solid, self._last_conf = index, conf
         # Perte de confiance immédiate : la pose existe mais ne recouvre plus
         # les lignes alors que l'image en contient (coupure, reprise brutale
         # après une occultation) → ré-initialisation autour du dernier état,
         # SANS laisser la prédiction tenir une pose prouvée fausse.
-        if (not calibrated and self.vm.spot is not None and self._pose is not None
+        if (not calibrated and not self._static_locked and self._projection() is not None
                 and score is not None and math.isfinite(score.error_px)
                 and (score.coverage < COVERAGE_MIN
                      or score.error_px > 2 * ERROR_MAX_PX)):
-            ok_re, conf_re, err_re = self._reinit_around(frame_bgr, index, person_boxes)
+            if self.vm.spot is not None and self._pose is not None:
+                ok_re, conf_re, err_re = self._reinit_around(frame_bgr, index, person_boxes)
+            else:
+                ok_re, conf_re, err_re = self._reinit_homography(frame_bgr, gray, person_boxes)
             if ok_re:
                 calibrated, conf, err, source = True, conf_re, err_re, "lignes"
         if not calibrated and has_prediction and self._projection() is not None:
@@ -971,7 +1352,7 @@ class Calibrator:
         # Perte durable : on oublie l'état, la prochaine image tentera une
         # ré-initialisation autour du dernier état connu ; si elle échoue,
         # les images suivantes repartent sur la recherche complète.
-        if (not calibrated and self._projection() is not None
+        if (not calibrated and not self._static_locked and self._projection() is not None
                 and self._prev_gray is not None
                 and (index - self._last_solid) / self.fps > PREDICTED_MAX_SECONDS):
             last_pose = self._pose
@@ -983,6 +1364,12 @@ class Calibrator:
                     calibrated, conf, err, source = True, conf_re, err_re, "lignes"
                 else:
                     self._pose = None
+                    self._needs_reinit = True
+            elif self.vm.spot is None and self._keyframes:
+                ok_re, conf_re, err_re = self._reinit_homography(frame_bgr, gray, person_boxes)
+                if ok_re:
+                    calibrated, conf, err, source = True, conf_re, err_re, "lignes"
+                else:
                     self._needs_reinit = True
         self._frames[index] = FrameCalibration(
             index=index, projection=self._projection(), confidence=conf,

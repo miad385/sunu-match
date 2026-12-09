@@ -140,7 +140,10 @@ const envTracked = tracked.filter((f) => /(^|\/)\.env(\.local)?$/.test(f))
 if (envTracked.length) add('S1', 'BLOQUANT', 'Fichier .env suivi par Git', envTracked.join(', '))
 else add('S1', 'OK', '.env hors de Git')
 
-const mediaTracked = tracked.filter((f) => /\.(mp4|mov|mkv|avi|m4v)$/i.test(f) || f.startsWith('data/'))
+// Exceptions explicites (aucune personne réelle) : animation générée depuis docs/video/,
+// versionnée par exception dans .gitignore (passation du 09/12/2026, lot 7D).
+const MEDIA_EXCEPTIONS = new Set(['public/media/mode-2-telephones.mp4'])
+const mediaTracked = tracked.filter((f) => !MEDIA_EXCEPTIONS.has(f) && (/\.(mp4|mov|mkv|avi|m4v)$/i.test(f) || f.startsWith('data/')))
 if (mediaTracked.length) add('S2', 'BLOQUANT', 'Vidéo ou données brutes suivies par Git', `${mediaTracked.slice(0, 5).join(', ')} — images de personnes réelles : retire-les de l'index.`)
 else add('S2', 'OK', 'Aucune vidéo ni donnée brute dans Git')
 
