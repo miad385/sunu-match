@@ -401,7 +401,7 @@ export default function Record() {
               {r2Ready ? 'Direct R2 · 5 Go max' : '50 Mo max'}
             </span>
           </div>
-          <p className="text-xs text-white/65">
+          <p className="text-xs text-ink/65">
             Compatible téléphone, caméra 180°/panoramique, grand angle, drone, action cam ou fichier PC (MP4, MOV, WebM). Le ratio panoramique est détecté automatiquement.
           </p>
           <div role="group" aria-label="Nombre de téléphones" className="grid grid-cols-2 gap-2">
@@ -425,8 +425,8 @@ export default function Record() {
             </>
           ) : (
             <div className="space-y-3">
-              <div className="rounded-xl border border-line bg-night/60 p-3 text-sm text-white/80">
-                <p className="font-semibold text-white">Comment filmer</p>
+              <div className="rounded-xl border border-line bg-night/60 p-3 text-sm text-ink/80">
+                <p className="font-semibold text-ink">Comment filmer</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5">
                   <li>Deux téléphones fixes, en hauteur, au niveau de la ligne médiane.</li>
                   <li>L’un filme la moitié gauche, l’autre la moitié droite, avec une petite zone commune au milieu.</li>
@@ -436,11 +436,11 @@ export default function Record() {
               {(['duo:1', 'duo:2'] as const).map((slot, i) => (
                 <label key={slot} className="label">
                   Vidéo du téléphone {i + 1}
-                  {duoFiles[slot] && <span className="ml-2 text-emerald-400">✓ {duoFiles[slot]}</span>}
+                  {duoFiles[slot] && <span className="ml-2 text-ok">✓ {duoFiles[slot]}</span>}
                   <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e, slot)} className="input mt-1" />
                 </label>
               ))}
-              <p className="text-sm text-white/70">
+              <p className="text-sm text-ink/70">
                 {duoFiles['duo:1'] && duoFiles['duo:2']
                   ? 'Les deux vidéos sont en file d’envoi. Lance ensuite l’analyse depuis la fiche du match : SUNU MATCH les assemble en une seule vidéo panoramique, puis analyse le match.'
                   : 'Ajoute les deux vidéos, dans n’importe quel ordre : la gauche et la droite sont trouvées automatiquement.'}
@@ -450,8 +450,8 @@ export default function Record() {
           {pickedFile && (
             <div role="status" aria-live="polite" className="rounded-xl border border-pitch/45 bg-night/90 p-3 text-xs space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="truncate font-semibold text-white">{pickedFile.name}</span>
-                <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-xs font-medium text-white/85">
+                <span className="truncate font-semibold text-ink">{pickedFile.name}</span>
+                <span className="shrink-0 rounded-full bg-ink/10 px-2 py-0.5 text-xs font-medium text-ink/85">
                   {pickedFile.sizeText}
                 </span>
               </div>
@@ -460,7 +460,7 @@ export default function Record() {
                   pickedFile.stage === 'error'
                     ? 'text-alert font-medium'
                     : (pickedFile.stage === 'uploading' && !hasWork) || pickedFile.stage === 'done'
-                      ? 'text-emerald-400 font-medium'
+                      ? 'text-ok font-medium'
                       : 'text-pitch font-medium'
                 }>
                   {pickedFile.stage === 'reading' && 'Analyse des métadonnées…'}
@@ -469,7 +469,7 @@ export default function Record() {
                   {((pickedFile.stage === 'uploading' && !hasWork) || pickedFile.stage === 'done') && 'Envoyé sur Cloudflare R2 ✓'}
                   {pickedFile.stage === 'error' && 'Sélection bloquée'}
                 </span>
-                {pickedFile.detail && <span className="text-white/60">{pickedFile.detail}</span>}
+                {pickedFile.detail && <span className="text-ink/60">{pickedFile.detail}</span>}
               </div>
               {activeUpload && (
                 <progress max={100} value={progress ?? undefined} className="h-1.5 w-full overflow-hidden rounded-full accent-pitch" />
@@ -481,8 +481,8 @@ export default function Record() {
 
       {(viewMode === 'live' || capturing || paused) && (
         <section className="card space-y-3">
-          <p className="text-xs text-white/65">{platform.reason}</p>
-          {!capturing && platform.recommendedMode === 'segmented' && <label className="flex items-center gap-2 text-xs text-white/75">
+          <p className="text-xs text-ink/65">{platform.reason}</p>
+          {!capturing && platform.recommendedMode === 'segmented' && <label className="flex items-center gap-2 text-xs text-ink/75">
             <input type="checkbox" checked={useSensors} onChange={(e) => setUseSensors(e.target.checked)} />
             Aider le recalage avec les capteurs du téléphone
           </label>}
@@ -508,7 +508,7 @@ export default function Record() {
               </button>}
             </>
           ) : (
-            <div className="space-y-2 text-sm text-white/70">
+            <div className="space-y-2 text-sm text-ink/70">
               <p>Sur cet appareil, importe directement ton fichier vidéo (jusqu’à 5 Go sur Cloudflare R2).</p>
               <button type="button" onClick={() => setViewMode('import')} className="btn-primary w-full">
                 Passer à l’import vidéo →
@@ -539,7 +539,7 @@ export default function Record() {
         {activeUpload && (
           <progress max={100} value={progress ?? undefined} className="h-2 w-full overflow-hidden rounded-full accent-pitch" />
         )}
-        {mode === 'wifi' && online && !canUpload() && <p className="text-white/65">
+        {mode === 'wifi' && online && !canUpload() && <p className="text-ink/65">
           Wi-Fi non confirmé par le navigateur. Clique ci-dessous pour envoyer immédiatement.
         </p>}
         {hasWork && <button className="btn-ghost w-full" disabled={!online || activeUpload}
@@ -557,7 +557,7 @@ export default function Record() {
             finally { setProgress(null); await refresh() }
           }}>Envoyer ou reprendre maintenant</button>}
         {queue.filter((item) => item.status === 'error').map((item) => <p key={item.id} className="text-alert">{item.error}</p>)}
-        <p className="text-xs text-white/55">Les segments restent sur cet appareil jusqu’à confirmation serveur.</p>
+        <p className="text-xs text-ink/55">Les segments restent sur cet appareil jusqu’à confirmation serveur.</p>
       </section>
       {!capturing && online && draft?.visibility !== 'private' && <section className="card space-y-3">
         <h2 className="font-semibold">Inviter les participants</h2>

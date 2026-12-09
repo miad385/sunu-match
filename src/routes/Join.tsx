@@ -51,14 +51,14 @@ export default function Join() {
   }
 
   if (lineupParam && initialCode) {
-    if (loading) return <p className="text-white/50">Chargement…</p>
+    if (loading) return <p className="text-ink/50">Chargement…</p>
 
     if (!session) {
       const nextUrl = `/rejoindre?code=${encodeURIComponent(initialCode)}&lineup=${encodeURIComponent(lineupParam)}`
       return (
         <div className="card space-y-4">
           <h1 className="text-xl font-bold">Tu as été identifié sur ce match</h1>
-          <p className="text-sm text-white/70">
+          <p className="text-sm text-ink/70">
             Connecte-toi ou crée ton compte SUNU MATCH pour récupérer ta fiche joueur, tes statistiques et les temps forts vidéo.
           </p>
           <Link to={`/login?next=${encodeURIComponent(nextUrl)}`} className="btn-primary w-full text-center">
@@ -75,7 +75,7 @@ export default function Join() {
         </h1>
         {claimed && (
           <>
-            <p className="text-sm text-emerald-300">
+            <p className="text-sm text-ok">
               {claimed.alreadyClaimed
                 ? `Ta place${claimed.guestName ? ` (${claimed.guestName})` : ''} est déjà liée à ton compte.`
                 : `Bienvenue${claimed.guestName ? ` ${claimed.guestName}` : ''} ! Ce match est maintenant ajouté à ton espace.`}
@@ -100,7 +100,7 @@ export default function Join() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">Rejoindre un match</h1>
-      <p className="text-sm text-white/60">Saisis le code affiché par l'organisateur, ou scanne son QR code.</p>
+      <p className="text-sm text-ink/60">Saisis le code affiché par l'organisateur, ou scanne son QR code.</p>
       <div className="card space-y-3">
         <input
           className="input text-center text-xl tracking-[0.3em]"

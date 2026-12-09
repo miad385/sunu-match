@@ -6,14 +6,14 @@ import type { Match } from '../lib/types'
 import { useApp } from '../store'
 
 const STATUS_META: Record<string, { label: string; tone: string }> = {
-  draft: { label: 'Brouillon', tone: 'border-white/15 bg-white/5 text-white/70' },
-  recording: { label: 'Captation', tone: 'border-amber-400/35 bg-amber-500/15 text-amber-200' },
-  uploaded: { label: 'Vidéo prête', tone: 'border-sky-400/35 bg-sky-500/15 text-sky-200' },
-  processing: { label: 'Analyse IA…', tone: 'border-amber-400/40 bg-amber-500/15 text-amber-200' },
-  ready: { label: 'Analysé', tone: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300' },
-  failed: { label: 'Échec', tone: 'border-red-400/40 bg-red-500/15 text-red-200' },
-  archived: { label: 'Archivé', tone: 'border-white/15 bg-white/5 text-white/60' },
-  cancelled: { label: 'Supprimé', tone: 'border-white/10 bg-white/5 text-white/60' },
+  draft: { label: 'Brouillon', tone: 'border-ink/15 bg-ink/5 text-ink/70' },
+  recording: { label: 'Captation', tone: 'border-amber-400/35 bg-amber-500/15 text-warn' },
+  uploaded: { label: 'Vidéo prête', tone: 'border-sky-400/35 bg-sky-500/15 text-info' },
+  processing: { label: 'Analyse IA…', tone: 'border-amber-400/40 bg-amber-500/15 text-warn' },
+  ready: { label: 'Analysé', tone: 'border-emerald-400/40 bg-emerald-500/15 text-ok' },
+  failed: { label: 'Échec', tone: 'border-red-400/40 bg-red-500/15 text-bad' },
+  archived: { label: 'Archivé', tone: 'border-ink/15 bg-ink/5 text-ink/60' },
+  cancelled: { label: 'Supprimé', tone: 'border-ink/10 bg-ink/5 text-ink/60' },
 }
 
 interface MatchTeamSummary { match_id: string; side: 'A' | 'B'; label: string; color: string | null }
@@ -108,14 +108,14 @@ export default function Home() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl border border-white/10 bg-gradient-to-br from-emerald-950/60 via-card to-card p-5 sm:p-6">
+      <section className="rounded-3xl border border-ink/10 bg-gradient-to-br from-emerald-950/60 via-card to-card p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-emerald-300/90">
+            <p className="text-xs font-semibold uppercase tracking-widest text-ok/90">
               SUNU MATCH · Espace Club &amp; Matchs
             </p>
             <h1 className="mt-1 text-2xl font-extrabold sm:text-3xl">Mes matchs</h1>
-            <p className="mt-1 text-sm text-white/65">
+            <p className="mt-1 text-sm text-ink/65">
               Filme au téléphone ou synchronise 2–3 caméras · sauvegarde Cloudflare R2 (5 Go) et analyse GPU.
             </p>
           </div>
@@ -132,17 +132,17 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-3 gap-3 border-t border-white/10 pt-4 text-xs sm:text-sm">
+        <div className="mt-5 grid grid-cols-3 gap-3 border-t border-ink/10 pt-4 text-xs sm:text-sm">
           <div className="rounded-2xl border border-white/10 bg-black/25 px-3 py-2.5">
-            <div className="text-white/55">Matchs actifs</div>
+            <div className="text-ink/55">Matchs actifs</div>
             <div className="mt-0.5 text-lg font-extrabold tabular-nums">{onlineMatches.length}</div>
           </div>
           <div className="rounded-2xl border border-white/10 bg-black/25 px-3 py-2.5">
-            <div className="text-white/55">Analyses prêtes</div>
-            <div className="mt-0.5 text-lg font-extrabold tabular-nums text-emerald-300">{readyCount}</div>
+            <div className="text-ink/55">Analyses prêtes</div>
+            <div className="mt-0.5 text-lg font-extrabold tabular-nums text-ok">{readyCount}</div>
           </div>
           <div className="rounded-2xl border border-white/10 bg-black/25 px-3 py-2.5">
-            <div className="text-white/55">Crédit IA</div>
+            <div className="text-ink/55">Crédit IA</div>
             <div className="mt-0.5 text-lg font-extrabold tabular-nums">
               {credits !== null && online && loadedFor === owner ? `${Math.round(credits)} min` : '—'}
             </div>
@@ -151,14 +151,14 @@ export default function Home() {
       </section>
 
       {errorMsg && (
-        <p role="alert" className="rounded-xl border border-red-400/40 bg-red-500/15 px-4 py-2 text-sm text-red-200">
+        <p role="alert" className="rounded-xl border border-red-400/40 bg-red-500/15 px-4 py-2 text-sm text-bad">
           {errorMsg}
         </p>
       )}
 
       {drafts.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-white/60">Brouillons sur cet appareil</h2>
+          <h2 className="text-sm font-bold uppercase tracking-wider text-ink/60">Brouillons sur cet appareil</h2>
           <div className="grid gap-3 md:grid-cols-2">
             {drafts.map((d) => (
               <div key={d.id} className="card flex items-center justify-between gap-3">
@@ -166,10 +166,10 @@ export default function Home() {
                   to={d.saved ? `/match/${d.id}/filmer` : `/match/nouveau?brouillon=${d.id}`}
                   className="min-w-0 flex-1"
                 >
-                  <div className="truncate font-semibold text-white">
+                  <div className="truncate font-semibold text-ink">
                     {d.teams[0].label} – {d.teams[1].label}
                   </div>
-                  <div className="mt-0.5 text-xs text-white/55">
+                  <div className="mt-0.5 text-xs text-ink/55">
                     {d.format} · {d.saved ? 'Prêt à filmer' : 'Brouillon local'}
                   </div>
                 </Link>
@@ -179,7 +179,7 @@ export default function Home() {
                     deleteDraft(d.id)
                     setDraftRev((v) => v + 1)
                   }}
-                  className="rounded-xl border border-white/15 px-3 py-1.5 text-xs text-white/65 hover:border-red-400/50 hover:text-red-300"
+                  className="rounded-xl border border-ink/15 px-3 py-1.5 text-xs text-ink/65 hover:border-red-400/50 hover:text-bad"
                 >
                   Supprimer
                 </button>
@@ -191,8 +191,8 @@ export default function Home() {
 
       {onlineMatches.length === 0 && drafts.length === 0 ? (
         <div className="card flex flex-col items-center justify-center gap-3 py-10 text-center">
-          <p className="text-base font-semibold text-white/85">Aucun match pour l’instant.</p>
-          <p className="max-w-md text-sm text-white/70">
+          <p className="text-base font-semibold text-ink/85">Aucun match pour l’instant.</p>
+          <p className="max-w-md text-sm text-ink/70">
             Crée un match en 30 secondes, puis envoie une vidéo (un extrait de 5 min suffit pour un premier essai) :
             tu reçois les stats, la vue 2D et la caméra qui suit le ballon.
           </p>
@@ -204,14 +204,14 @@ export default function Home() {
         </div>
       ) : (
         <section className="space-y-3">
-          <h2 className="text-sm font-bold uppercase tracking-wider text-white/60">Tous mes matchs</h2>
+          <h2 className="text-sm font-bold uppercase tracking-wider text-ink/60">Tous mes matchs</h2>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {onlineMatches.map((m) => {
               const teams = teamsByMatch[m.id] ?? {}
               const recs = recsByMatch[m.id] ?? []
               const hasR2 = recs.some((r) => r.raw_uri?.startsWith('r2://'))
               const hasVideo = recs.some((r) => r.proxy_uri || r.raw_uri)
-              const st = STATUS_META[m.status] ?? { label: m.status, tone: 'border-white/15 bg-white/5 text-white/60' }
+              const st = STATUS_META[m.status] ?? { label: m.status, tone: 'border-ink/15 bg-ink/5 text-ink/60' }
               const isConfirming = confirmDelete === m.id
 
               return (
@@ -224,7 +224,7 @@ export default function Home() {
                       <span className={`rounded-full border px-2.5 py-0.5 font-semibold ${st.tone}`}>
                         {st.label}
                       </span>
-                      <span className="font-mono text-white/50">
+                      <span className="font-mono text-ink/50">
                         {m.format} {hasR2 ? '· R2' : hasVideo ? '· Vidéo' : ''}
                       </span>
                     </div>
@@ -246,14 +246,14 @@ export default function Home() {
                       </div>
                     </Link>
 
-                    <p className="text-xs text-white/50">
+                    <p className="text-xs text-ink/50">
                       {m.kickoff_at
                         ? new Date(m.kickoff_at).toLocaleString('fr-FR')
                         : new Date(m.created_at).toLocaleDateString('fr-FR')}
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+                  <div className="flex items-center justify-between gap-2 border-t border-ink/10 pt-3">
                     <Link to={`/match/${m.id}`} className="btn-primary px-3.5 py-1.5 text-xs">
                       Ouvrir
                     </Link>
@@ -270,7 +270,7 @@ export default function Home() {
                         <button
                           type="button"
                           onClick={() => setConfirmDelete(null)}
-                          className="rounded-lg border border-white/15 px-2 py-1 text-xs text-white/70"
+                          className="rounded-lg border border-ink/15 px-2 py-1 text-xs text-ink/70"
                         >
                           Annuler
                         </button>
@@ -279,7 +279,7 @@ export default function Home() {
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(m.id)}
-                        className="rounded-lg border border-white/15 px-2.5 py-1 text-xs text-white/60 hover:border-red-400/50 hover:text-red-300"
+                        className="rounded-lg border border-ink/15 px-2.5 py-1 text-xs text-ink/60 hover:border-red-400/50 hover:text-bad"
                       >
                         Supprimer
                       </button>

@@ -117,7 +117,7 @@ export default function NewMatch() {
         }
       />
       {demoMode && (
-        <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+        <p className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-ok">
           Mode démo rapide actif (extrait jusqu’à 5 min · Cloudflare R2 5 Go + analyse IA automatique).
         </p>
       )}
@@ -146,7 +146,7 @@ export default function NewMatch() {
                   }`}
                 >
                   <div className="text-sm font-semibold">{preset.label}</div>
-                  <div className="mt-0.5 text-xs text-white/55">{preset.detail}</div>
+                  <div className="mt-0.5 text-xs text-ink/55">{preset.detail}</div>
                 </button>
               )
             })}
@@ -306,7 +306,7 @@ export default function NewMatch() {
             <input className="input mt-1" type="number" min="5" max="100" step="0.1" value={draft.width}
               onChange={(e) => patch({width: Number(e.target.value)})} />
           </label>
-          <label className="col-span-2 flex items-center gap-2 text-sm text-white/75">
+          <label className="col-span-2 flex items-center gap-2 text-sm text-ink/75">
             <input type="checkbox" checked={draft.estimated} onChange={(e) => patch({estimated: e.target.checked})} /> Dimensions estimées
           </label>
           <label className="label">Surface
@@ -371,9 +371,9 @@ export default function NewMatch() {
             <option value="private">Privé</option><option value="link">Par lien</option><option value="public">Public</option>
           </select>
         </label>
-        {draft.visibility !== 'private' && <p className="text-sm text-white/65">Vérifie les autorisations de captation et de partage avant de rendre le match accessible.</p>}
-        <p className="text-sm text-white/65">{draft.teams[0].label} – {draft.teams[1].label} · {draft.format} · {draft.halves} × {draft.minutes} min.</p>
-        <p className="text-sm text-white/65">Après création, tu pourras filmer ou importer. Les repères se placent sur un aperçu réel de la vidéo.</p>
+        {draft.visibility !== 'private' && <p className="text-sm text-ink/65">Vérifie les autorisations de captation et de partage avant de rendre le match accessible.</p>}
+        <p className="text-sm text-ink/65">{draft.teams[0].label} – {draft.teams[1].label} · {draft.format} · {draft.halves} × {draft.minutes} min.</p>
+        <p className="text-sm text-ink/65">Après création, tu pourras filmer ou importer. Les repères se placent sur un aperçu réel de la vidéo.</p>
       </section>}
 
       {message && <p className="text-sm text-alert" role="alert">{message}</p>}

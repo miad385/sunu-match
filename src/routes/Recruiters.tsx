@@ -44,7 +44,7 @@ export default function Recruiters() {
         }
       />
 
-      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-warn">
         Protection stricte (CDP Sénégal / RGPD) : aucun mineur n’apparaît dans cet annuaire, et aucune coordonnée privée (email ou téléphone) n’est exposée sans accord.
       </div>
 
@@ -88,17 +88,17 @@ export default function Recruiters() {
       </section>
 
       {error && (
-        <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
+        <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-bad">
           {error}
         </p>
       )}
 
       {loading ? (
-        <p className="text-sm text-white/60">Recherche des profils ouverts aux recruteurs…</p>
+        <p className="text-sm text-ink/60">Recherche des profils ouverts aux recruteurs…</p>
       ) : players.length === 0 ? (
-        <section className="card space-y-2 text-sm text-white/70">
+        <section className="card space-y-2 text-sm text-ink/70">
           <p>Aucun profil adulte ouvert aux recruteurs ne correspond à ces critères pour le moment.</p>
-          <p className="text-xs text-white/50">
+          <p className="text-xs text-ink/50">
             Astuce : chaque joueur peut activer « Ouvrir mes statistiques vérifiées aux recruteurs » depuis <Link to="/profil" className="text-pitch underline">/profil</Link>.
           </p>
         </section>
@@ -109,7 +109,7 @@ export default function Recruiters() {
               <div className="space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h2 className="font-bold text-white">{p.display_name}</h2>
+                    <h2 className="font-bold text-ink">{p.display_name}</h2>
                     <p className="text-xs text-pitch">{p.position || 'Poste polyvalent'}</p>
                   </div>
                   {p.preferred_shirt_number ? (
@@ -118,27 +118,27 @@ export default function Recruiters() {
                     </span>
                   ) : null}
                 </div>
-                <p className="text-xs text-white/60">
+                <p className="text-xs text-ink/60">
                   {p.city || 'Sénégal / Afrique de l’Ouest'} · {scoutFootLabel(p.preferred_foot)}
                 </p>
-                {p.bio && <p className="text-xs text-white/75 line-clamp-2">{p.bio}</p>}
+                {p.bio && <p className="text-xs text-ink/75 line-clamp-2">{p.bio}</p>}
               </div>
 
               <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-line bg-night/70 p-2 text-center">
                 <div>
-                  <div className="text-xs text-white/60">Matchs</div>
+                  <div className="text-xs text-ink/60">Matchs</div>
                   <div className="text-sm font-bold">{p.matches_played}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-white/60">Buts</div>
+                  <div className="text-xs text-ink/60">Buts</div>
                   <div className="text-sm font-bold">{p.total_goals}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-white/60">Passes</div>
+                  <div className="text-xs text-ink/60">Passes</div>
                   <div className="text-sm font-bold">{p.total_passes}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-white/60">Confiance</div>
+                  <div className="text-xs text-ink/60">Confiance</div>
                   <div className="text-sm font-bold">
                     {p.matches_played > 0 ? `${Math.round(p.avg_confidence * 100)} %` : '—'}
                   </div>

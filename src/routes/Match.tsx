@@ -213,7 +213,7 @@ export default function MatchPage() {
   const titleB = teams.find((t) => t.side === 'B')?.label
   usePageTitle(titleA && titleB ? `${titleA} – ${titleB}` : null)
 
-  if (loading) return <p className="text-white/70">Chargement…</p>
+  if (loading) return <p className="text-ink/70">Chargement…</p>
   if (loadError) return <p className="text-alert">Erreur de chargement : {loadError}</p>
   if (!match) return <MatchAccessGate matchId={id ?? ''} loggedIn={Boolean(profileId)} />
 
@@ -326,16 +326,16 @@ export default function MatchPage() {
       <section className="card">
         <div className="flex items-center justify-between gap-3">
           <div className="flex-1 text-center">
-            <div className="text-sm text-white/60">{teamA?.label ?? 'Équipe A'}</div>
+            <div className="text-sm text-ink/60">{teamA?.label ?? 'Équipe A'}</div>
             <div className="text-4xl font-extrabold tabular-nums">{score.known ? match.score_a : '—'}</div>
           </div>
-          <div className="text-white/60">—</div>
+          <div className="text-ink/60">—</div>
           <div className="flex-1 text-center">
-            <div className="text-sm text-white/60">{teamB?.label ?? 'Équipe B'}</div>
+            <div className="text-sm text-ink/60">{teamB?.label ?? 'Équipe B'}</div>
             <div className="text-4xl font-extrabold tabular-nums">{score.known ? match.score_b : '—'}</div>
           </div>
         </div>
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-white/50">
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-ink/50">
           <span>
             {match.format} · {score.label}
             {score.confidence !== null && ` · fiabilité globale ${Math.round(score.confidence * 100)} %`}
@@ -347,14 +347,14 @@ export default function MatchPage() {
                   type="button"
                   disabled={deleting}
                   onClick={() => void onDeleteMatch()}
-                  className="rounded-lg border border-red-400/50 bg-red-500/20 px-2.5 py-0.5 text-xs font-semibold text-red-200 hover:bg-red-500/30"
+                  className="rounded-lg border border-red-400/50 bg-red-500/20 px-2.5 py-0.5 text-xs font-semibold text-bad hover:bg-red-500/30"
                 >
                   {deleting ? 'Suppression…' : 'Confirmer la suppression'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="rounded-lg px-2 py-0.5 text-xs text-white/60 hover:text-white"
+                  className="rounded-lg px-2 py-0.5 text-xs text-ink/60 hover:text-ink"
                 >
                   Annuler
                 </button>
@@ -363,16 +363,16 @@ export default function MatchPage() {
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="rounded-lg border border-line px-2 py-0.5 text-xs text-white/60 hover:border-red-400/40 hover:text-red-300"
+                className="rounded-lg border border-line px-2 py-0.5 text-xs text-ink/60 hover:border-red-400/40 hover:text-bad"
               >
                 Supprimer ce match
               </button>
             )
           )}
         </div>
-        {deleteError && <p className="mt-2 text-center text-xs text-red-300">{deleteError}</p>}
+        {deleteError && <p className="mt-2 text-center text-xs text-bad">{deleteError}</p>}
         {statusHint && (
-          <p className="mt-3 rounded-xl bg-night px-3 py-2 text-center text-sm text-white/70">
+          <p className="mt-3 rounded-xl bg-night px-3 py-2 text-center text-sm text-ink/70">
             {statusHint}
           </p>
         )}
@@ -381,13 +381,13 @@ export default function MatchPage() {
             {retrying ? 'Relance en cours…' : 'Relancer l’analyse'}
           </button>
         )}
-        {retryError && <p className="mt-2 text-center text-xs text-red-300">{retryError}</p>}
+        {retryError && <p className="mt-2 text-center text-xs text-bad">{retryError}</p>}
 
         {recording && (canWrite || isSuperAdmin) && (
           <div className="mt-3 space-y-2 rounded-xl border border-line bg-night p-3 text-xs">
             {isSuperAdmin && (
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-white/85">Super Admin · moteur d’analyse</span>
+                <span className="font-semibold text-ink/85">Super Admin · moteur d’analyse</span>
                 <div className="inline-flex rounded-lg border border-line p-0.5" role="group" aria-label="Moteur d’analyse">
                   <button type="button" onClick={() => setSuperExecMode('runpod')}
                     className={`rounded px-2.5 py-1 font-semibold ${superExecMode === 'runpod' ? 'bg-pitch text-white' : 'text-white/65'}`}>
@@ -401,7 +401,7 @@ export default function MatchPage() {
               </div>
             )}
             {isSuperAdmin && superExecMode === 'local' ? (
-              <div className="space-y-1.5 text-white/70">
+              <div className="space-y-1.5 text-ink/70">
                 <p>Analyse gratuite sur la carte graphique du PC (Studio local). Les autres comptes restent sur RunPod.</p>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -433,10 +433,10 @@ export default function MatchPage() {
                     Ouvrir le Studio local
                   </button>
                 </div>
-                {localStudioMsg && <p role="status" className="text-sky-300">{localStudioMsg}</p>}
+                {localStudioMsg && <p role="status" className="text-info">{localStudioMsg}</p>}
               </div>
             ) : (
-              <div className="space-y-2 text-white/70">
+              <div className="space-y-2 text-ink/70">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
                     {detectJob?.status === 'running' && String(detectJob.provider ?? '').startsWith('runpod')
@@ -449,7 +449,7 @@ export default function MatchPage() {
                     {isSuperAdmin && (
                       <select
                         aria-label="Cadence d’analyse"
-                        className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-white"
+                        className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink"
                         value={runpodFps}
                         disabled={runpodBusy}
                         onChange={(e) => setRunpodFps(e.target.value === '10' ? 10 : 5)}
@@ -499,7 +499,7 @@ export default function MatchPage() {
               </div>
             )}
             {runpodStatus && (
-              <p role="status" className={runpodStatus.ok ? 'text-emerald-300' : 'text-amber-300'}>
+              <p role="status" className={runpodStatus.ok ? 'text-ok' : 'text-warn'}>
                 {runpodStatus.text}
               </p>
             )}
@@ -530,11 +530,11 @@ export default function MatchPage() {
       />
 
       {recording?.device_label?.startsWith('duo:') && (
-        <div role="status" className="card border-pitch/40 text-sm text-white/85">
+        <div role="status" className="card border-pitch/40 text-sm text-ink/85">
           {recording.raw_uri?.endsWith('/panorama.mp4') ? (
-            <p><strong className="text-white">Mode 2 téléphones</strong> · les deux vidéos ont été assemblées en un panoramique ; l’analyse porte sur toute la largeur du terrain.</p>
+            <p><strong className="text-ink">Mode 2 téléphones</strong> · les deux vidéos ont été assemblées en un panoramique ; l’analyse porte sur toute la largeur du terrain.</p>
           ) : (
-            <p><strong className="text-white">Mode 2 téléphones</strong> · au lancement de l’analyse, SUNU MATCH synchronise les deux vidéos avec le son, les assemble en panoramique, puis analyse le match. Compte quelques minutes de plus.</p>
+            <p><strong className="text-ink">Mode 2 téléphones</strong> · au lancement de l’analyse, SUNU MATCH synchronise les deux vidéos avec le son, les assemble en panoramique, puis analyse le match. Compte quelques minutes de plus.</p>
           )}
         </div>
       )}
@@ -565,7 +565,7 @@ export default function MatchPage() {
         {hasVideo && proposed && proposalLabel && !proposedIgnored && !showCalibrator && (
           <div className="card space-y-2 border-pitch/40">
             <h2 className="font-semibold">Proposition pour la détection</h2>
-            <p className="text-sm text-white/80">{proposalLabel}</p>
+            <p className="text-sm text-ink/80">{proposalLabel}</p>
             {canWrite && (
               <div className="flex gap-2">
                 {proposed === 'none' ? (
@@ -652,7 +652,7 @@ export default function MatchPage() {
       {controlImages.length > 0 && !controlDismissed && !showCalibrator && (
         <section className="card space-y-2">
           <h2 className="font-semibold">Images de contrôle</h2>
-          <p className="text-sm text-white/60">
+          <p className="text-sm text-ink/60">
             Le moteur a retenu ces personnes comme étant dans le match. Si la
             délimitation est fausse, corrige-la : la détection repartira.
           </p>
@@ -681,10 +681,10 @@ export default function MatchPage() {
         <form id="score-review" onSubmit={(e) => { void onSaveScore(e) }} className="card space-y-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-semibold">Saisir ou confirmer le score</h2>
-            <span className="text-xs text-white/50">{score.label}</span>
+            <span className="text-xs text-ink/50">{score.label}</span>
           </div>
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-            <label className="space-y-1 text-xs text-white/65">
+            <label className="space-y-1 text-xs text-ink/65">
               <span>{teamA?.label ?? 'Équipe A'}</span>
               <input
                 type="number" min={0} max={99} inputMode="numeric"
@@ -692,8 +692,8 @@ export default function MatchPage() {
                 value={scoreDraftA} onChange={(e) => setScoreDraftA(e.target.value)}
               />
             </label>
-            <span className="pt-5 text-white/60">–</span>
-            <label className="space-y-1 text-xs text-white/65">
+            <span className="pt-5 text-ink/60">–</span>
+            <label className="space-y-1 text-xs text-ink/65">
               <span>{teamB?.label ?? 'Équipe B'}</span>
               <input
                 type="number" min={0} max={99} inputMode="numeric"
@@ -705,7 +705,7 @@ export default function MatchPage() {
           <button type="submit" disabled={savingScore} className="btn-primary w-full">
             {savingScore ? 'Enregistrement…' : 'Enregistrer le score'}
           </button>
-          {scoreMsg && <p role="status" className="text-xs text-emerald-300">{scoreMsg}</p>}
+          {scoreMsg && <p role="status" className="text-xs text-ok">{scoreMsg}</p>}
         </form>
       )}
 
@@ -734,7 +734,7 @@ export default function MatchPage() {
             colorA={teamA?.color ?? undefined}
             colorB={teamB?.color ?? undefined}
           />
-          <p className="text-xs text-white/60">
+          <p className="text-xs text-ink/60">
             Terrain affiché aux dimensions réelles saisies : {Number(pitch.length_m)} × {Number(pitch.width_m)} m
             {pitch.is_estimated && ' (estimées)'}.
           </p>
@@ -744,21 +744,21 @@ export default function MatchPage() {
       <section className="space-y-2">
         <h2 className="font-semibold">Déroulé du match</h2>
         {events.length === 0 ? (
-          <p className="text-sm text-white/50">
+          <p className="text-sm text-ink/50">
             Aucun événement pour l'instant. Ils apparaîtront pendant la captation et après l'analyse.
           </p>
         ) : (
           <ul className="space-y-1">
             {events.map((e) => (
               <li key={e.id} className="card flex items-center justify-between py-2 text-sm">
-                <span className="tabular-nums text-white/60">
+                <span className="tabular-nums text-ink/60">
                   {String(Math.floor(e.t_ms / 60000)).padStart(2, '0')}'
                 </span>
                 <span className="flex-1 px-3">
                   {EVENT_LABEL[e.type] ?? e.type}
                   {e.side ? ` · ${e.side === 'A' ? teamA?.label : teamB?.label}` : ''}
                 </span>
-                <span className="text-xs text-white/60">
+                <span className="text-xs text-ink/60">
                   {e.source === 'manual' || e.source === 'validated' ? 'confirmé' : `${Math.round((e.confidence ?? 0) * 100)} %`}
                 </span>
               </li>
@@ -827,7 +827,7 @@ export default function MatchPage() {
                     {l?.shirt_number ? `#${l.shirt_number} ` : ''}
                     {l?.guest_name ?? 'Joueur'}
                   </span>
-                  <span className="text-sm text-white/60">
+                  <span className="text-sm text-ink/60">
                     {s.distance_m ? `${(s.distance_m / 1000).toFixed(2)} km` : '—'} ·{' '}
                     {s.goals ?? 0} but{(s.goals ?? 0) > 1 ? 's' : ''}
                   </span>
@@ -866,11 +866,11 @@ function MatchAccessGate({ matchId, loggedIn }: { matchId: string; loggedIn: boo
       <section className="mx-auto max-w-md space-y-4 py-8 text-center">
         <div aria-hidden="true" className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-pitch/20 text-2xl">⚽</div>
         <h1 className="text-2xl font-bold">Ce match est réservé aux membres</h1>
-        <p className="text-white/80">Connecte-toi pour voir la vidéo, le score et les statistiques. C’est gratuit.</p>
+        <p className="text-ink/80">Connecte-toi pour voir la vidéo, le score et les statistiques. C’est gratuit.</p>
         <Link to={`/login?next=${next}`} className="btn-primary min-h-[48px] w-full text-base">
           Se connecter pour voir ce match
         </Link>
-        <Link to="/rejoindre" className="inline-flex min-h-[44px] items-center text-sm text-white/80 underline underline-offset-4 hover:text-white">
+        <Link to="/rejoindre" className="inline-flex min-h-[44px] items-center text-sm text-ink/80 underline underline-offset-4 hover:text-ink">
           J’ai un code de match
         </Link>
       </section>
@@ -879,7 +879,7 @@ function MatchAccessGate({ matchId, loggedIn }: { matchId: string; loggedIn: boo
   return (
     <section className="mx-auto max-w-md space-y-4 py-8 text-center">
       <h1 className="text-2xl font-bold">Match introuvable</h1>
-      <p className="text-white/80">
+      <p className="text-ink/80">
         Ce match n’existe pas ou n’est pas partagé avec toi. Demande à l’organisateur de t’inviter, ou entre le code du match.
       </p>
       <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">

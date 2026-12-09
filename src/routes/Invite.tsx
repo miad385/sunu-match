@@ -107,7 +107,7 @@ export default function Invite() {
     ? `https://wa.me/?text=${encodeURIComponent(`Tu es invité à rejoindre ${scope?.label ?? 'nous'} sur SUNU MATCH : ${link}`)}`
     : null
 
-  if (!session) return <p className="text-white/50">Connecte-toi pour inviter.</p>
+  if (!session) return <p className="text-ink/50">Connecte-toi pour inviter.</p>
 
   return (
     <div className="space-y-5">
@@ -146,7 +146,7 @@ export default function Invite() {
               >
                 {roleOptions.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
-              <p className="text-xs text-white/60">
+              <p className="text-xs text-ink/60">
                 On n'invite qu'à un rôle inférieur ou égal au sien, sur la même portée.
               </p>
             </div>
@@ -203,7 +203,7 @@ export default function Invite() {
       <section className="card space-y-2">
         <h2 className="font-semibold">Mes invitations récentes</h2>
         {mine.length === 0 ? (
-          <p className="text-sm text-white/50">Aucune invitation émise.</p>
+          <p className="text-sm text-ink/50">Aucune invitation émise.</p>
         ) : (
           <ul className="space-y-1 text-sm">
             {mine.map((i) => {
@@ -215,7 +215,7 @@ export default function Invite() {
                 <li key={i.id as string} className="flex items-center justify-between border-b border-line/50 py-2">
                   <span>
                     {i.scope_type as string} · {i.role as string}{' '}
-                    <span className="text-xs text-white/60">
+                    <span className="text-xs text-ink/60">
                       ({i.used_count as number}/{i.max_uses as number} utilisation(s))
                     </span>
                   </span>
@@ -227,7 +227,7 @@ export default function Invite() {
                       Révoquer
                     </button>
                   ) : (
-                    <span className="text-xs text-white/60">{state}</span>
+                    <span className="text-xs text-ink/60">{state}</span>
                   )}
                 </li>
               )

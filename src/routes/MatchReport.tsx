@@ -82,7 +82,7 @@ function Report({ matchId, meta, title, refined, official }: {
 
       <section className="card space-y-2">
         <h2 className="font-semibold">1. Qualité des données (à lire d’abord)</h2>
-        <p className={indicative ? 'text-amber-200' : 'text-pitch'}>
+        <p className={indicative ? 'text-warn' : 'text-pitch'}>
           {indicative ? 'Chiffres indicatifs : à confirmer par l’œil.' : 'Données fiables pour ce match.'}
         </p>
         <table className="w-full text-sm"><tbody>
@@ -94,13 +94,13 @@ function Report({ matchId, meta, title, refined, official }: {
           <tr><td>Fragments de pistes retenus</td><td className="text-right">{q.tracks_in_match}</td></tr>
           <tr><td>Confiance générale</td><td className="text-right">{pct(q.confidence)}</td></tr>
         </tbody></table>
-        {q.notes.length > 0 && <ul className="list-disc pl-5 text-sm text-white/70">{q.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+        {q.notes.length > 0 && <ul className="list-disc pl-5 text-sm text-ink/70">{q.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
       </section>
 
       <section className="card">
         <h2 className="font-semibold">2. Résumé</h2>
         <table className="w-full text-sm">
-          <thead><tr className="text-white/50"><th /><th className="text-right">Équipe A</th><th className="text-right">Équipe B</th></tr></thead>
+          <thead><tr className="text-ink/50"><th /><th className="text-right">Équipe A</th><th className="text-right">Équipe B</th></tr></thead>
           <tbody>
             {line('Buts', ballVal(A?.goals), ballVal(B?.goals))}
             {line('Possession', ballVal(A?.possession, '%'), ballVal(B?.possession, '%'))}
@@ -127,15 +127,15 @@ function Report({ matchId, meta, title, refined, official }: {
           <div><p className="text-sm">Équipe A</p><Heat meta={meta} side="A" enabled={cov.groundMetrics} /></div>
           <div><p className="text-sm">Équipe B</p><Heat meta={meta} side="B" enabled={cov.groundMetrics} /></div>
         </div>
-        <p className="text-xs text-white/50">A attaque vers la droite.</p>
+        <p className="text-xs text-ink/50">A attaque vers la droite.</p>
       </section>
 
       <section className="card space-y-2">
         <h2 className="font-semibold">4. Joueurs (pistes suivies au moins 10 s)</h2>
-        <p className="text-xs text-white/55">Sans reconnaissance faciale : un joueur = une piste de suivi, le temps du match.</p>
+        <p className="text-xs text-ink/55">Sans reconnaissance faciale : un joueur = une piste de suivi, le temps du match.</p>
         <div className="overflow-auto">
           <table className="w-full text-sm">
-            <thead><tr className="text-white/50">
+            <thead><tr className="text-ink/50">
               <th className="text-left">Joueur</th><th className="text-left">Équipe</th><th className="text-right">Temps</th>
               <th className="text-right">Distance</th><th className="text-right">Vitesse max</th><th className="text-right">Passes</th>
               <th className="text-right">Tirs</th><th className="text-right">Buts</th><th className="text-right">Confiance</th>
@@ -162,7 +162,7 @@ function Report({ matchId, meta, title, refined, official }: {
       <section className="card">
         <h2 className="font-semibold">5. Événements</h2>
         <table className="w-full text-sm">
-          <thead><tr className="text-white/50"><th className="text-left">Instant</th><th className="text-left">Événement</th><th className="text-left">Équipe</th><th className="text-right">Confiance</th></tr></thead>
+          <thead><tr className="text-ink/50"><th className="text-left">Instant</th><th className="text-left">Événement</th><th className="text-left">Équipe</th><th className="text-right">Confiance</th></tr></thead>
           <tbody>
             {timeline.map((e, i) => (
               <tr key={i} className="border-t border-line">
@@ -174,15 +174,15 @@ function Report({ matchId, meta, title, refined, official }: {
             ))}
           </tbody>
         </table>
-        <p className="mt-1 text-xs text-white/50">
+        <p className="mt-1 text-xs text-ink/50">
           {cov.ballMetrics
             ? `Passes réussies : ${meta.events.filter((e) => e.type === 'pass').length}, visibles dans la frise de la fiche.`
             : 'Couverture insuffisante pour mesurer les passes, les tirs et les buts sur l’ensemble du match.'}
         </p>
       </section>
 
-      <section className="card text-xs text-white/55">
-        <h2 className="mb-1 text-sm font-semibold text-white">6. Méthode</h2>
+      <section className="card text-xs text-ink/55">
+        <h2 className="mb-1 text-sm font-semibold text-ink">6. Méthode</h2>
         Détection des personnes et du ballon (RF-DETR), suivi (ByteTrack), recalage de l’image sur le terrain
         (repères et lignes), équipes par la couleur du maillot (sans le visage). Passes, tirs et buts sont déduits
         des trajectoires du ballon ; corners, touches, sorties de but et tirs cadrés sont déduits de la
@@ -214,8 +214,8 @@ export default function MatchReport() {
     return () => { active = false }
   }, [id])
   if (!id) return null
-  if (rec === undefined) return <p className="text-white/50">Chargement…</p>
-  if (rec === null) return <p className="text-white/60">Aucune vidéo analysée pour ce match.</p>
+  if (rec === undefined) return <p className="text-ink/50">Chargement…</p>
+  if (rec === null) return <p className="text-ink/60">Aucune vidéo analysée pour ce match.</p>
   return <ReportLoader matchId={id} recordingId={rec.id} title={title} />
 }
 
@@ -241,10 +241,10 @@ function ReportLoader({ matchId, recordingId, title }: { matchId: string; record
     () => (meta && full ? buildRefinedTimeline(meta, loadedRows()) : null),
     [meta, full, loadedRows],
   )
-  if (state === 'loading') return <p className="text-white/50">Chargement du rapport…</p>
+  if (state === 'loading') return <p className="text-ink/50">Chargement du rapport…</p>
   if (!meta) {
     return (
-      <p className="text-white/60">
+      <p className="text-ink/60">
         L’analyse de ce match n’est pas encore disponible. <Link className="underline" to={`/match/${matchId}`}>Retour à la fiche</Link>
       </p>
     )
@@ -252,7 +252,7 @@ function ReportLoader({ matchId, recordingId, title }: { matchId: string; record
   return (
     <>
       {total > 0 && !full && (
-        <p className="text-xs text-white/50 print:hidden">Lecture de la frise : {loadedCount}/{total} tranches…</p>
+        <p className="text-xs text-ink/50 print:hidden">Lecture de la frise : {loadedCount}/{total} tranches…</p>
       )}
       <Report matchId={matchId} meta={meta} title={title} refined={refined} official={official} />
     </>
