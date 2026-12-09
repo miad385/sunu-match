@@ -103,7 +103,7 @@ export default function Spaces() {
     }
   }
 
-  if (!session) return <p className="text-white/50">Connecte-toi pour voir tes espaces.</p>
+  if (!session) return <p className="text-ink/50">Connecte-toi pour voir tes espaces.</p>
 
   return (
     <div className="space-y-5">
@@ -119,7 +119,7 @@ export default function Spaces() {
                 className={`min-h-[42px] rounded-full border px-4 text-sm transition ${
                   current?.key === s.key
                     ? 'border-pitch bg-pitch/20 font-semibold text-white'
-                    : 'border-line text-white/65 hover:border-white/30 hover:text-white'
+                    : 'border-line text-ink/65 hover:border-ink/30 hover:text-ink'
                 }`}
               >
                 {s.label}
@@ -149,7 +149,7 @@ export default function Spaces() {
       </div>
 
       {createMsg && (
-        <p role="status" className={`rounded-xl border px-3 py-2 text-sm ${createMsg.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' : 'border-red-500/40 bg-red-500/10 text-red-200'}`}>
+        <p role="status" className={`rounded-xl border px-3 py-2 text-sm ${createMsg.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-ok' : 'border-red-500/40 bg-red-500/10 text-bad'}`}>
           {createMsg.text}
         </p>
       )}
@@ -179,7 +179,7 @@ export default function Spaces() {
 
           {newKind === 'profile' ? (
             <div className="space-y-3 rounded-xl border border-pitch/30 bg-night/70 p-4 text-sm">
-              <p className="text-white/80">
+              <p className="text-ink/80">
                 Crée ta <b>fiche Joueur</b> (poste, pied fort, n° favori, visibilité recruteur opt-in) ou active ton <b>rôle d’Arbitre officiel</b> pour recevoir des désignations de match.
               </p>
               <Link to="/profil" className="btn-primary inline-flex px-5 text-sm">
@@ -262,7 +262,7 @@ export default function Spaces() {
       )}
 
       {loading || !current ? (
-        <p className="text-white/50">Chargement…</p>
+        <p className="text-ink/50">Chargement…</p>
       ) : current.type === 'personal' ? (
         <PlayerDashboard />
       ) : current.type === 'team' ? (
@@ -289,7 +289,7 @@ function Section({ title, children, action }: { title: string; children: React.R
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm text-white/50">{children}</p>
+  return <p className="text-sm text-ink/50">{children}</p>
 }
 
 /* ---------- Espace joueur & arbitre ---------- */
@@ -329,17 +329,17 @@ function PlayerDashboard() {
         {myProfile ? (
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <div>
-              <div className="font-semibold text-white">
+              <div className="font-semibold text-ink">
                 {myProfile.display_name}
                 {myProfile.preferred_shirt_number ? ` · #${myProfile.preferred_shirt_number}` : ''}
               </div>
-              <div className="text-xs text-white/60">
+              <div className="text-xs text-ink/60">
                 {myProfile.position || 'Poste non renseigné'}
                 {myProfile.city ? ` · ${myProfile.city}` : ''}
                 {myProfile.is_referee ? ` · ${refereeLevelLabel(myProfile.referee_level)}` : ''}
               </div>
             </div>
-            <span className="rounded-full border border-line bg-night px-2.5 py-0.5 text-xs text-white/65">
+            <span className="rounded-full border border-line bg-night px-2.5 py-0.5 text-xs text-ink/65">
               {myProfile.recruiter_opt_in ? 'Recruteurs : ouvert' : 'Recruteurs : fermé'}
             </span>
           </div>
@@ -351,7 +351,7 @@ function PlayerDashboard() {
       {(myProfile?.is_referee || refMatches.length > 0) && (
         <Section
           title="Mes matchs à arbitrer"
-          action={<span className="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-xs text-amber-200">{refMatches.length}</span>}
+          action={<span className="rounded-full bg-amber-400/15 px-2.5 py-0.5 text-xs text-warn">{refMatches.length}</span>}
         >
           {refMatches.length === 0 ? (
             <Empty>Aucun match assigné pour le moment. Accepte un lien d’invitation arbitre ou demande à l’organisateur.</Empty>
@@ -363,7 +363,7 @@ function PlayerDashboard() {
                     <span>
                       {m.kickoff_at ? new Date(m.kickoff_at).toLocaleDateString('fr-FR') : 'Date à venir'} · {m.format} · {m.score_a} – {m.score_b}
                     </span>
-                    <span className="text-xs text-amber-200">
+                    <span className="text-xs text-warn">
                       {m.score_source === 'validated' ? 'Validé ✓' : m.roleLabel}
                     </span>
                   </Link>
@@ -389,7 +389,7 @@ function PlayerDashboard() {
                     {(s.minutes as number) ?? '—'} min · {(s.goals as number) ?? 0} but(s) ·{' '}
                     {(s.passes as number) ?? 0} passes
                   </span>
-                  <span className="text-xs text-white/50">
+                  <span className="text-xs text-ink/50">
                     confiance {Math.round(((s.confidence as number) ?? 0) * 100)} %
                   </span>
                 </Link>
@@ -453,10 +453,10 @@ function TeamDashboard({ id }: { id: string }) {
               return (
                 <li key={m.profile_id as string} className="flex items-center justify-between border-b border-line/50 py-1.5">
                   <span>
-                    {(m.shirt_number as number) ? <span className="mr-2 text-white/60">#{(m.shirt_number as number)}</span> : null}
+                    {(m.shirt_number as number) ? <span className="mr-2 text-ink/60">#{(m.shirt_number as number)}</span> : null}
                     {names.get(m.profile_id as string) ?? 'Joueur'}
                   </span>
-                  <span className="text-xs text-white/50">
+                  <span className="text-xs text-ink/50">
                     {roles.length ? roles.map(roleLabel).join(' · ') : 'Joueur'}
                   </span>
                 </li>
@@ -477,7 +477,7 @@ function TeamDashboard({ id }: { id: string }) {
                       : 'Date non renseignée'}{' '}
                     · {m.score_a as number} – {m.score_b as number}
                   </span>
-                  <span className="text-xs text-white/50">{STATUS_LABEL[m.status as string] ?? (m.status as string)}</span>
+                  <span className="text-xs text-ink/50">{STATUS_LABEL[m.status as string] ?? (m.status as string)}</span>
                 </Link>
               </li>
             ))}
@@ -555,22 +555,22 @@ function OrgDashboard({ id }: { id: string }) {
         title={org ? `Organisation — ${org.name as string}` : 'Organisation'}
         action={
           <div className="flex flex-wrap items-center gap-2">
-            {credits !== null && <span className="text-sm text-white/60">{Math.round(credits)} min d'analyse</span>}
+            {credits !== null && <span className="text-sm text-ink/60">{Math.round(credits)} min d'analyse</span>}
             <Link to="/recruteurs" className="rounded bg-pitch/20 px-3 py-1.5 text-xs font-semibold text-pitch">
               Annuaire Recruteurs
             </Link>
-            <Link to="/match/nouveau" className="rounded bg-white/10 px-3 py-1.5 text-xs text-white/85 hover:bg-white/20">
+            <Link to="/match/nouveau" className="rounded bg-ink/10 px-3 py-1.5 text-xs text-ink/85 hover:bg-ink/20">
               + Nouveau match
             </Link>
           </div>
         }
       >
-        <p className="text-sm text-white/60">{members.length} membre(s)</p>
+        <p className="text-sm text-ink/60">{members.length} membre(s)</p>
         <ul className="space-y-1 text-sm">
           {members.map((m) => (
             <li key={m.profile_id} className="flex items-center justify-between border-b border-line/50 py-1.5">
-              <span className="text-white/70">{m.name}</span>
-              <span className="text-xs text-white/50">{roleLabel(m.role)}</span>
+              <span className="text-ink/70">{m.name}</span>
+              <span className="text-xs text-ink/50">{roleLabel(m.role)}</span>
             </li>
           ))}
         </ul>
@@ -603,7 +603,7 @@ function OrgDashboard({ id }: { id: string }) {
             <button type="submit" disabled={savingClub} className="btn-primary px-4 text-sm">
               {savingClub ? 'Enregistrement…' : 'Enregistrer stade & couleurs'}
             </button>
-            {clubMsg && <span className="text-xs text-emerald-200">{clubMsg}</span>}
+            {clubMsg && <span className="text-xs text-ok">{clubMsg}</span>}
           </div>
         </form>
       </Section>
@@ -616,12 +616,12 @@ function OrgDashboard({ id }: { id: string }) {
                 <Link to={`/match/${m.id}`} className="flex items-center justify-between rounded border border-line px-3 py-2">
                   <span>
                     <span className="font-semibold">{m.home_label}</span> – {m.away_label}{' '}
-                    <span className="text-white/60">({m.score_a} – {m.score_b})</span>
+                    <span className="text-ink/60">({m.score_a} – {m.score_b})</span>
                     {homeVenueDraft && m.venue_id === homeVenueDraft && (
                       <span className="ml-2 rounded-full bg-pitch/20 px-2 py-0.5 text-xs text-pitch">Domicile</span>
                     )}
                   </span>
-                  <span className="text-xs text-white/50">{STATUS_LABEL[m.status] ?? m.status}</span>
+                  <span className="text-xs text-ink/50">{STATUS_LABEL[m.status] ?? m.status}</span>
                 </Link>
               </li>
             ))}
