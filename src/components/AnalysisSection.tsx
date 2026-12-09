@@ -58,7 +58,7 @@ export function QualityBanner({
   const indicative = q.indicative || !cov.ballMetrics
   return (
     <div className={indicative
-      ? 'rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-100'
+      ? 'rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-warn'
       : 'rounded-xl border border-pitch/40 bg-pitch/10 px-3 py-2 text-sm text-white/90'}>
       <b>{indicative ? 'Chiffres indicatifs.' : 'Données fiables.'}</b>{' '}
       Terrain recalé sur {fmtPercent(cov.terrain)} des images ({calibLabel(q.calibration_method)}).
@@ -69,7 +69,7 @@ export function QualityBanner({
         <button
           type="button"
           onClick={onRequestLandmarks}
-          className="ml-2 inline-flex items-center rounded-lg border border-amber-300/60 bg-amber-400/20 px-2 py-0.5 text-xs font-semibold text-amber-100 hover:bg-amber-400/30"
+          className="ml-2 inline-flex items-center rounded-lg border border-amber-300/60 bg-amber-400/20 px-2 py-0.5 text-xs font-semibold text-warn hover:bg-amber-400/30"
         >
           Poser 4 repères →
         </button>
@@ -693,7 +693,7 @@ export function AnalysisSection({
     }
   }
 
-  if (state === 'loading') return <p className="text-sm text-white/60">Chargement de l’analyse…</p>
+  if (state === 'loading') return <p className="text-sm text-ink/60">Chargement de l’analyse…</p>
   if (state === 'absent' || !meta) return <>{fallback}</>
 
   const cov = metaCoverage(meta)
@@ -804,7 +804,7 @@ export function AnalysisSection({
     ...officialEvents.map((e) => ({ t_ms: e.t_ms, type: e.type, side: e.side, track_id: null, confidence: null, origin: 'referee' as const })),
   ].sort((a, b) => a.t_ms - b.t_ms)
   const actionCount = filterActions(actions, 'all').length
-  const iconBtn = 'grid h-11 w-11 shrink-0 place-items-center rounded-lg text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch disabled:opacity-40'
+  const iconBtn = 'grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink hover:bg-ink/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch disabled:opacity-40'
 
   return (
     <section className="space-y-4" aria-labelledby="analysis-title">
@@ -840,11 +840,11 @@ export function AnalysisSection({
               {expanded && (
                 <div className="mb-2 flex w-full max-w-6xl items-center justify-between gap-2 px-2">
                   <button type="button" onClick={() => setPlayerMode((m) => (m === 'wide' ? 'broadcast' : 'wide'))}
-                    className="min-h-[44px] rounded-lg border border-white/20 bg-white/10 px-3 text-sm font-semibold text-white">
+                    className="min-h-[44px] rounded-lg border border-ink/20 bg-ink/10 px-3 text-sm font-semibold text-ink">
                     {playerMode === 'broadcast' ? 'Vue terrain' : 'Diffusion TV'}
                   </button>
                   <button type="button" onClick={() => { void toggleExpand() }}
-                    className="min-h-[44px] rounded-lg bg-white/20 px-3 text-sm font-bold text-white hover:bg-white/30">
+                    className="min-h-[44px] rounded-lg bg-ink/20 px-3 text-sm font-bold text-ink hover:bg-ink/30">
                     ✕ Quitter le plein écran
                   </button>
                 </div>
@@ -904,7 +904,7 @@ export function AnalysisSection({
                   )}
                 </div>
               ) : (
-                <div className="grid aspect-video w-full place-items-center gap-3 px-3 text-center text-sm text-white/70">
+                <div className="grid aspect-video w-full place-items-center gap-3 px-3 text-center text-sm text-ink/70">
                   {videoError ? (
                     <div className="space-y-2">
                       <p className="text-alert">La vidéo ne répond plus.</p>
@@ -917,7 +917,7 @@ export function AnalysisSection({
               )}
 
               {src && (
-                <div className="flex w-full max-w-6xl items-center gap-1 bg-night/95 px-1.5 py-1 text-white">
+                <div className="flex w-full max-w-6xl items-center gap-1 bg-night/95 px-1.5 py-1 text-ink">
                   <button type="button" onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Lire'} className={iconBtn}>
                     {isPlaying
                       ? <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 fill-current"><path d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg>
@@ -938,7 +938,7 @@ export function AnalysisSection({
                     }}
                     className="h-11 min-w-0 flex-1 cursor-pointer accent-pitch"
                   />
-                  <span className="shrink-0 px-1 text-xs tabular-nums text-white/70">
+                  <span className="shrink-0 px-1 text-xs tabular-nums text-ink/70">
                     {fmtTime(nowS * 1000)}<span className="hidden sm:inline"> / {fmtTime(durationS * 1000)}</span>
                   </span>
                   <button type="button" aria-label={isMuted ? 'Activer le son' : 'Couper le son'} className={`${iconBtn} hidden sm:grid`}
@@ -991,7 +991,7 @@ export function AnalysisSection({
               </div>
             </div>
           )}
-          {exportNotice && <p role="status" className="text-sm text-emerald-300">{exportNotice}</p>}
+          {exportNotice && <p role="status" className="text-sm text-ok">{exportNotice}</p>}
           {src && videoError && (
             <p role="status" className="text-sm text-alert">
               La vidéo ne répond plus. Recharge la fiche pour renouveler l’accès.
@@ -1034,10 +1034,10 @@ export function AnalysisSection({
               <>
                 <canvas ref={radar} width={900} height={560} className="w-full rounded-xl"
                   aria-label="Vue 2D du terrain : position des joueurs, des arbitres et du ballon à l’instant lu" />
-                <p className="text-xs text-white/70">● joueur · ◆ arbitre · ○ gardien · point pâle : position estimée</p>
+                <p className="text-xs text-ink/70">● joueur · ◆ arbitre · ○ gardien · point pâle : position estimée</p>
                 <div className="space-y-2">
                   <div role="group" aria-label="Afficher" className="flex flex-wrap items-center gap-2">
-                    <span className="w-16 text-xs text-white/70">Afficher</span>
+                    <span className="w-16 text-xs text-ink/70">Afficher</span>
                     {([['all', 'Tous'], ['A', teamLabelA], ['B', teamLabelB]] as const).map(([id, label]) => (
                       <button key={id} type="button" aria-pressed={team2d === id} onClick={() => setTeam2d(id as TeamFilter)}
                         className={`min-h-[44px] max-w-[11rem] truncate rounded-full border px-3 text-sm ${team2d === id ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/70 hover:border-pitch/60'}`}>
@@ -1046,7 +1046,7 @@ export function AnalysisSection({
                     ))}
                   </div>
                   <div role="group" aria-label="Carte de chaleur" className="flex flex-wrap items-center gap-2">
-                    <span className="w-16 text-xs text-white/70">Chaleur</span>
+                    <span className="w-16 text-xs text-ink/70">Chaleur</span>
                     {([['', 'Aucune'], ['AB', 'Les deux'], ['A', teamLabelA], ['B', teamLabelB]] as const).map(([id, label]) => (
                       <button key={id || 'none'} type="button" aria-pressed={heat === id} onClick={() => setHeat(id as HeatSelection)}
                         className={`min-h-[44px] max-w-[11rem] truncate rounded-full border px-3 text-sm ${heat === id ? 'border-pitch bg-pitch/20 text-white' : 'border-line text-white/70 hover:border-pitch/60'}`}>
@@ -1057,11 +1057,11 @@ export function AnalysisSection({
                 </div>
               </>
             ) : (
-              <div className="space-y-3 py-6 text-center text-sm text-white/80">
+              <div className="space-y-3 py-6 text-center text-sm text-ink/80">
                 <p>La vue 2D a besoin que le terrain soit repéré.</p>
                 {canWrite && onRequestLandmarks
                   ? <button type="button" onClick={onRequestLandmarks} className="btn-primary min-h-[44px] px-4 py-2 text-sm">Poser 4 repères</button>
-                  : <p className="text-white/70">Demande à l’organisateur de poser les repères.</p>}
+                  : <p className="text-ink/70">Demande à l’organisateur de poser les repères.</p>}
               </div>
             )}
           </div>

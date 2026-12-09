@@ -43,13 +43,13 @@ function Shell({ children }: { children: React.ReactNode }) {
     `rounded-full px-3 py-1.5 text-xs sm:text-sm font-medium transition-colors ${
       isNavActive(to)
         ? 'border border-pitch/45 bg-pitch/20 text-emerald-300'
-        : 'text-white/70 hover:bg-white/5 hover:text-white'
+        : 'text-ink/70 hover:bg-ink/5 hover:text-ink'
     }`
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col lg:max-w-6xl">
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line bg-night/95 px-4 py-3 backdrop-blur">
-        <Link to="/" className="flex shrink-0 items-center gap-2 font-extrabold tracking-tight text-white">
+        <Link to="/" className="flex shrink-0 items-center gap-2 font-extrabold tracking-tight text-ink">
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-pitch text-xs font-black text-white" aria-hidden>S</span>
           <span>SUNU&nbsp;MATCH</span>
         </Link>
@@ -69,7 +69,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <Link to="/inviter" className={`hidden lg:inline-flex ${navClass('/inviter')}`}>Inviter</Link>
             {isSuper && <Link to="/admin" className={`hidden sm:inline-flex ${navClass('/admin')}`}>Admin</Link>}
             <NotificationBell userId={session.user.id} />
-            <button onClick={() => void signOut()} className="ml-0.5 rounded-full border border-white/10 px-2.5 py-1.5 text-xs text-white/65 hover:bg-white/5 hover:text-white">
+            <button onClick={() => void signOut()} className="ml-0.5 rounded-full border border-ink/10 px-2.5 py-1.5 text-xs text-ink/65 hover:bg-ink/5 hover:text-ink">
               Déconnexion
             </button>
           </nav>
@@ -88,7 +88,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       )}
       {loc.pathname === '/' && <InstallPwa />}
       <main className="flex-1 px-4 py-5 pb-24 sm:pb-6"><ErrorBoundary key={loc.pathname}>{children}</ErrorBoundary></main>
-      <footer className="px-4 pb-24 pt-2 text-center text-xs text-white/60 sm:pb-6">
+      <footer className="px-4 pb-24 pt-2 text-center text-xs text-ink/60 sm:pb-6">
         Tous les prix sont indiqués hors taxes. Les statistiques sont produites automatiquement et
         affichent leur niveau de confiance.
         <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4">
@@ -103,23 +103,23 @@ function Shell({ children }: { children: React.ReactNode }) {
           aria-label="Navigation mobile"
           className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line bg-night/95 px-2 py-2 backdrop-blur sm:hidden"
         >
-          <Link to="/" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+          <Link to="/" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/') ? 'text-pitch font-semibold' : 'text-ink/65'}`}>
             <span>Matchs</span>
           </Link>
-          <Link to="/espaces" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/espaces') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+          <Link to="/espaces" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/espaces') ? 'text-pitch font-semibold' : 'text-ink/65'}`}>
             <span>Espaces</span>
           </Link>
           <Link to="/match/nouveau" className="rounded-full bg-pitch px-3.5 py-1.5 text-xs font-bold text-white shadow">
             + Match
           </Link>
-          <Link to="/demo" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/demo') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+          <Link to="/demo" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/demo') ? 'text-pitch font-semibold' : 'text-ink/65'}`}>
             <span>Démo IA</span>
           </Link>
-          <Link to="/profil" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/profil') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+          <Link to="/profil" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/profil') ? 'text-pitch font-semibold' : 'text-ink/65'}`}>
             <span>Profil</span>
           </Link>
           {isSuper && (
-            <Link to="/admin" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/admin') ? 'text-pitch font-semibold' : 'text-white/65'}`}>
+            <Link to="/admin" className={`flex flex-col items-center rounded-xl px-2.5 py-1 text-xs ${isNavActive('/admin') ? 'text-pitch font-semibold' : 'text-ink/65'}`}>
               <span>Admin</span>
             </Link>
           )}
@@ -134,7 +134,7 @@ function NotFound() {
   return (
     <div className="mx-auto max-w-md space-y-3 py-10 text-center">
       <h1 className="text-xl font-bold">Page introuvable</h1>
-      <p className="text-white/80">Ce lien n’existe pas ou a été déplacé. Si on t’a envoyé un code de match, saisis-le ici.</p>
+      <p className="text-ink/80">Ce lien n’existe pas ou a été déplacé. Si on t’a envoyé un code de match, saisis-le ici.</p>
       <div className="flex flex-col gap-2">
         <Link to="/" className="btn-primary min-h-[48px]">Retour à l’accueil</Link>
         <Link to="/rejoindre" className="btn-ghost min-h-[48px]">J’ai un code de match</Link>
@@ -147,7 +147,7 @@ function NotFound() {
 function AdminGate({ children }: { children: React.ReactNode }) {
   const { isSuperAdmin, ready } = useSuperAdmin()
   if (isSuperAdmin) return <>{children}</>
-  if (!ready) return <p className="text-white/50">Vérification des droits…</p>
+  if (!ready) return <p className="text-ink/50">Vérification des droits…</p>
   return <Navigate to="/" replace />
 }
 
@@ -155,7 +155,7 @@ function Protected({ children, offline = false }: { children: React.ReactNode; o
   const { session, loading, offlineOwnerId } = useApp()
   const loc = useLocation()
   if (offline && !navigator.onLine && offlineOwnerId) return <>{children}</>
-  if (loading) return <p className="text-white/70">Chargement…</p>
+  if (loading) return <p className="text-ink/70">Chargement…</p>
   // Retour à la page demandée après connexion (audit alpha).
   if (!session) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
   return <>{children}</>
@@ -209,7 +209,7 @@ export default function App() {
   ) {
     return (
       <ErrorBoundary>
-        <Suspense fallback={<p className="p-4 text-white/60">Chargement…</p>}>
+        <Suspense fallback={<p className="p-4 text-ink/60">Chargement…</p>}>
           <PublicLanding />
         </Suspense>
       </ErrorBoundary>
@@ -218,7 +218,7 @@ export default function App() {
 
   return (
     <Shell>
-      <Suspense fallback={<p className="text-white/50">Chargement…</p>}>
+      <Suspense fallback={<p className="text-ink/50">Chargement…</p>}>
       <Routes>
         <Route path="/" element={<HomeGate />} />
         <Route path="/bienvenue" element={<Protected><Welcome /></Protected>} />

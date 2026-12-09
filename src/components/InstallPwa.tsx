@@ -37,7 +37,7 @@ export default function InstallPwa({ light = false, compact = false }: { light?:
     >
       {compact ? 'Installer l’app : filme et envoie ton match même quand le réseau coupe' : 'Installer SUNU MATCH'}
     </button>
-    {help && <p className={light ? 'mt-2 text-slate-600' : 'mt-2 text-white/75'}>
+    {help && <p className={light ? 'mt-2 text-slate-600' : 'mt-2 text-ink/75'}>
       {isIOS ? 'Dans Safari, touche Partager puis Sur l’écran d’accueil.'
         : isAndroid ? 'Dans Chrome, ouvre le menu ⋮ puis Installer l’application ou Ajouter à l’écran d’accueil.'
           : 'Dans Chrome ou Edge, ouvre le menu et choisis Installer SUNU MATCH.'}

@@ -26,7 +26,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     return (
       <div role="alert" className="mx-auto max-w-md space-y-4 p-6 text-center">
         <h1 className="text-xl font-bold">{stale ? 'Nouvelle version disponible' : 'Oups, cet écran a planté'}</h1>
-        <p className="text-white/80">
+        <p className="text-ink/80">
           {stale
             ? 'SUNU MATCH vient d’être mis à jour. Recharge la page pour continuer.'
             : 'Tes matchs et tes vidéos ne sont pas perdus. Recharge la page ; si ça recommence, préviens-nous.'}

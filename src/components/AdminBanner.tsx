@@ -88,7 +88,7 @@ export default function AdminBanner() {
   }
 
   return (
-    <div className="flex min-h-[44px] items-center justify-between gap-2 border-b border-amber-400/30 bg-amber-400/10 px-4 py-2 text-xs text-amber-200">
+    <div className="flex min-h-[44px] items-center justify-between gap-2 border-b border-amber-400/30 bg-amber-400/10 px-4 py-2 text-xs text-warn">
       <span>Tu es super administrateur. Hors mode admin, tu es un utilisateur comme les autres.</span>
       <span className="flex items-center gap-2">
         <button onClick={() => void enable('support')} disabled={busy} className="min-h-[44px] rounded border border-amber-300/40 px-3">

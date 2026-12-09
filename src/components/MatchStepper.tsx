@@ -13,15 +13,15 @@ interface MatchStepperProps extends MatchProgressInput {
 function stepBadgeClass(state: ProgressStepState): string {
   switch (state) {
     case 'done':
-      return 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
+      return 'border-emerald-500/45 bg-emerald-500/15 text-ok'
     case 'current':
       return 'border-pitch bg-pitch/20 text-white'
     case 'warning':
-      return 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+      return 'border-amber-400/60 bg-amber-500/15 text-warn'
     case 'error':
-      return 'border-red-400/60 bg-red-500/15 text-red-200'
+      return 'border-red-400/60 bg-red-500/15 text-bad'
     default:
-      return 'border-line bg-night/40 text-white/60'
+      return 'border-line bg-night/40 text-ink/60'
   }
 }
 
@@ -57,8 +57,8 @@ export function MatchStepper({
   return (
     <section aria-label="Progression du match" className="card space-y-3 border-pitch/30">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-bold text-white">Parcours du match</h2>
-        <span className="text-xs text-white/55">
+        <h2 className="text-sm font-bold text-ink">Parcours du match</h2>
+        <span className="text-xs text-ink/55">
           {steps.filter((s) => s.state === 'done').length} / {steps.length} étapes complètes
         </span>
       </div>
@@ -108,7 +108,7 @@ export function MatchStepper({
       </ol>
 
       {blockerHint && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-night/70 px-3 py-2 text-xs text-white/85">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-night/70 px-3 py-2 text-xs text-ink/85">
           <span className="flex-1">{blockerHint}</span>
           {currentStepId === 'video' && progressInput.canWrite && (
             <Link to={`/match/${matchId}/filmer`} className="btn-primary min-h-[44px] px-3 py-1.5 text-xs">

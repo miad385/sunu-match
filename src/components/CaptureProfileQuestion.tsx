@@ -16,7 +16,7 @@ export function CaptureProfileQuestion({ onChoose }: {
 
   if (chosen) {
     return (
-      <p className="rounded-xl bg-night px-3 py-2 text-sm text-white/60" role="status">
+      <p className="rounded-xl bg-night px-3 py-2 text-sm text-ink/60" role="status">
         Merci — le moteur tiendra compte de ta façon de filmer.
       </p>
     )
@@ -24,13 +24,13 @@ export function CaptureProfileQuestion({ onChoose }: {
 
   return (
     <section className="card space-y-2" aria-label="Comment as-tu filmé ?">
-      <p className="text-sm font-semibold">Comment as-tu filmé ? <span className="font-normal text-white/50">(facultatif, un geste)</span></p>
+      <p className="text-sm font-semibold">Comment as-tu filmé ? <span className="font-normal text-ink/50">(facultatif, un geste)</span></p>
       <div className="flex flex-wrap gap-2">
         {CAPTURE_PROFILE_CHOICES.map(({ value, label }) => (
           <button
             key={value}
             type="button"
-            className="rounded-xl border border-line px-3 py-2 text-sm text-white/80 active:bg-white/10"
+            className="rounded-xl border border-line px-3 py-2 text-sm text-ink/80 active:bg-ink/10"
             onClick={() => { setChosen(value); onChoose(value) }}
           >
             {label}

@@ -348,10 +348,10 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'
   })
 
-  if (venue === undefined) return <p className="text-sm text-white/60">Chargement des repères…</p>
+  if (venue === undefined) return <p className="text-sm text-ink/60">Chargement des repères…</p>
   if (venue === null) {
     return (
-      <div className="card space-y-2 text-sm text-white/70">
+      <div className="card space-y-2 text-sm text-ink/70">
         <p>
           Ce match n’est rattaché à aucun terrain : vérifie les dimensions du terrain dans la fiche du match.
         </p>
@@ -579,21 +579,21 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
           >
             {isExpanded ? '✕ Réduire' : 'Agrandir / Plein écran'}
           </button>
-          <button type="button" className="text-sm text-white/60 underline" onClick={onClose}>Fermer</button>
+          <button type="button" className="text-sm text-ink/60 underline" onClick={onClose}>Fermer</button>
         </div>
       </div>
 
-      <p className="text-xs text-white/60">
+      <p className="text-xs text-ink/60">
         {isStaticCam
           ? 'Caméra panoramique / fixe : un seul jeu de 4 repères suffit pour tout le match (délimitation + vue 2D en 1 étape). Clique sur un point du schéma puis sur la vidéo.'
           : '1. Choisis une image claire puis « Poser des repères ». 2. Sélectionne le point sur le terrain horizontal ci-dessous et clique sur la vidéo. 3. Zoome et glisse sur l’image pour ajuster avec précision.'}
       </p>
 
       {isStaticCam && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-ok">
           <span>Mode caméra panoramique / 180° fixe : aucun découpage Début / Milieu / Fin nécessaire.</span>
           {!allowMultiInstants && (
-            <button type="button" onClick={() => setForceMultiInstants(true)} className="text-white/70 underline hover:text-white">
+            <button type="button" onClick={() => setForceMultiInstants(true)} className="text-ink/70 underline hover:text-ink">
               La caméra bouge ? (plusieurs instants)
             </button>
           )}
@@ -627,14 +627,14 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
             aria-label="Type d'optique caméra"
             value={lensMode}
             onChange={(e) => setLensMode(e.target.value as CameraLensMode)}
-            className="min-h-[44px] rounded-lg border border-line bg-surface px-2 text-xs text-white/85"
+            className="min-h-[44px] rounded-lg border border-line bg-surface px-2 text-xs text-ink/85"
           >
             <option value="auto">Caméra : Auto</option>
             <option value="panoramic">Panoramique / 180°</option>
             <option value="planar">Normale / Trépied</option>
           </select>
           <button type="button" onClick={() => setQuickFilter((f) => (f === 'all' ? 'corners' : 'all'))}
-            className="ml-auto min-h-[44px] rounded-lg border border-line px-2.5 text-white/80">
+            className="ml-auto min-h-[44px] rounded-lg border border-line px-2.5 text-ink/80">
             {quickFilter === 'corners' ? '4 Coins ✓' : '4 Coins'}
           </button>
         </div>
@@ -658,12 +658,12 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       {instant !== null && (
         <div className="grid gap-3 rounded-xl border border-line bg-night/70 p-3 sm:grid-cols-[220px_1fr] sm:items-center">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-white/65">
+            <div className="flex items-center justify-between text-xs text-ink/65">
               <span>Schéma horizontal (But G ↔ But D)</span>
               <button
                 type="button"
                 onClick={() => setFlipVertical((f) => !f)}
-                className="rounded border border-line px-1.5 py-0.5 text-xs hover:border-white/40"
+                className="rounded border border-line px-1.5 py-0.5 text-xs hover:border-ink/40"
               >
                 ↺ Haut/Bas
               </button>
@@ -699,7 +699,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs text-white/70">
+            <div className="text-xs text-ink/70">
               Prochain repère à cliquer sur la vidéo :
               <span className="ml-1.5 font-bold text-pitch">{horizontalName(name)}</span>
             </div>
@@ -720,7 +720,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3 text-xs text-white/70">
+      <div className="flex flex-wrap gap-3 text-xs text-ink/70">
         <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-yellow-400" />Repères placés (#1..N)</span>
         <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-white" />Lignes projetées</span>
         <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-sky-400" />Aire du jeu</span>
@@ -735,7 +735,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       </div>
 
       {venue && (
-        <label className="flex items-center gap-2 rounded-xl border border-line bg-night/60 px-3 py-2 text-xs text-white/80">
+        <label className="flex items-center gap-2 rounded-xl border border-line bg-night/60 px-3 py-2 text-xs text-ink/80">
           <input
             type="checkbox"
             checked={syncPitchBoundary}
@@ -753,12 +753,12 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
               <span>{horizontalName(lm.name)}</span>
               <button type="button" aria-label={`Retirer ${horizontalName(lm.name)}`}
                 onClick={() => { setLandmarks((p) => p.filter((x) => x !== lm)); setPreview(null) }}
-                className="text-white/50 hover:text-white">×</button>
+                className="text-ink/50 hover:text-ink">×</button>
             </span>
           ))}
         </div>
       )}
-      {message && <p className="text-sm text-emerald-200">{message}</p>}
+      {message && <p className="text-sm text-ok">{message}</p>}
       {instants.length > 0 && (
         <ul className="space-y-1 text-sm">
           {instants.map((t) => {
@@ -771,7 +771,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
                 }}>
                   {fmtTime(t)} — {n} repère(s) {n >= 4 ? '✓' : '(il en faut 4)'}
                 </button>
-                <button type="button" className="text-xs text-white/50 underline"
+                <button type="button" className="text-xs text-ink/50 underline"
                   onClick={() => setLandmarks(landmarks.filter((l) => l.t_ms !== t))}>retirer</button>
               </li>
             )

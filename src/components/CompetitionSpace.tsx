@@ -143,24 +143,24 @@ export function CompetitionSpace({ id }: { id: string }) {
   return (
     <>
       <Card title={comp ? `Compétition — ${comp.name}` : 'Compétition'}>
-        <p className="text-sm text-white/60">
+        <p className="text-sm text-ink/60">
           {comp
             ? `${spaceLabel('competition')} · ${KIND_LABEL[comp.kind] ?? comp.kind}${comp.format ? ` · ${comp.format}` : ''}${comp.season ? ` · saison ${comp.season}` : ''} · ${activeTeams} équipe(s) engagée(s) · ${fixtures.length} match(s)`
             : 'Chargement…'}
         </p>
-        {msg && <p role="status" className={`text-sm ${msg.ok ? 'text-emerald-300' : 'text-amber-300'}`}>{msg.text}</p>}
+        {msg && <p role="status" className={`text-sm ${msg.ok ? 'text-ok' : 'text-warn'}`}>{msg.text}</p>}
       </Card>
 
       <Card title={`Équipes inscrites (${regs.length})`}>
         {regs.length === 0 ? (
-          <p className="text-sm text-white/50">Aucune équipe inscrite pour l’instant.</p>
+          <p className="text-sm text-ink/50">Aucune équipe inscrite pour l’instant.</p>
         ) : (
           <ul className="divide-y divide-line/60 text-sm">
             {regs.map((r) => (
               <li key={r.team_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span className="font-medium">{r.name}</span>
                 <span className="flex items-center gap-2 text-xs">
-                  <span className={r.status === 'confirmed' ? 'text-emerald-300' : r.status === 'registered' ? 'text-amber-200' : 'text-white/60'}>
+                  <span className={r.status === 'confirmed' ? 'text-ok' : r.status === 'registered' ? 'text-warn' : 'text-ink/60'}>
                     {REGISTRATION_LABEL[r.status]}
                   </span>
                   {canManage && r.status === 'registered' && (
@@ -188,7 +188,7 @@ export function CompetitionSpace({ id }: { id: string }) {
               if (!pickTeam) return
               void run(() => registerTeam(id, pickTeam), 'Équipe inscrite.').then(() => setPickTeam(''))
             }}>
-              <label className="block text-xs text-white/60" htmlFor="comp-pick-team">Inscrire une de mes équipes</label>
+              <label className="block text-xs text-ink/60" htmlFor="comp-pick-team">Inscrire une de mes équipes</label>
               <div className="flex gap-2">
                 <select id="comp-pick-team" className="input flex-1 text-sm" value={pickTeam} onChange={(e) => setPickTeam(e.target.value)}>
                   <option value="">{pickable.length ? 'Choisir une équipe…' : 'Aucune équipe disponible'}</option>
@@ -205,7 +205,7 @@ export function CompetitionSpace({ id }: { id: string }) {
                 if (profileId) void listMyTeams(profileId).then(setMyTeams)
               })
             }}>
-              <label className="block text-xs text-white/60" htmlFor="comp-new-team">Créer une équipe et l’inscrire</label>
+              <label className="block text-xs text-ink/60" htmlFor="comp-new-team">Créer une équipe et l’inscrire</label>
               <div className="flex gap-2">
                 <input id="comp-new-team" className="input flex-1 text-sm" placeholder="Ex. ASC Jaraaf de Pikine" value={newTeam}
                   onChange={(e) => setNewTeam(e.target.value)} />
@@ -231,25 +231,25 @@ export function CompetitionSpace({ id }: { id: string }) {
                 return res.error
               }, 'Calendrier généré.')
             }}>
-              <p className="text-white/60">
+              <p className="text-ink/60">
                 {comp?.kind === 'cup'
                   ? 'Coupe : premier tour à élimination directe, tirage au sort. Une équipe sans adversaire est exemptée.'
                   : 'Chaque équipe rencontre toutes les autres, une journée par semaine par défaut. Avec un nombre impair, une équipe est exemptée à chaque journée.'}
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 {comp?.kind !== 'cup' && (
-                  <label className="flex items-center gap-2 text-xs text-white/70">
+                  <label className="flex items-center gap-2 text-xs text-ink/70">
                     <input type="checkbox" checked={doubleRound} onChange={(e) => setDoubleRound(e.target.checked)} />
                     Aller-retour
                   </label>
                 )}
-                <label className="block text-xs text-white/60">
+                <label className="block text-xs text-ink/60">
                   Premier match (facultatif)
                   <input type="datetime-local" className="input mt-1 w-full text-sm" value={firstKickoff}
                     onChange={(e) => setFirstKickoff(e.target.value)} />
                 </label>
                 {comp?.kind !== 'cup' && (
-                  <label className="block text-xs text-white/60">
+                  <label className="block text-xs text-ink/60">
                     Jours entre deux journées
                     <input type="number" min={0} max={60} className="input mt-1 w-full text-sm" value={daysBetween}
                       onChange={(e) => setDaysBetween(Math.max(0, Math.min(60, Number(e.target.value) || 0)))} />
@@ -261,7 +261,7 @@ export function CompetitionSpace({ id }: { id: string }) {
               </button>
             </form>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-white/60">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink/60">
               <span>{fixtures.length} match(s) au calendrier.</span>
               <button type="button" className="btn-ghost text-xs" disabled={busy}
                 onClick={() => void run(async () => (await resetFixtures(id)).error, 'Calendrier effacé : tu peux le régénérer.')}>
@@ -279,12 +279,12 @@ export function CompetitionSpace({ id }: { id: string }) {
               🏆 {regs.find((r) => r.team_id === cup.champion)?.name ?? 'Équipe vainqueure'}
             </p>
           ) : cup.pending > 0 ? (
-            <p className="text-sm text-white/60">
+            <p className="text-sm text-ink/60">
               {cup.pending} match(s) du tour {cup.round} à terminer (score validé) avant le tirage du tour suivant.
             </p>
           ) : cup.ties.length > 0 ? (
             <div className="space-y-2 text-sm">
-              <p className="text-white/60">Match(s) nul(s) : désigne le qualifié (tirs au but).</p>
+              <p className="text-ink/60">Match(s) nul(s) : désigne le qualifié (tirs au but).</p>
               {fixtures.filter((f) => cup.ties.includes(f.id)).map((f) => (
                 <div key={f.id} className="flex flex-wrap items-center gap-2 rounded border border-line px-3 py-2">
                   <span className="mr-auto font-medium">{f.home} {f.score_a} – {f.score_b} {f.away}</span>
@@ -299,7 +299,7 @@ export function CompetitionSpace({ id }: { id: string }) {
                         {f.away} qualifié
                       </button>
                     </>
-                  ) : <span className="text-xs text-white/60">En attente de l’organisateur</span>}
+                  ) : <span className="text-xs text-ink/60">En attente de l’organisateur</span>}
                 </div>
               ))}
             </div>
@@ -310,10 +310,10 @@ export function CompetitionSpace({ id }: { id: string }) {
                 void run(async () => (await nextCupRound(id, nextKickoff ? new Date(nextKickoff).toISOString() : null)).error,
                   `Tour ${cup.round + 1} tiré au sort.`)
               }}>
-              <span className="mr-auto text-white/60">
+              <span className="mr-auto text-ink/60">
                 {cup.alive.length} équipe(s) qualifiée(s){cup.alive.length % 2 === 1 ? ' · une sera exemptée' : ''}.
               </span>
-              <label className="flex flex-col text-xs text-white/50">
+              <label className="flex flex-col text-xs text-ink/50">
                 Date des matchs (facultatif)
                 <input type="datetime-local" className="input mt-1" value={nextKickoff} onChange={(e) => setNextKickoff(e.target.value)} />
               </label>
@@ -322,18 +322,18 @@ export function CompetitionSpace({ id }: { id: string }) {
               </button>
             </form>
           ) : (
-            <p className="text-sm text-white/60">Tour {cup.round} terminé : l’organisateur va tirer le tour suivant.</p>
+            <p className="text-sm text-ink/60">Tour {cup.round} terminé : l’organisateur va tirer le tour suivant.</p>
           )}
         </Card>
       )}
 
       <Card title="Classement">
         {standings.length === 0 ? (
-          <p className="text-sm text-white/50">Pas encore de match comptabilisé. Le classement se remplit dès qu’un score est validé.</p>
+          <p className="text-sm text-ink/50">Pas encore de match comptabilisé. Le classement se remplit dès qu’un score est validé.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[420px] text-sm">
-              <thead className="text-left text-xs text-white/60">
+              <thead className="text-left text-xs text-ink/60">
                 <tr>
                   <th className="py-1">#</th><th>Équipe</th><th>J</th><th>G</th><th>N</th><th>P</th>
                   <th>BP</th><th>BC</th><th>Diff</th><th>Pts</th>
@@ -342,7 +342,7 @@ export function CompetitionSpace({ id }: { id: string }) {
               <tbody>
                 {standings.map((s, idx) => (
                   <tr key={s.team_id} className="border-t border-line/50">
-                    <td className="py-1.5 text-white/50">{idx + 1}</td>
+                    <td className="py-1.5 text-ink/50">{idx + 1}</td>
                     <td>{regs.find((r) => r.team_id === s.team_id)?.name ?? s.team_label}</td>
                     <td>{s.played}</td><td>{s.won}</td><td>{s.drawn}</td><td>{s.lost}</td>
                     <td>{s.goals_for}</td><td>{s.goals_against}</td><td>{s.goal_diff}</td>
@@ -357,12 +357,12 @@ export function CompetitionSpace({ id }: { id: string }) {
 
       <Card title="Calendrier">
         {fixtures.length === 0 ? (
-          <p className="text-sm text-white/50">Aucun match au calendrier.</p>
+          <p className="text-sm text-ink/50">Aucun match au calendrier.</p>
         ) : (
           <div className="space-y-4">
             {rounds.map(([round, rows]) => (
               <div key={String(round)} className="space-y-1">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-white/50">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-ink/50">
                   {round === null ? 'À programmer' : comp?.kind === 'cup' ? `Tour ${round}` : `Journée ${round}`}
                 </h3>
                 <ul className="space-y-1 text-sm">
@@ -370,9 +370,9 @@ export function CompetitionSpace({ id }: { id: string }) {
                     <li key={m.id}>
                       <Link to={`/match/${m.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded border border-line px-3 py-2 hover:border-pitch/50">
                         <span className="font-medium">
-                          {m.home} <span className="tabular-nums text-white/70">{m.status === 'draft' ? 'vs' : `${m.score_a} – ${m.score_b}`}</span> {m.away}
+                          {m.home} <span className="tabular-nums text-ink/70">{m.status === 'draft' ? 'vs' : `${m.score_a} – ${m.score_b}`}</span> {m.away}
                         </span>
-                        <span className="text-xs text-white/50">
+                        <span className="text-xs text-ink/50">
                           {m.kickoff_at ? new Date(m.kickoff_at).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) : 'Date à fixer'}
                           {' · '}{MATCH_STATUS[m.status] ?? m.status}
                         </span>
