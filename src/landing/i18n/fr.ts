@@ -4,7 +4,7 @@ export const fr = {
     home: {
       title: "SUNU MATCH — Ton match. Tes stats. Ta légende.",
       description:
-        "Transforme n'importe quelle vidéo de match de football en stats, temps forts, direct et rapports grâce à l'IA. Né à Dakar, pensé pour les terrains africains.",
+        "Filme au téléphone, l'IA livre stats, vue 2D et temps forts. Un espace pour chaque rôle : joueur, coach, club, organisateur, arbitre, parent, recruteur. Né à Dakar.",
     },
     pricing: {
       title: "Tarifs — SUNU MATCH",
@@ -52,6 +52,7 @@ export const fr = {
   nav: {
     main: "Navigation principale",
     features: "Fonctionnalités",
+    roles: "Pour qui",
     how: "Comment ça marche",
     pricing: "Tarifs",
     roadmap: "Roadmap",
@@ -78,7 +79,7 @@ export const fr = {
   },
   trust: {
     label: "Sources vidéo et formats de jeu pris en charge",
-    items: ["Caméra tactique", "Caméra panoramique 180°", "Téléphone", "Tout format du 5c5 au 11c11"],
+    items: ["Téléphone", "2 téléphones · une seule vue", "Caméra tactique", "Caméra panoramique 180°", "Tout format du 5c5 au 11c11", "Terrains de sable et synthétiques"],
   },
   how: {
     eyebrow: "Comment ça marche",
@@ -113,7 +114,7 @@ export const fr = {
     eyebrow: "Fonctionnalités",
     title: "Tout ce qu'il faut pour raconter ton match",
     intro:
-      "Alpha : disponible aujourd'hui. Bientôt : en préparation, voir la roadmap.",
+      "Tout ce qui suit est disponible dans l'alpha. Le direct et le commentaire IA arrivent en bêta.",
     items: [
       {
         title: "Détection automatique",
@@ -136,21 +137,62 @@ export const fr = {
         text: "Une caméra virtuelle suit le ballon comme à la télé ; export vidéo, statistiques et carte WhatsApp à partager.",
       },
       {
-        title: "Rôles et espaces",
-        text: "Profils joueurs et arbitres, clubs et stades, compétitions et annuaire recruteurs (sur accord du joueur, jamais pour les mineurs).",
+        title: "Mode 2 téléphones guidé",
+        text: "Calculateur de placement pour ton terrain, cadrage avec niveau à bulle et signal de synchro : tout le terrain dans une seule vue, même en 11 contre 11.",
       },
       {
-        title: "Diffusion en direct",
-        text: "Direct avec un léger différé pour laisser l'IA enrichir l'image.",
+        title: "Compétitions et page publique",
+        text: "Inscriptions, calendrier, résultats validés et classement automatique, avec une page publique à partager sur WhatsApp.",
       },
       {
-        title: "Commentaire IA",
-        text: "Le match commenté par l'IA, en français d'abord ; le wolof et d'autres langues suivront.",
+        title: "Effectif et comparaisons",
+        text: "Stats de saison par joueur, comparaison côte à côte et export pour le staff. Chaque chiffre affiche sa fiabilité.",
       },
       {
-        title: "Scoreboard et sponsors",
-        text: "Score, chrono et logos de sponsors en surimpression, mis à jour automatiquement.",
+        title: "Recrutement encadré",
+        text: "Seuls les joueurs majeurs qui l'acceptent sont visibles. Favoris et demandes de contact tracées : le joueur garde la main.",
       },
+    ],
+  },
+  platform: {
+    eyebrow: "Une plateforme, dix métiers",
+    title: "Un espace pour chaque acteur du match",
+    intro:
+      "Joueur, coach, club, organisateur, arbitre, filmeur, parent ou recruteur : chacun a son tableau de bord et ne voit que ce qui le concerne. Un compte peut cumuler plusieurs rôles.",
+    tabsLabel: "Choisis un rôle",
+    preview: "Aperçu de l'espace",
+    todo: "À faire maintenant",
+    illustration: "Illustration",
+    cta: "Ouvrir mon espace",
+    links: ["Codes d'équipe", "Invitations dans l'app", "Accord parental", "Désignations d'arbitres", "Page publique de compétition", "Contacts recruteurs tracés"],
+    roles: [
+      { id: "player", label: "Joueur", headline: "Ta carte sportive, match après match",
+        points: ["Rejoins ton équipe avec un code à 6 caractères", "Tes stats de saison, avec leur fiabilité", "Tes clips à partager sur WhatsApp"],
+        todo: "Ton prochain match : Yakaar – Gorée, sam. 16 h", tiles: [["Buts", "7"], ["Passes réussies", "81 %"], ["Km / 90 min", "9,4"]] },
+      { id: "coach", label: "Coach", headline: "Prépare la séance avec des faits",
+        points: ["Effectif : stats par joueur, tri et comparaison", "Vue 2D, heatmaps et temps forts de chaque match", "Export pour le staff"],
+        todo: "2 matchs analysés à revoir cette semaine", tiles: [["Possession", "54 %"], ["Tirs cadrés", "6"], ["Distance équipe", "104 km"]] },
+      { id: "team_manager", label: "Responsable", headline: "Ton équipe, enfin organisée",
+        points: ["Code d'équipe et invitations par numéro", "Convocation WhatsApp du prochain match en un geste", "Tu désignes qui filme le match"],
+        todo: "3 joueurs demandent à rejoindre l'équipe", tiles: [["Effectif", "22"], ["Convoqués", "18"], ["Filmeur", "Moussa"]] },
+      { id: "club", label: "Club", headline: "Toutes les équipes du club, d'un coup d'œil",
+        points: ["Seniors, jeunes, féminines : l'activité de chaque équipe", "Dirigeants, coachs et membres invités en un clic", "Offre Club pour toutes les équipes, prix HT"],
+        todo: "Féminines : aucun match depuis 30 jours", tiles: [["Équipes", "5"], ["Licenciés", "118"], ["Matchs (30 j)", "14"]] },
+      { id: "organizer", label: "Organisateur", headline: "Ta compétition, de l'inscription au classement",
+        points: ["Inscriptions d'équipes et vivier d'arbitres", "Calendrier, résultats validés, classement automatique", "Page publique à partager, lisible sans compte"],
+        todo: "4 matchs sans arbitre ce week-end", tiles: [["Équipes", "16"], ["Journée", "5 / 15"], ["Arbitres", "9"]] },
+      { id: "referee", label: "Arbitre", headline: "Tes désignations et ton carnet de route",
+        points: ["Accepte ou refuse tes désignations", "Console arbitre : score, cartons, temps forts", "Historique et moyennes de cartons par match"],
+        todo: "Désignation : Medina – Fass, dim. 17 h", tiles: [["Matchs", "23"], ["Jaunes / match", "2,1"], ["Rouges / match", "0,2"]] },
+      { id: "camera", label: "Filmeur", headline: "Bien filmer, du premier coup",
+        points: ["Calculateur : hauteur, recul et angle pour ton terrain", "Cadrage guidé avec niveau à bulle", "Mode 2 téléphones : tout le terrain dans une seule vue"],
+        todo: "À filmer : Yakaar – Gorée, sam. 16 h", tiles: [["Hauteur", "4 m"], ["Recul", "6,5 m"], ["Zone commune", "18 %"]] },
+      { id: "fan", label: "Parent", headline: "Ne rate plus un match de ton enfant",
+        points: ["Suis une équipe et retrouve chaque résultat", "Partage le score en un geste", "Accord parental obligatoire, profil du mineur privé"],
+        todo: "Yakaar U13 a gagné 3-1", tiles: [["Équipes suivies", "2"], ["Matchs", "8"], ["Victoires", "5"]] },
+      { id: "recruiter", label: "Recruteur", headline: "Repérer des talents, dans les règles",
+        points: ["Uniquement des joueurs majeurs qui l'acceptent", "Clips et stats avec leur fiabilité", "Demande de contact tracée : le joueur décide"],
+        todo: "Contact accepté : un milieu de 21 ans", tiles: [["Favoris", "12"], ["Demandes", "4"], ["Acceptées", "2"]] },
     ],
   },
   live: {
@@ -200,7 +242,7 @@ export const fr = {
     rows: [
       {
         label: "Matériel",
-        us: "0 € imposé : 1 téléphone ou ta caméra ou 2 téléphones assemblés en panoramique",
+        us: "0 € imposé : 1 téléphone, ta caméra, ou 2 téléphones réunis en une seule vue",
         them: "Caméra dédiée (1 299 €+) ou rig limité aux iPhones récents",
       },
       { label: "Prix & accès", us: "En FCFA ou EUR HT, Wave & Orange Money prévus", them: "Abonnement base + options Analytics/Live facturées en plus" },
@@ -213,6 +255,16 @@ export const fr = {
         label: "Terrains découpés",
         us: "Dimensions paramétrables (5c5 à 11c11), terrains synthétiques & sable",
         them: "Pensées pour un grand terrain tracé standard",
+      },
+      {
+        label: "Écosystème",
+        us: "10 espaces reliés : joueur, coach, club, organisateur, arbitre, filmeur, parent, recruteur",
+        them: "Un outil d'analyse pour le staff, sans les autres acteurs",
+      },
+      {
+        label: "Mineurs & recrutement",
+        us: "Accord parental, profil privé des mineurs, contacts recruteurs tracés",
+        them: "Peu ou pas de règles pour le football amateur et les jeunes",
       },
       {
         label: "Langues & validation",
@@ -342,7 +394,11 @@ export const fr = {
           "Vue 2D, heatmaps, passes et tirs indicatifs",
           "Diffusion TV 16:9 et téléchargements",
           "Revue humaine et console arbitre",
-          "Profils joueurs et arbitres, clubs, stades et recruteurs",
+          "Un espace par rôle : joueur, coach, responsable, club, organisateur, arbitre, filmeur, parent, recruteur",
+          "Codes d'équipe, invitations, accord parental, désignations d'arbitres",
+          "Mode 2 téléphones : calculateur de placement, cadrage guidé, signal de synchro",
+          "Compétitions, classement automatique et page publique",
+          "Recrutement encadré : favoris et contacts tracés",
           "Super admin, rôles et liste blanche",
         ],
       },
@@ -358,7 +414,7 @@ export const fr = {
           "Commentaire IA multilingue (FR, EN, wolof, pulaar, arabe)",
           "Temps forts par joueur",
           "Numéros de maillot",
-          "Compétitions, ligues, coupes et classements",
+          "Coupes et phases finales avancées",
           "Mobile Money",
         ],
       },
@@ -395,7 +451,7 @@ export const fr = {
   },
   cta: {
     title: "Rejoins l'alpha",
-    text: "L’alpha est ouverte aux équipes invitées. Connecte-toi pour retrouver ton espace.",
+    text: "Joueur, coach, club, organisateur ou arbitre : ouvre ton espace en une minute. L’alpha est ouverte aux équipes invitées.",
     button: "Analyser mon premier match",
   },
   footer: {

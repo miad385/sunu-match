@@ -17,6 +17,9 @@ function NavLinks({ className, onNavigate }: { className: string; onNavigate?: (
       <Link to="/#fonctionnalites" className={className} onClick={onNavigate}>
         {t.nav.features}
       </Link>
+      <Link to="/#pour-qui" className={className} onClick={onNavigate}>
+        {t.nav.roles}
+      </Link>
       <Link to="/#comment-ca-marche" className={className} onClick={onNavigate}>
         {t.nav.how}
       </Link>

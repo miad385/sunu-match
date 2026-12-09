@@ -6,7 +6,7 @@ export const en: Dict = {
     home: {
       title: "SUNU MATCH — Your match. Your stats. Your legend.",
       description:
-        "Turn any football match video into stats, highlights, live streaming and reports with AI. Born in Dakar, built for African pitches, open to the world.",
+        "Film with a phone, the AI delivers stats, a 2D view and highlights. A space for every role: player, coach, club, organiser, referee, parent, scout. Born in Dakar.",
     },
     pricing: {
       title: "Pricing — SUNU MATCH",
@@ -54,6 +54,7 @@ export const en: Dict = {
   nav: {
     main: "Main navigation",
     features: "Features",
+    roles: "Who it's for",
     how: "How it works",
     pricing: "Pricing",
     roadmap: "Roadmap",
@@ -80,7 +81,7 @@ export const en: Dict = {
   },
   trust: {
     label: "Supported video sources and game formats",
-    items: ["Tactical camera", "180° panoramic camera", "Phone", "Any format from 5v5 to 11v11"],
+    items: ["Phone", "2 phones · one single view", "Tactical camera", "180° panoramic camera", "Any format from 5v5 to 11v11", "Sand and artificial pitches"],
   },
   how: {
     eyebrow: "How it works",
@@ -114,7 +115,7 @@ export const en: Dict = {
   features: {
     eyebrow: "Features",
     title: "Everything you need to tell your match's story",
-    intro: "Alpha: available today. Coming soon: in the works, see the roadmap.",
+    intro: "Everything below is available in the alpha. Live streaming and AI commentary arrive in beta.",
     items: [
       {
         title: "Automatic detection",
@@ -137,21 +138,62 @@ export const en: Dict = {
         text: "A virtual camera follows the ball like on TV; video export, stats and a WhatsApp card to share.",
       },
       {
-        title: "Roles and spaces",
-        text: "Player and referee profiles, clubs and venues, competitions and a scout directory (player opt-in, never for minors).",
+        title: "Guided 2-phone mode",
+        text: "Placement calculator for your pitch, framing with a spirit level and a sync signal: the whole pitch in a single view, even 11-a-side.",
       },
       {
-        title: "Live streaming",
-        text: "Live with a slight delay so the AI can enrich the picture.",
+        title: "Competitions and public page",
+        text: "Registrations, fixtures, validated results and an automatic table, with a public page to share on WhatsApp.",
       },
       {
-        title: "AI commentary",
-        text: "Your match commentated by AI, in French first; Wolof and more languages will follow.",
+        title: "Squad and comparisons",
+        text: "Season stats per player, side-by-side comparison and export for your staff. Every figure shows its reliability.",
       },
       {
-        title: "Scoreboard and sponsors",
-        text: "Score, clock and sponsor logos overlaid and updated automatically.",
+        title: "Responsible scouting",
+        text: "Only adult players who opt in are visible. Favourites and tracked contact requests: the player stays in control.",
       },
+    ],
+  },
+  platform: {
+    eyebrow: "One platform, ten roles",
+    title: "A space for everyone around the match",
+    intro:
+      "Player, coach, club, organiser, referee, camera operator, parent or scout: each gets their own dashboard and only sees what matters to them. One account can hold several roles.",
+    tabsLabel: "Pick a role",
+    preview: "Space preview",
+    todo: "To do now",
+    illustration: "Illustration",
+    cta: "Open my space",
+    links: ["Team codes", "In-app invitations", "Parental consent", "Referee appointments", "Public competition page", "Tracked scout contacts"],
+    roles: [
+      { id: "player", label: "Player", headline: "Your sporting card, match after match",
+        points: ["Join your team with a 6-character code", "Season stats, each with its reliability", "Clips to share on WhatsApp"],
+        todo: "Next match: Yakaar – Gorée, Sat 4 pm", tiles: [["Goals", "7"], ["Pass accuracy", "81%"], ["Km / 90 min", "9.4"]] },
+      { id: "coach", label: "Coach", headline: "Plan training with facts",
+        points: ["Squad: stats per player, sorting and comparison", "2D view, heatmaps and highlights of every match", "Export for your staff"],
+        todo: "2 analysed matches to review this week", tiles: [["Possession", "54%"], ["Shots on target", "6"], ["Team distance", "104 km"]] },
+      { id: "team_manager", label: "Manager", headline: "Your team, finally organised",
+        points: ["Team code and invitations by phone number", "WhatsApp call-up for the next match in one tap", "You choose who films the match"],
+        todo: "3 players asked to join the team", tiles: [["Squad", "22"], ["Called up", "18"], ["Filming", "Moussa"]] },
+      { id: "club", label: "Club", headline: "Every team in the club at a glance",
+        points: ["Seniors, youth, women: each team's activity", "Directors, coaches and members invited in one click", "Club plan for every team, prices excl. tax"],
+        todo: "Women's team: no match in 30 days", tiles: [["Teams", "5"], ["Players", "118"], ["Matches (30 d)", "14"]] },
+      { id: "organizer", label: "Organiser", headline: "Your competition, from sign-up to table",
+        points: ["Team registrations and a referee pool", "Fixtures, validated results, automatic table", "Public page to share, no account needed"],
+        todo: "4 matches without a referee this weekend", tiles: [["Teams", "16"], ["Matchday", "5 / 15"], ["Referees", "9"]] },
+      { id: "referee", label: "Referee", headline: "Your appointments and your logbook",
+        points: ["Accept or decline appointments", "Referee console: score, cards, key moments", "History and cards per match"],
+        todo: "Appointment: Medina – Fass, Sun 5 pm", tiles: [["Matches", "23"], ["Yellows / match", "2.1"], ["Reds / match", "0.2"]] },
+      { id: "camera", label: "Camera", headline: "Film it right the first time",
+        points: ["Calculator: height, distance and angle for your pitch", "Guided framing with a spirit level", "2-phone mode: the whole pitch in a single view"],
+        todo: "To film: Yakaar – Gorée, Sat 4 pm", tiles: [["Height", "4 m"], ["Distance", "6.5 m"], ["Shared area", "18%"]] },
+      { id: "fan", label: "Parent", headline: "Never miss your child's match",
+        points: ["Follow a team and get every result", "Share the score in one tap", "Parental consent required, minors stay private"],
+        todo: "Yakaar U13 won 3-1", tiles: [["Teams followed", "2"], ["Matches", "8"], ["Wins", "5"]] },
+      { id: "recruiter", label: "Scout", headline: "Spot talent, by the rules",
+        points: ["Only adult players who opt in", "Clips and stats with their reliability", "Tracked contact request: the player decides"],
+        todo: "Contact accepted: a 21-year-old midfielder", tiles: [["Favourites", "12"], ["Requests", "4"], ["Accepted", "2"]] },
     ],
   },
   live: {
@@ -201,7 +243,7 @@ export const en: Dict = {
     rows: [
       {
         label: "Hardware",
-        us: "€0 required: 1 smartphone or your camera or 2 phones stitched into a panorama",
+        us: "€0 required: 1 smartphone, your camera, or 2 phones combined into a single view",
         them: "Dedicated €1,299+ camera or recent iPhone-only rig",
       },
       { label: "Pricing & payment", us: "FCFA or EUR excl. tax, Wave & Orange Money planned", them: "Base plan + separate Analytics & Live add-ons" },
@@ -214,6 +256,16 @@ export const en: Dict = {
         label: "Split & local pitches",
         us: "Custom pitch sizes (5v5 to 11v11), synthetic turf & unmarked fields",
         them: "Built around full standard marked pitches",
+      },
+      {
+        label: "Ecosystem",
+        us: "10 connected spaces: player, coach, club, organiser, referee, camera, parent, scout",
+        them: "An analysis tool for staff, without the other actors",
+      },
+      {
+        label: "Minors & scouting",
+        us: "Parental consent, private profiles for minors, tracked scout contacts",
+        them: "Few or no rules for grassroots and youth football",
       },
       {
         label: "Languages & review",
@@ -338,7 +390,11 @@ export const en: Dict = {
           "2D view, heatmaps, indicative passes and shots",
           "16:9 TV broadcast and downloads",
           "Human review and referee console",
-          "Player and referee profiles, clubs, venues and scouts",
+          "A space per role: player, coach, manager, club, organiser, referee, camera, parent, scout",
+          "Team codes, invitations, parental consent, referee appointments",
+          "2-phone mode: placement calculator, guided framing, sync signal",
+          "Competitions, automatic table and public page",
+          "Responsible scouting: favourites and tracked contacts",
           "Super admin, roles and invite list",
         ],
       },
@@ -354,7 +410,7 @@ export const en: Dict = {
           "Multilingual AI commentary (FR, EN, Wolof, Pulaar, Arabic)",
           "Highlights per player",
           "Shirt numbers",
-          "Competitions, leagues, cups and standings",
+          "Advanced cups and knockout stages",
           "Mobile Money",
         ],
       },
@@ -391,7 +447,7 @@ export const en: Dict = {
   },
   cta: {
     title: "Join the alpha",
-    text: "The alpha is private and invite-only. Request your access and write your team into legend.",
+    text: "Player, coach, club, organiser or referee: open your space in a minute. The alpha is open to invited teams.",
     button: "Analyse my first match",
   },
   footer: {
