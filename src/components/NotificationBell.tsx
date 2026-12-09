@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Bell } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 interface NotificationRow {
@@ -10,6 +11,8 @@ interface NotificationRow {
   body: string | null
   read_at: string | null
   created_at: string
+  /** Lien interne (0035) : /demandes, /match/<id>… */
+  link?: string | null
 }
 
 /**
@@ -28,7 +31,7 @@ export function NotificationBell({ userId }: { userId: string }) {
   const load = useCallback(async () => {
     const { data } = await supabase
       .from('notifications')
-      .select('id, match_id, kind, title, body, read_at, created_at')
+      .select('id, match_id, kind, title, body, read_at, created_at, link')
       .eq('profile_id', userId)
       .order('created_at', { ascending: false })
       .limit(20)
@@ -87,7 +90,8 @@ export function NotificationBell({ userId }: { userId: string }) {
       await supabase.rpc('mark_notifications_read', { p_ids: [n.id] })
     }
     setOpen(false)
-    if (n.match_id) navigate(`/match/${n.match_id}`)
+    if (n.link?.startsWith('/')) navigate(n.link)
+    else if (n.match_id) navigate(`/match/${n.match_id}`)
   }
 
   async function askPermission() {
@@ -105,7 +109,7 @@ export function NotificationBell({ userId }: { userId: string }) {
         aria-expanded={open}
         className="relative inline-flex min-h-[44px] items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs text-ink/75 hover:border-ink/30 hover:text-ink"
       >
-        <span aria-hidden>🔔</span>
+        <Bell className="h-[18px] w-[18px] text-ink/70" aria-hidden />
         {unread > 0 && (
           <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-pitch px-1 text-xs font-bold text-white">
             {unread}

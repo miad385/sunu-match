@@ -16,6 +16,9 @@ export function pageTitle(page: string | null | undefined): string {
 export function routeTitle(pathname: string, loggedIn: boolean): string | null {
   if (pathname === '/') return loggedIn ? 'Mes matchs' : null // l'accueil public gère son titre
   if (pathname === '/login') return 'Connexion'
+  if (pathname === '/matchs') return 'Mes matchs'
+  if (pathname.startsWith('/demandes')) return 'Demandes'
+  if (pathname.startsWith('/e/')) return 'Tableau de bord'
   if (pathname === '/match/nouveau') return 'Nouveau match'
   if (/^\/match\/[^/]+\/rapport$/.test(pathname)) return 'Rapport de match'
   if (/^\/match\/[^/]+\/filmer$/.test(pathname)) return 'Filmer le match'

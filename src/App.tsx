@@ -29,6 +29,11 @@ const AcceptInvite = lazy(() => import('./routes/AcceptInvite'))
 // confirmé en base. Les comptes standards ne téléchargent jamais ce code.
 const AdminBanner = lazy(() => import('./components/AdminBanner'))
 const Admin = lazy(() => import('./routes/Admin'))
+// Lot 6C : coque par espace (barre latérale, barre du bas, sélecteur d'espace).
+import AppShell from './components/shell/AppShell'
+import { readLastWorkspace } from './lib/workspaces'
+const WorkspaceHome = lazy(() => import('./routes/WorkspaceHome'))
+const Requests = lazy(() => import('./routes/Requests'))
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
@@ -165,6 +170,8 @@ function Protected({ children, offline = false }: { children: React.ReactNode; o
 function HomeGate() {
   const { session } = useApp()
   if (session && !isOnboarded(session)) return <Navigate to="/bienvenue" replace />
+  // Connecté : on ouvre le dernier espace utilisé (le sélecteur corrige s'il n'est plus permis).
+  if (session) return <Navigate to={`/e/${readLastWorkspace() ?? 'general'}`} replace />
   return <Home />
 }
 
@@ -216,12 +223,17 @@ export default function App() {
     )
   }
 
+  // Connecté : coque par espace ; visiteur ou hors ligne sans session : coque simple.
+  const Frame = session ? AppShellFrame : Shell
   return (
-    <Shell>
+    <Frame>
       <Suspense fallback={<p className="text-ink/50">Chargement…</p>}>
       <Routes>
         <Route path="/" element={<HomeGate />} />
         <Route path="/bienvenue" element={<Protected><Welcome /></Protected>} />
+        <Route path="/e/:space" element={<Protected><WorkspaceHome /></Protected>} />
+        <Route path="/matchs" element={<Protected offline><Home /></Protected>} />
+        <Route path="/demandes" element={<Protected><Requests /></Protected>} />
         <Route path="/login" element={<Login />} />
         <Route path="/complexes/nouveau" element={<Protected><VenueMap /></Protected>} />
         <Route path="/match/nouveau" element={<Protected offline><NewMatch /></Protected>} />
@@ -241,6 +253,22 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>
-    </Shell>
+    </Frame>
+  )
+}
+
+/** Coque connectée + bannière super admin + limite d'erreur par page. */
+function AppShellFrame({ children }: { children: React.ReactNode }) {
+  const { isSuperAdmin } = useSuperAdmin()
+  const loc = useLocation()
+  return (
+    <AppShell>
+      {isSuperAdmin && (
+        <Suspense fallback={null}>
+          <AdminBanner />
+        </Suspense>
+      )}
+      <ErrorBoundary key={loc.pathname}>{children}</ErrorBoundary>
+    </AppShell>
   )
 }

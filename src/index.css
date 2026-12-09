@@ -52,6 +52,13 @@
   .input { @apply w-full rounded-xl border border-line bg-night px-4 py-3 text-ink outline-none focus:border-pitch; }
   /* Apparition douce des écrans et cartes (coupée si moins de mouvement). */
   .sm-enter { animation: sm-enter 320ms var(--sm-ease-out) both; }
+  /* Feuille du bas (menu « Plus ») : monte depuis le bord. */
+  .sm-sheet { animation: sm-sheet 260ms var(--sm-ease-out) both; }
+}
+
+@keyframes sm-sheet {
+  from { transform: translateY(100%); }
+  to { transform: none; }
 }
 
 @keyframes sm-enter {
