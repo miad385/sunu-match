@@ -578,3 +578,80 @@ def test_interruption_sauve_checkpoint_immediat(tmp_path: Path) -> None:
     assert ckpt_file.is_file()
     saved = json.loads(ckpt_file.read_text(encoding="utf-8"))
     assert saved["last_index"] == 3 and len(saved["detections"]) == 4
+
+
+def test_budget_de_temps_met_en_pause_puis_reprend_a_l_identique(tmp_path: Path) -> None:
+    """Match long (#634) : au budget atteint, pause propre + point de reprise ; la reprise
+    termine sans ré-inférer et donne les mêmes détections qu'une passe continue."""
+    import cv2
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    from eav.detect_worker import DetectionPaused
+
+    vid = tmp_path / "long.mp4"
+    writer = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 90))
+    for _ in range(24):
+        writer.write(np.zeros((90, 160, 3), dtype=np.uint8))
+    writer.release()
+
+    class _Det:
+        def __init__(self) -> None:
+            self.seen: list[int] = []
+            self.state: dict = {}
+
+        def infer_batch(self, _frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            self.seen.extend(indices)
+            return [Detection(i, "ball", 0.9, 10.0 + i, 10.0, 18.0 + i, 18.0) for i in indices]
+
+        def checkpoint_state(self) -> dict:
+            return {"vu": len(self.seen)}
+
+        def restore_state(self, state: dict) -> None:
+            self.state = state
+
+    sent: list[Path] = []
+    first = _Det()
+    out = tmp_path / "out"
+    with pytest.raises(DetectionPaused) as pause:
+        run_detect(vid, out, detector=first, step_fps=10.0, pitch=None,
+                   deadline=0.0, on_checkpoint=sent.append)
+    assert pause.value.last_index == 3 and first.seen == [0, 1, 2, 3]
+    assert sent and sent[-1].is_file()
+    saved = json.loads(sent[-1].read_text(encoding="utf-8"))
+    assert saved["detector_state"] == {"vu": 4}
+
+    second = _Det()
+    res = run_detect(vid, out, detector=second, step_fps=10.0, pitch=None)
+    assert second.state == {"vu": 4}
+    assert second.seen and min(second.seen) == 4
+    resumed = sorted(set(pq.read_table(res.detections_path)["frame"].to_pylist()))
+
+    continuous = run_detect(vid, tmp_path / "ref", detector=_Det(), step_fps=10.0, pitch=None)
+    assert resumed == sorted(set(pq.read_table(continuous.detections_path)["frame"].to_pylist()))
+
+
+def test_point_de_reprise_periodique_confie_a_l_envoi(tmp_path: Path) -> None:
+    """Le point de reprise part sur R2 à intervalle de temps, sans arrêter l'analyse."""
+    import cv2
+    import numpy as np
+
+    vid = tmp_path / "periodique.mp4"
+    writer = cv2.VideoWriter(str(vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (160, 90))
+    for _ in range(12):
+        writer.write(np.zeros((90, 160, 3), dtype=np.uint8))
+    writer.release()
+
+    class _Det:
+        def infer_batch(self, _frames: list[np.ndarray], indices: list[int]) -> list[Detection]:
+            return []
+
+    sent: list[int] = []
+
+    def boom(path: Path) -> None:
+        sent.append(json.loads(path.read_text(encoding="utf-8"))["last_index"])
+        raise OSError("réseau coupé")  # un envoi raté ne doit pas arrêter l'analyse
+
+    run_detect(vid, tmp_path / "out", detector=_Det(), step_fps=10.0, pitch=None,
+               checkpoint_every_s=0.0, on_checkpoint=boom)
+    assert sent[:2] == [3, 7]

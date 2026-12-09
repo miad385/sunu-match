@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -510,6 +511,12 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             continue
         balls_by_frame.setdefault(d.frame, []).append(d)
     last_ball: tuple[float, float, float, np.ndarray | None] | None = None
+    # Ballon en l'air : son pied de boîte projeté au sol tombe loin derrière lui.
+    # On le reconnaît à un saut au sol impossible (> 42 m/s, ~150 km/h) alors que
+    # l'image reste continue ; on garde la boîte, pas la position au sol, puis la
+    # trace au sol est reconstruite plus bas (droite entre départ et retombée).
+    air: dict[int, bool] = {}
+    last_ground: tuple[float, np.ndarray] | None = None
     for f in frames_idx:
         candidates = balls_by_frame.get(f)
         if not candidates:
@@ -545,9 +552,16 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         if scored[0][0][1] < -1.0 and float(best.conf) < 0.35:
             continue
         ball_px[f] = [round(best.x1, 1), round(best.y1, 1), round(best.x2, 1), round(best.y2, 1)]
-        last_ball = (t_s, (best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0, ground)
+        aerial = ground is not None and is_ball_aerial(
+            last_ground, (t_s, ground), in_pitch=bool(scored[0][0][0]))
+        if aerial:
+            air[f] = True
+            ground = None
+        last_ball = (t_s, (best.x1 + best.x2) / 2.0, (best.y1 + best.y2) / 2.0,
+                     ground if ground is not None else (last_ball[3] if last_ball is not None else None))
         if ground is not None:
             ball_m[pos_of[f]] = ground
+            last_ground = (t_s, ground)
     # Lissage court : comble les micro-trous (<= 8 images échantillonnées) quand
     # deux positions encadrent une trajectoire continue réaliste.
     seen_pos = [pos_of[f] for f in frames_idx if f in ball_px]
@@ -572,6 +586,11 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             ball_px[fk] = [round(b0[j] + alpha * (b1[j] - b0[j]), 1) for j in range(4)]
             if both_m:
                 ball_m[k] = m0 + alpha * (m1 - m0)
+
+    # Trace au sol des ballons levés et des trous de détection (ballon roulant flou) :
+    # entre deux positions au sol, le déplacement horizontal d'un ballon est une
+    # droite à vitesse quasi constante. On comble jusqu'à 4 s, vitesse plausible.
+    fill_ball_ground_track(ball_m, dt)
 
     players_m = {t: local_pos[t] for t in sides}
     # Positions publiées dans la frise : joueurs A/B + arbitres (jamais « hors »).
@@ -716,6 +735,7 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             "boxes": by_frame.get(f, []),
             "ball": ball_px.get(f),
             "ball_m": _round_xy(ball_m[k]),
+            "ball_air": bool(air.get(f, False)),
             # Lot 5C : arbitres et arbitres de touche aussi, pour la vue 2D.
             "xy": {str(t): _round_xy(p[k]) for t, p in xy_tracks.items()
                    if np.all(np.isfinite(p[k]))},
@@ -750,3 +770,47 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         "timeline": timeline,
         "template_local": template,
     }
+
+
+def is_ball_aerial(last_ground: tuple[float, np.ndarray] | None, current: tuple[float, np.ndarray],
+                   *, in_pitch: bool) -> bool:
+    """Le pied de la boîte projeté au sol trahit un ballon levé.
+
+    Un ballon en l'air est projeté loin derrière sa vraie position : le saut au sol
+    devient impossible (> 42 m/s, ~150 km/h), ou il « sort » du terrain une seconde
+    après y avoir roulé.
+    """
+    if last_ground is None:
+        return False
+    dt_s = current[0] - last_ground[0]
+    if not 0 < dt_s <= 3.0:
+        return False
+    jump = float(np.hypot(current[1][0] - last_ground[1][0], current[1][1] - last_ground[1][1]))
+    if jump / max(1e-3, dt_s) > 42.0:
+        return True
+    return not in_pitch and dt_s <= 1.0
+
+
+def fill_ball_ground_track(ball_m: np.ndarray, dt: float, max_seconds: float = 4.0,
+                           max_speed: float = 38.0) -> int:
+    """Comble la trace au sol du ballon entre deux positions sûres.
+
+    Entre un départ et une retombée (ou un trou de détection d'un ballon roulant
+    flou), le déplacement horizontal est une droite à vitesse quasi constante.
+    Renvoie le nombre d'images comblées. Modifie `ball_m` en place.
+    """
+    n = len(ball_m)
+    known = [k for k in range(n) if np.all(np.isfinite(ball_m[k]))]
+    max_gap = max(2, round(max_seconds / max(1e-6, dt)))
+    filled = 0
+    for p0, p1 in pairwise(known):
+        gap = p1 - p0
+        if not 2 <= gap <= max_gap:
+            continue
+        m0, m1 = ball_m[p0].copy(), ball_m[p1].copy()
+        if np.hypot(m1[0] - m0[0], m1[1] - m0[1]) / (gap * dt) > max_speed:
+            continue
+        for k in range(p0 + 1, p1):
+            ball_m[k] = m0 + (k - p0) / gap * (m1 - m0)
+            filled += 1
+    return filled

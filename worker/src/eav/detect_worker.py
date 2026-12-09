@@ -91,6 +91,20 @@ UNSAPPED_SECONDS = 8.0
 BALL_ABOVE_LINE_PX = 60.0
 
 
+class DetectionPaused(RuntimeError):
+    """Budget de temps atteint : la détection s'arrête proprement, point de reprise écrit.
+
+    Le worker RunPod le transforme en résultat « partiel » ; la tâche suivante
+    reprend au même endroit au lieu de tout recalculer (matchs de 90 minutes).
+    """
+
+    def __init__(self, checkpoint: Path, last_index: int, total_frames: int) -> None:
+        super().__init__(f"Pause à l'image {last_index}/{total_frames}")
+        self.checkpoint = checkpoint
+        self.last_index = last_index
+        self.total_frames = total_frames
+
+
 class DetectionJobError(RuntimeError):
     """Motif sans secret que l'utilisateur peut lire."""
 
@@ -414,6 +428,9 @@ def run_detect(
     sensors: dict | None = None,
     match_format: str | None = None,
     on_progress: Callable[[float, str], None] | None = None,
+    deadline: float | None = None,
+    checkpoint_every_s: float = 600.0,
+    on_checkpoint: Callable[[Path], None] | None = None,
 ) -> DetectResult:
     """Détecte joueurs et ballon sur un proxy local, puis suit les joueurs.
 
@@ -432,6 +449,10 @@ def run_detect(
     deviennent des mètres et l'appartenance est décidée au sol, avec
     hystérésis par piste et replis mesurés (continuité, perspective). Les
     stratégies C8 restent le repli quand aucune carte n'existe.
+
+    Matchs longs : `deadline` (horloge time.monotonic) arrête la détection
+    proprement avec DetectionPaused ; le point de reprise est écrit toutes les
+    `checkpoint_every_s` secondes et confié à `on_checkpoint` (envoi sur R2).
     """
     if not proxy.is_file():
         raise DetectionJobError(f"Proxy introuvable : {proxy}")
@@ -504,6 +525,8 @@ def run_detect(
                     d = Detection(int(row[0]), str(row[1]), float(row[2]),
                                   float(row[3]), float(row[4]), float(row[5]), float(row[6]))
                     cached_by_frame.setdefault(d.frame, []).append(d)
+                if ckpt.get("detector_state") and hasattr(det, "restore_state"):
+                    det.restore_state(ckpt["detector_state"])
                 LOGGER.info("Reprise détectée depuis la sauvegarde locale jusqu'à l'image %s.", resume_until)
         except (OSError, ValueError, TypeError, IndexError):
             cached_by_frame, resume_until = {}, -1
@@ -518,11 +541,19 @@ def run_detect(
                 for d in detections
             ],
         }
+        if hasattr(det, "checkpoint_state"):
+            payload["detector_state"] = det.checkpoint_state()
         tmp = ckpt_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
         tmp.replace(ckpt_path)
+        if on_checkpoint is not None:
+            try:
+                on_checkpoint(ckpt_path)
+            except Exception:  # noqa: BLE001 — un envoi raté ne doit pas tuer l'analyse
+                LOGGER.warning("Envoi du point de reprise impossible ; nouvel essai au prochain.")
 
     start = time.monotonic()
+    last_ckpt_time = start
     detections: list[Detection] = []
     batch: list[np.ndarray] = []
     batch_indices: list[int] = []
@@ -573,8 +604,17 @@ def run_detect(
                     _feed_calibrator(calibrator, found, batch, batch_indices)
                 last_ckpt_idx = batch_indices[-1]
                 batch, batch_indices = [], []
-                if (sampled + 1) % 24 == 0:
+                now = time.monotonic()
+                if deadline is not None and now >= deadline:
                     save_checkpoint(last_ckpt_idx)
+                    LOGGER.info("Budget de temps atteint à l'image %s/%s : pause et reprise.",
+                                last_ckpt_idx, total_frames)
+                    raise DetectionPaused(ckpt_path, last_ckpt_idx, total_frames)
+                if now - last_ckpt_time >= checkpoint_every_s:
+                    # Toutes les N secondes (et non toutes les 24 images) : sur 90 minutes,
+                    # réécrire le fichier entier à chaque lot coûtait cher.
+                    save_checkpoint(last_ckpt_idx)
+                    last_ckpt_time = now
                 if on_progress is not None:
                     on_progress(min(0.94, 0.94 * (index + 1) / total_frames), 'Détection et recalage')
             sampled += 1
@@ -586,6 +626,8 @@ def run_detect(
             if calibrator is not None:
                 _feed_calibrator(calibrator, found, batch, batch_indices)
             last_ckpt_idx = batch_indices[-1]
+    except DetectionPaused:
+        raise
     except BaseException:
         if last_ckpt_idx > resume_until:
             save_checkpoint(last_ckpt_idx)

@@ -53,6 +53,8 @@ def _compact_entry(e: dict[str, Any]) -> dict[str, Any]:
         out["o"] = [round(v) for v in e["ball"]]
     if e.get("ball_m"):
         out["om"] = [_r1(v) for v in e["ball_m"]]
+    if e.get("ball_air"):
+        out["oa"] = 1  # ballon en l'air : position au sol = trace reconstruite
     if e.get("xy"):
         out["p"] = {str(k): [_r1(v[0]), _r1(v[1])] for k, v in e["xy"].items()}
     if e.get("carrier") is not None:
@@ -98,7 +100,7 @@ def web_payloads(data: dict[str, Any]) -> dict[str, bytes]:
         "first_ms": int(timeline[0]["t_ms"]) if timeline else 0,
         "last_ms": int(timeline[-1]["t_ms"]) if timeline else 0,
         "keys": {"t": "t_ms", "c": "calibrated", "b": "boxes [piste,x1,y1,x2,y2,étiquette]",
-                 "o": "ballon (px)", "om": "ballon (m)", "p": "positions (m)", "k": "porteur"},
+                 "o": "ballon (px)", "om": "ballon (m)", "oa": "ballon en l'air", "p": "positions (m)", "k": "porteur"},
     }
     quality = dict(meta.get("quality") or {})
     notes = list(quality.get("notes") or [])

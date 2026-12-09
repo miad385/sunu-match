@@ -165,7 +165,7 @@ def test_handler_runpod_assemble_puis_analyse_le_panoramique(tmp_path: Path, mon
 
     seen = {}
 
-    def fake_analyze(source, output, options):
+    def fake_analyze(source, output, options, **_kwargs):
         seen["camera"] = options.get("camera")
         seen["width"] = stitch.probe(source)["width"]
         output.mkdir(parents=True, exist_ok=True)

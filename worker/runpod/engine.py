@@ -36,12 +36,36 @@ def _model(weights):
     return RFDETRBase(pretrain_weights=weights) if weights else RFDETRBase()
 
 
+@lru_cache(maxsize=2)
+def _predictor(weights, precision):
+    """Prédicteur RF-DETR optimisé (instantané figé, lot de taille libre).
+
+    Sans lui, RF-DETR prévient « Model is not optimized for inference » et chaque
+    image coûte nettement plus cher : c'était le goulot du match de 90 min (#634).
+    compile=False garde une taille de lot libre (nos lots varient : champs, tuiles,
+    ballon). En cas d'échec, repli sur le modèle d'origine (dégradation gracieuse).
+    """
+    import torch
+
+    model = _model(weights)
+    if os.getenv("SUNU_RFDETR_OPTIMIZE", "1") != "1":
+        return model, False
+    try:
+        dtype = torch.float16 if precision == "fp16" else torch.float32
+        return model.inference(compile=False, dtype=dtype), True
+    except Exception as error:  # noqa: BLE001 — version de rfdetr ou GPU incompatible
+        print(f"Prédicteur optimisé indisponible ({type(error).__name__}) : modèle standard.", flush=True)
+        return model, False
+
+
 class BatchedDetector(Detector):
     """Traite les champs et les tuiles RF-DETR par vrais lots CUDA."""
 
     def __init__(self, options: dict, source: Path, fps: float):
         super().__init__(weights=os.getenv("SUNU_RFDETR_WEIGHTS"), conf=0.3)
         self.precision = options.get("precision", "fp16")
+        self._model = None
+        self.optimized = False
         self.batch_size = max(1, min(16, int(options.get("batch_size", 4))))
         self.tile_every = max(1, int(options.get("tile_every", 3)))
         self.enable_tiles = options.get("tiles", False)
@@ -81,7 +105,26 @@ class BatchedDetector(Detector):
 
     def load(self):
         """Réutilise les poids sur les invocations successives du même processus."""
-        self._model = _model(self.weights)
+        if getattr(self, "_model", None) is None:
+            self._model, self.optimized = _predictor(self.weights, self.precision)
+
+    def checkpoint_state(self) -> dict:
+        """État à garder entre deux tâches RunPod d'un même match (reprise)."""
+        anchored = {}
+        for index, value in self.anchored_frames.items():
+            arr = np.asarray(value, dtype=float)
+            anchored[str(index)] = [round(float(v), 6) for v in arr.ravel()]
+        return {"anchored": anchored, "frames_seen": self.frames_seen,
+                "recovered_frames": self.recovered_frames, "tiles_sent": self.tiles_sent}
+
+    def restore_state(self, state: dict) -> None:
+        """Recharge le recalage image par image calculé avant la pause."""
+        for key, values in (state.get("anchored") or {}).items():
+            arr = np.asarray(values, dtype=np.float64)
+            self.anchored_frames[int(key)] = arr.reshape(3, 3) if arr.size == 9 else (float(arr[0]), float(arr[1]))
+        self.frames_seen = int(state.get("frames_seen", self.frames_seen))
+        self.recovered_frames = int(state.get("recovered_frames", self.recovered_frames))
+        self.tiles_sent = int(state.get("tiles_sent", self.tiles_sent))
 
     def _region(self, frame, index):
         height, width = frame.shape[:2]
@@ -127,8 +170,41 @@ class BatchedDetector(Detector):
         self.recovered_frames += 1
         return H
 
+    def _verify_predictor(self, items, torch, threshold):
+        """Premier lot : le prédicteur optimisé doit trouver les mêmes objets que le modèle.
+
+        Garde-fou sans GPU de test : si les classes ou le nombre de détections utiles
+        divergent, on revient au modèle d'origine pour toute l'analyse.
+        """
+        self._verified = True
+        if not self.optimized:
+            return
+        images = [np.ascontiguousarray(image[:, :, ::-1]) for _, image in items[: self.batch_size]]
+        conf = self.conf if threshold is None else threshold
+
+        def useful(predictions):
+            counts = {"player": 0, "ball": 0}
+            for prediction in predictions:
+                for label in prediction.class_id:
+                    name = self.class_map.get(int(label))
+                    if name in counts:
+                        counts[name] += 1
+            return counts
+
+        with torch.inference_mode():
+            fast = useful(self._model.predict(images, threshold=conf, include_source_image=False))
+            with torch.autocast("cuda", dtype=torch.float16, enabled=self.precision == "fp16"):
+                base = useful(_model(self.weights).predict(images, threshold=conf, include_source_image=False))
+        gap = abs(fast["player"] - base["player"])
+        if gap > max(2, 0.3 * base["player"]):
+            print(f"Prédicteur optimisé écarté : {fast} contre {base}.", flush=True)
+            self._model, self.optimized = _model(self.weights), False
+
     def _predict(self, items, threshold=None):
         import torch
+
+        if not getattr(self, "_verified", False) and items:
+            self._verify_predictor(items, torch, threshold)
 
         for offset in range(0, len(items), self.batch_size):
             yield from self._predict_chunk(items[offset:offset + self.batch_size], torch, threshold=threshold)
@@ -140,8 +216,9 @@ class BatchedDetector(Detector):
         wall = time.monotonic()
         start.record()
         try:
+            # Le prédicteur optimisé est déjà en fp16 : pas d'autocast par-dessus.
             with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16,
-                                                      enabled=self.precision == "fp16"):
+                                                      enabled=self.precision == "fp16" and not self.optimized):
                 predictions = self._model.predict(images, threshold=conf_threshold, include_source_image=False)
         except torch.cuda.OutOfMemoryError:
             if len(items) == 1:
@@ -331,7 +408,8 @@ def project_fixed(result, detector, options, info):
                                             "frames": len(detector.anchored_frames)}
 
 
-def analyze(source: Path, output: Path, options: dict) -> dict:
+def analyze(source: Path, output: Path, options: dict, *, deadline: float | None = None,
+            on_checkpoint=None) -> dict:
     """Exécute la détection, ByteTrack et le recalage C12 sur un fichier local."""
     import torch
 
@@ -355,7 +433,9 @@ def analyze(source: Path, output: Path, options: dict) -> dict:
     result = run_detect(source, output, detector=detector, pitch=pitch,
                         step_fps=max(1, min(15, float(options.get("sample_fps", 5)))),
                         venue_map=venue_map, landmarks=landmarks,
-                        match_format=options.get("match_format"))
+                        match_format=options.get("match_format"),
+                        deadline=deadline, on_checkpoint=on_checkpoint,
+                        checkpoint_every_s=float(options.get("checkpoint_every_s", 600)))
     project_fixed(result, detector, options, info)
     if options.get("web_results"):
         from zipfile import ZIP_DEFLATED, ZipFile
@@ -380,7 +460,7 @@ def analyze(source: Path, output: Path, options: dict) -> dict:
         "sampled_frames": detector.frames_seen, "roi_frames": detector.roi_frames,
         "mean_roi_area": detector.roi_fraction / detector.roi_frames if detector.roi_frames else None,
         "active_tiles": detector.tiles_sent, "duration_s": info.duration_s,
-        "recovered_frames": detector.recovered_frames,
+        "recovered_frames": detector.recovered_frames, "optimized_predictor": detector.optimized,
     }
     result.summary_path.write_text(json.dumps(result.summary, allow_nan=False), encoding="utf-8")
     return result.summary

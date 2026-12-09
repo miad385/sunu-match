@@ -1,6 +1,7 @@
 """Entrée RunPod Serverless et transfert des artefacts R2 privés."""
 from __future__ import annotations
 
+import gzip
 import os
 import shutil
 from pathlib import Path
@@ -13,6 +14,25 @@ from engine import analyze
 
 ARTIFACTS = ("summary.json", "tracks.parquet", "detections.parquet", "predictions.json", "web-results.zip",
              "panorama.mp4")
+CHECKPOINT = "checkpoint.json.gz"   # point de reprise des matchs longs (hors ARTIFACTS : jamais exigé)
+CHECKPOINT_FILE = "detect_checkpoint.json"
+
+
+def _fetch_checkpoint(client: httpx.Client, url: str, output: Path) -> bool:
+    """Récupère le point de reprise d'une tâche précédente ; absent = départ de zéro."""
+    response = client.get(url)
+    if response.status_code == 404:
+        return False
+    response.raise_for_status()
+    output.mkdir(parents=True, exist_ok=True)
+    (output / CHECKPOINT_FILE).write_bytes(gzip.decompress(response.content))
+    return True
+
+
+def _push_checkpoint(client: httpx.Client, url: str, path: Path) -> None:
+    """Envoie le point de reprise compressé sur R2 (même clé à chaque fois)."""
+    body = gzip.compress(path.read_bytes(), compresslevel=5)
+    client.put(url, content=body, headers={"Content-Length": str(len(body))}).raise_for_status()
 
 
 def _download(client: httpx.Client, url: str, target: Path, limit: int) -> int:
@@ -84,7 +104,9 @@ def handler(job: dict) -> dict:
     try:
         source_url = allowed_source_url(payload["source_url"])
         source_url_b = allowed_source_url(payload["source_url_b"]) if payload.get("source_url_b") else None
-        urls = {name: signed_r2_url(url) for name, url in payload["put_urls"].items() if name in ARTIFACTS}
+        urls = {name: signed_r2_url(url) for name, url in payload["put_urls"].items()
+                if name in ARTIFACTS or name == CHECKPOINT}
+        checkpoint_get = signed_r2_url(payload["checkpoint_url"]) if payload.get("checkpoint_url") else None
         options = payload.get("options", {})
         benchmark = options.get("annotated_frames") or options.get("precision") == "fp32"
         if benchmark and os.getenv("SUNU_BENCHMARK") != "1":
@@ -121,7 +143,33 @@ def handler(job: dict) -> dict:
                     return {"error": f"Assemblage 2 téléphones : {error}"}
                 options = {**options, "camera": "fixed"}
             output = root / "output"
-            result = analyze(source, output, options)
+            resumed = False
+            if checkpoint_get and options.get("resume"):
+                try:
+                    resumed = _fetch_checkpoint(client, checkpoint_get, output)
+                except (httpx.HTTPError, OSError, ValueError):
+                    resumed = False  # point de reprise illisible : on repart de zéro
+            # Budget de détection : au-delà, pause propre et reprise par une nouvelle tâche,
+            # plutôt qu'un arrêt brutal par RunPod qui perd tout (#634, 09/12/2026).
+            budget = float(options.get("time_budget_s") or 0)
+            deadline = start + budget if budget > 0 else None
+            push = None
+            if CHECKPOINT in urls:
+                def push(path: Path) -> None:
+                    _push_checkpoint(client, urls[CHECKPOINT], path)
+            from eav.detect_worker import DetectionPaused
+
+            try:
+                result = analyze(source, output, options, deadline=deadline, on_checkpoint=push)
+            except DetectionPaused as pause:
+                if push is None:
+                    return {"error": "Budget de temps atteint sans point de reprise"}
+                push(pause.checkpoint)
+                return {"partial": True, "resumed": resumed,
+                        "progress": {"last_frame": pause.last_index, "total_frames": pause.total_frames,
+                                     "ratio": round(pause.last_index / max(1, pause.total_frames), 4)},
+                        "transfer": {"source_bytes": received, "download_s": downloaded - start,
+                                     "analysis_s": monotonic() - downloaded}}
             if stitch_report:
                 import json
 
@@ -141,7 +189,7 @@ def handler(job: dict) -> dict:
                                           headers={"Content-Length": str((output / name).stat().st_size)})
                     response.raise_for_status()
                 uploaded.append(name)
-            return {"artifacts": uploaded, "summary": result, "transfer": {
+            return {"artifacts": uploaded, "summary": result, "resumed": resumed, "transfer": {
                 "source_bytes": received, "download_s": downloaded - start,
                 "upload_s": monotonic() - analyzed,
             }}
