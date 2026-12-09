@@ -1,5 +1,6 @@
 import { FramingAssistant, FramingOverlay } from '../components/capture/FramingAssistant'
 import { SyncSignal } from '../components/capture/SyncSignal'
+import { DuoLink } from '../components/capture/DuoLink'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { CaptureProfileQuestion } from '../components/CaptureProfileQuestion'
@@ -544,6 +545,13 @@ export default function Record() {
                   </button>
                 )}
               </div>
+              {duoSlot && (
+                <DuoLink matchId={matchId} slot={duoSlot} videoRef={videoRef} active={previewing || capturing} recording={capturing}
+                  onRemote={(action) => {
+                    if (action === 'start' && !capturing) void start()
+                    if (action === 'stop' && capturing) void stop()
+                  }} />
+              )}
               {!capturing && !paused && <FramingAssistant duo={Boolean(duoSlot)} />}
               {capturing && duoSlot && <SyncSignal />}
               <div className="flex items-center justify-between">
