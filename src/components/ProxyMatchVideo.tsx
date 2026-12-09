@@ -47,11 +47,11 @@ export function ProxyMatchVideo({ matchId, recordingId, proxyUri, rawUri, fallba
 
   if (unavailable) return (
     <>
-      <p className="text-sm text-white/60">L’aperçu est temporairement indisponible.</p>
+      <p className="text-sm text-ink/60">L’aperçu est temporairement indisponible.</p>
       {fallback}
     </>
   )
-  if (!source) return <p className="text-sm text-white/60">Chargement de l’aperçu…</p>
+  if (!source) return <p className="text-sm text-ink/60">Chargement de l’aperçu…</p>
 
   return (
     <section className="space-y-2">
@@ -66,7 +66,7 @@ export function ProxyMatchVideo({ matchId, recordingId, proxyUri, rawUri, fallba
       />
       {markers.length > 0 && (
         <>
-          <p className="text-sm text-white/70">Pics sonores détectés</p>
+          <p className="text-sm text-ink/70">Pics sonores détectés</p>
           <div className="flex flex-wrap gap-2">
             {markers.map((time) => (
               <button

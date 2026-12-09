@@ -185,7 +185,7 @@ export function ShareMatchCard(props: ShareMatchCardProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-semibold">Partager la fiche & Carte WhatsApp</h2>
-          <p className="text-xs text-white/60">
+          <p className="text-xs text-ink/60">
             Génère une carte image locale avec les chiffres mesurés (zéro conso data serveur).
           </p>
         </div>
@@ -210,7 +210,7 @@ export function ShareMatchCard(props: ShareMatchCardProps) {
         </a>
       </div>
 
-      {status && <p role="status" className="text-xs text-emerald-300">{status}</p>}
+      {status && <p role="status" className="text-xs text-ok">{status}</p>}
     </section>
   )
 }

@@ -317,7 +317,7 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
             key={value} type="button" disabled={saving}
             onClick={() => switchStrategy(value)}
             className={`rounded-xl border px-3 py-2 text-sm disabled:opacity-40 ${
-              strategy === value ? 'border-brand bg-brand/10 text-white' : 'border-line text-white/70'
+              strategy === value ? 'border-brand bg-brand/10 text-ink' : 'border-line text-ink/70'
             }`}
           >
             {label}
@@ -326,21 +326,21 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
       </div>
 
       {strategy === 'polygon' && (
-        <p className="text-sm text-white/60">
+        <p className="text-sm text-ink/60">
           Touche les coins de l’aire de jeu visible ({MIN_POLYGON_POINTS} points ou plus), dans
           n’importe quel ordre — le contour est remis en ordre automatiquement. Seules les
           personnes dont les pieds sont dans ce contour seront comptées.
         </p>
       )}
       {strategy === 'far_line' && (
-        <p className="text-sm text-white/60">
+        <p className="text-sm text-ink/60">
           Trace la ligne du fond du terrain ({MIN_LINE_POINTS} points ou plus, de gauche à
           droite ou non — l’ordre est corrigé automatiquement). Les personnes au-delà de cette
           ligne ne seront pas comptées.
         </p>
       )}
       {strategy === 'none' && (
-        <p className="text-sm text-white/60">
+        <p className="text-sm text-ink/60">
           Terrain fermé (city, futsal) : personne ne se tient hors du jeu à l’image, il n’y a
           rien à tracer. Toute personne visible sera comptée.
         </p>
@@ -355,7 +355,7 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
             <button
               key={label} type="button" disabled={loading || saving}
               onClick={() => { void captureAt(fraction) }}
-              className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
+              className="rounded-xl border border-line px-3 py-2 text-sm text-ink/70 disabled:opacity-40"
             >
               {label}
               {durationMs > 0 && referenceMs === Math.round((durationMs * fraction)) ? ' ✓' : ''}
@@ -363,20 +363,20 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
           ))}
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-ok">
           <span>Caméra panoramique / fixe détectée : 1 seule délimitation suffit pour tout le match.</span>
           <button
             type="button"
             onClick={() => setForceMultiInstants(true)}
-            className="text-white/70 underline hover:text-white"
+            className="text-ink/70 underline hover:text-ink"
           >
             La caméra bouge ? (Début / Milieu / Fin)
           </button>
         </div>
       )}
 
-      {error && <p className="text-sm text-red-300">{error}</p>}
-      {loading && <p className="text-sm text-white/50">Chargement de l’image de référence…</p>}
+      {error && <p className="text-sm text-bad">{error}</p>}
+      {loading && <p className="text-sm text-ink/50">Chargement de l’image de référence…</p>}
 
       {frameUrl && strategy !== 'none' && (
         <div className="space-y-2">
@@ -451,7 +451,7 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
               </svg>
             </div>
           </div>
-          <div className="flex flex-wrap gap-3 text-xs text-white/70">
+          <div className="flex flex-wrap gap-3 text-xs text-ink/70">
             <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-green-400" />Zone / Ligne de jeu (#1..N glissables)</span>
             <span className="inline-flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-sky-400" />Limites latérales</span>
           </div>
@@ -464,7 +464,7 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
             type="button"
             onClick={() => (sideDraft !== null ? setSideDraft((p) => (p ? removeLastPoint(p) : p)) : setPoints((p) => removeLastPoint(p)))}
             disabled={(sideDraft !== null ? sideDraft.length === 0 : points.length === 0) || saving}
-            className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
+            className="rounded-xl border border-line px-3 py-2 text-sm text-ink/70 disabled:opacity-40"
           >
             Annuler le dernier point
           </button>
@@ -472,7 +472,7 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
             type="button"
             onClick={() => (sideDraft !== null ? setSideDraft([]) : setPoints(clearPoints()))}
             disabled={(sideDraft !== null ? sideDraft.length === 0 : points.length === 0) || saving}
-            className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
+            className="rounded-xl border border-line px-3 py-2 text-sm text-ink/70 disabled:opacity-40"
           >
             Effacer
           </button>
@@ -492,7 +492,7 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
             <button
               type="button" disabled={saving} onClick={() => setMatchSide('below')}
               className={`rounded-xl border px-3 py-2 text-sm disabled:opacity-40 ${
-                matchSide === 'below' ? 'border-brand bg-brand/10 text-white' : 'border-line text-white/70'
+                matchSide === 'below' ? 'border-brand bg-brand/10 text-ink' : 'border-line text-ink/70'
               }`}
             >
               Le match est sous la ligne (côté caméra)
@@ -500,24 +500,24 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
             <button
               type="button" disabled={saving} onClick={() => setMatchSide('above')}
               className={`rounded-xl border px-3 py-2 text-sm disabled:opacity-40 ${
-                matchSide === 'above' ? 'border-brand bg-brand/10 text-white' : 'border-line text-white/70'
+                matchSide === 'above' ? 'border-brand bg-brand/10 text-ink' : 'border-line text-ink/70'
               }`}
             >
               Le match est au-dessus de la ligne
             </button>
           </div>
-          <label className="flex items-center gap-2 text-sm text-white/70">
+          <label className="flex items-center gap-2 text-sm text-ink/70">
             <input type="checkbox" checked={snap} disabled={saving} onChange={(e) => setSnap(e.target.checked)} />
             Raccrocher automatiquement à la ligne blanche (décocher si le terrain n’en a pas)
           </label>
           <div className="flex flex-wrap items-center gap-2">
             {sideLines.map((line, i) => (
-              <span key={i} className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm text-white/70">
+              <span key={i} className="inline-flex items-center gap-2 rounded-xl border border-line px-3 py-2 text-sm text-ink/70">
                 Limite latérale {i + 1} (match à {line.side === 'left' ? 'gauche' : 'droite'})
                 <button
                   type="button" aria-label={`Retirer la limite latérale ${i + 1}`}
                   disabled={saving} onClick={() => setSideLines((prev) => prev.filter((_, j) => j !== i))}
-                  className="text-white/50 underline underline-offset-2 disabled:opacity-40"
+                  className="text-ink/50 underline underline-offset-2 disabled:opacity-40"
                 >
                   retirer
                 </button>
@@ -526,7 +526,7 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
             {sideDraft === null && sideLines.length < 2 && (
               <button
                 type="button" disabled={saving} onClick={() => setSideDraft([])}
-                className="rounded-xl border border-line px-3 py-2 text-sm text-white/70 disabled:opacity-40"
+                className="rounded-xl border border-line px-3 py-2 text-sm text-ink/70 disabled:opacity-40"
               >
                 Ajouter une limite latérale (facultatif)
               </button>
@@ -536,13 +536,13 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
                 <button
                   type="button" onClick={finishSideLine}
                   disabled={!canValidateLine(sideDraft)}
-                  className="rounded-xl border border-sky-400 px-3 py-2 text-sm text-sky-200 disabled:opacity-40"
+                  className="rounded-xl border border-sky-400 px-3 py-2 text-sm text-info disabled:opacity-40"
                 >
                   Terminer cette limite ({sideDraft.length} point{sideDraft.length > 1 ? 's' : ''})
                 </button>
                 <button
                   type="button" onClick={() => setSideDraft(null)}
-                  className="rounded-xl border border-line px-3 py-2 text-sm text-white/70"
+                  className="rounded-xl border border-line px-3 py-2 text-sm text-ink/70"
                 >
                   Annuler cette limite
                 </button>
@@ -562,7 +562,7 @@ export function PitchCalibration({ matchId, recordingId, proxyUri, rawUri, captu
         </button>
       )}
 
-      <button type="button" onClick={onCancel} className="w-full text-center text-sm text-white/50 underline underline-offset-2">
+      <button type="button" onClick={onCancel} className="w-full text-center text-sm text-ink/50 underline underline-offset-2">
         Annuler
       </button>
     </section>

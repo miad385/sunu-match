@@ -36,7 +36,7 @@ export function PageHeader({
           {backTo ? (
             <Link
               to={backTo}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-white/80 transition hover:border-white/30 hover:text-white"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink/80 transition hover:border-ink/30 hover:text-ink"
             >
               <span aria-hidden>←</span>
               <span>{backLabel}</span>
@@ -45,21 +45,21 @@ export function PageHeader({
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-white/80 transition hover:border-white/30 hover:text-white"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink/80 transition hover:border-ink/30 hover:text-ink"
             >
               <span aria-hidden>←</span>
               <span>{backLabel}</span>
             </button>
           )}
           {crumbs && crumbs.length > 0 && (
-            <nav aria-label="Fil d'Ariane" className="hidden min-w-0 items-center gap-1.5 text-xs text-white/50 sm:flex">
+            <nav aria-label="Fil d'Ariane" className="hidden min-w-0 items-center gap-1.5 text-xs text-ink/50 sm:flex">
               {crumbs.map((c, idx) => (
                 <span key={`${c.label}-${idx}`} className="flex items-center gap-1.5 truncate">
                   {idx > 0 && <span aria-hidden>›</span>}
                   {c.to ? (
-                    <Link to={c.to} className="truncate hover:text-white">{c.label}</Link>
+                    <Link to={c.to} className="truncate hover:text-ink">{c.label}</Link>
                   ) : (
-                    <span className="truncate text-white/75">{c.label}</span>
+                    <span className="truncate text-ink/75">{c.label}</span>
                   )}
                 </span>
               ))}
@@ -70,8 +70,8 @@ export function PageHeader({
       </div>
       {(title || subtitle) && (
         <div>
-          {title && <h1 className="text-2xl font-bold tracking-tight text-white">{title}</h1>}
-          {subtitle && <p className="mt-0.5 text-sm text-white/65">{subtitle}</p>}
+          {title && <h1 className="text-2xl font-bold tracking-tight text-ink">{title}</h1>}
+          {subtitle && <p className="mt-0.5 text-sm text-ink/65">{subtitle}</p>}
         </div>
       )}
     </div>

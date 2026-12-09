@@ -56,7 +56,7 @@ export default function RolePreview({ customRoles = [] }: { customRoles?: Previe
     <section className="space-y-4" aria-labelledby="preview-title">
       <div>
         <h2 id="preview-title" className="text-xl font-bold">Aperçu des rôles</h2>
-        <p className="mt-1 text-sm text-white/70">Teste la navigation sur un match fictif. Le compte connecté conserve ses droits.</p>
+        <p className="mt-1 text-sm text-ink/70">Teste la navigation sur un match fictif. Le compte connecté conserve ses droits.</p>
       </div>
       <label className="label max-w-sm">Rôle à afficher
         <select className="input mt-1" value={role} onChange={(event) => {
@@ -70,7 +70,7 @@ export default function RolePreview({ customRoles = [] }: { customRoles?: Previe
       <div className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-lg font-semibold">{profile.title}</h3>
-          {planned && <p className="text-sm text-amber-200">Parcours prévu après l’Alpha</p>}
+          {planned && <p className="text-sm text-warn">Parcours prévu après l’Alpha</p>}
         </div>
         <nav aria-label="Navigation de démonstration" className="flex flex-wrap gap-2">
           {profile.options.map((option, index) => (
@@ -81,13 +81,13 @@ export default function RolePreview({ customRoles = [] }: { customRoles?: Previe
         </nav>
         <div className="rounded-lg border border-line p-4">
           <h4 className="font-semibold">{profile.options[tab] ?? profile.options[0]}</h4>
-          <p className="my-2 text-sm text-white/70">Rencontre de démonstration · Équipe A – Équipe B</p>
+          <p className="my-2 text-sm text-ink/70">Rencontre de démonstration · Équipe A – Équipe B</p>
           <button type="button" className="btn-ghost" onClick={() => setMessage(planned
             ? 'Aperçu du parcours futur. L’action reste en démonstration.'
             : 'Action de démonstration effectuée sur le match fictif.')}>
             {profile.actions[tab % profile.actions.length]}
           </button>
-          {message && <p role="status" className="mt-2 text-sm text-white/75">{message}</p>}
+          {message && <p role="status" className="mt-2 text-sm text-ink/75">{message}</p>}
         </div>
       </div>
     </section>
