@@ -22,3 +22,6 @@ supabase/.temp/
 scripts/.e2e-c7.json
 scripts/.e2e-c8.json
 .tmp/
+
+# Vidéo explicative animée (aucune personne réelle) : versionnée par exception.
+!public/media/mode-2-telephones.mp4

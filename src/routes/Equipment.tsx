@@ -97,6 +97,13 @@ export default function Equipment() {
         </p>
       </header>
 
+      <figure className="sm-enter overflow-hidden rounded-2xl border border-line bg-black">
+        <video src="/media/mode-2-telephones.mp4" poster="/media/mode-2-telephones.jpg" controls playsInline preload="none" className="aspect-video w-full">
+          Le mode 2 téléphones en 50 secondes.
+        </video>
+        <figcaption className="sr-only">Vidéo : le mode 2 téléphones en 50 secondes (mât, cadrage guidé, signal de synchro, résultat).</figcaption>
+      </figure>
+
       <section className="sm-enter grid gap-5 lg:grid-cols-[minmax(0,360px)_1fr]" aria-label="Calculateur">
         <form className="card space-y-4" onSubmit={(e) => e.preventDefault()}>
           <div>
