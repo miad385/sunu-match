@@ -9,7 +9,8 @@
 - **Thème clair** : `<body>` était forcé en blanc, et des onglets inactifs / puces sur fond translucide restaient en blanc : corrigés (≈30 fichiers).
 - **Vidéos de démo** : déjà en ligne, embarquées par chaque déploiement Netlify fait depuis ce dépôt (les mp4 sont dans le dossier de travail, hors Git). Le dépôt dans le bucket reste utile pour un déploiement depuis un autre poste ; non fait (récupérer la clé de service via le tableau de bord a été refusé par le garde-fou, à juste titre).
 - **Déployé** (deploy 6b18b263). Tests : vitest 30 fichiers / 158.
-- **Reste** : 7D (vidéo explicative, tests terrain), afficher les événements de mouvement dans la fiche match, détection de mouvement aussi en mode 1 téléphone.
+- **7D** : vidéo explicative animée de 50 s (`public/media/mode-2-telephones.mp4`, source `docs/video/`, rendu Playwright + ffmpeg), intégrée en tête de `/materiel` ; aucune personne réelle, aucun détail de la technique d'assemblage. Protocole de test terrain : `docs/etudes/protocole-test-terrain-2-telephones.md` (3 sessions : futsal, 7/8, 11).
+- **Reste** : mener les tests terrain (Miad), afficher les événements de mouvement dans la fiche match, détection de mouvement aussi en mode 1 téléphone.
 
 ## 09/12/2026 — Thèmes, coque par espace, écosystème (lots 6A à 6H, Claude)
 
