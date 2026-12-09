@@ -38,6 +38,9 @@ const Equipment = lazy(() => import('./routes/Equipment'))
 const MyStats = lazy(() => import('./routes/MyStats'))
 const Squad = lazy(() => import('./routes/Squad'))
 const PublicCompetition = lazy(() => import('./routes/PublicCompetition'))
+const ClubHome = lazy(() => import('./routes/ClubHome'))
+const RefereeHistory = lazy(() => import('./routes/RefereeHistory'))
+const FanHome = lazy(() => import('./routes/FanHome'))
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useApp()
@@ -242,6 +245,9 @@ export default function App() {
         <Route path="/mes-stats" element={<Protected><MyStats /></Protected>} />
         <Route path="/effectif" element={<Protected><Squad /></Protected>} />
         <Route path="/c/:slug" element={<PublicCompetition />} />
+        <Route path="/club" element={<Protected><ClubHome /></Protected>} />
+        <Route path="/arbitrage" element={<Protected><RefereeHistory /></Protected>} />
+        <Route path="/suivi" element={<Protected><FanHome /></Protected>} />
         <Route path="/login" element={<Login />} />
         <Route path="/complexes/nouveau" element={<Protected><VenueMap /></Protected>} />
         <Route path="/match/nouveau" element={<Protected offline><NewMatch /></Protected>} />
