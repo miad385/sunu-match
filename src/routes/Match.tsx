@@ -14,6 +14,7 @@ import {
 import { PageHeader } from '../components/PageHeader'
 import { MatchStepper } from '../components/MatchStepper'
 import { RefereePanel } from '../components/RefereePanel'
+import { RefereeDesignation } from '../components/ecosystem/RefereeDesignation'
 import { ShareMatchCard } from '../components/ShareMatchCard'
 import { checkRefereeAccess } from '../services/profileService'
 import { StatValue } from '../components/StatValue'
@@ -708,6 +709,8 @@ export default function MatchPage() {
           {scoreMsg && <p role="status" className="text-xs text-ok">{scoreMsg}</p>}
         </form>
       )}
+
+      {canWrite && <RefereeDesignation matchId={match.id} />}
 
       {(canWrite || isReferee) && (
         <RefereePanel

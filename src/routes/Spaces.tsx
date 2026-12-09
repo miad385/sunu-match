@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { InviteForm } from '../components/ecosystem/InviteForm'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
@@ -465,6 +466,7 @@ function TeamDashboard({ id }: { id: string }) {
           </ul>
         )}
       </Section>
+      <InviteForm kind="team" targetId={id} title="Inviter dans l’équipe" />
       <Section title="Matchs de l'équipe">
         {matches.length === 0 ? <Empty>Aucun match.</Empty> : (
           <ul className="space-y-1 text-sm">
@@ -629,6 +631,7 @@ function OrgDashboard({ id }: { id: string }) {
         )}
       </Section>
 
+      <InviteForm kind="org" targetId={id} title="Inviter dans le club" />
       <Section
         title="Équipes"
         action={<Link to="/inviter" className="min-h-[44px] rounded bg-pitch/20 px-3 py-1.5 text-sm text-pitch">Inviter</Link>}
