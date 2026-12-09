@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { useApp } from '../store'
 import { PERSONAS, personasOf } from '../lib/onboarding'
+import { ThemeSwitch } from '../components/ui/ThemeSwitch'
 import {
   fetchMyProfile,
   isMinorBirthYear,
@@ -62,8 +63,8 @@ export default function Profile() {
     return () => { active = false }
   }, [session])
 
-  if (!session) return <p className="text-white/50">Connecte-toi pour gérer ton profil.</p>
-  if (loading || !profile) return <p className="text-white/50">Chargement du profil…</p>
+  if (!session) return <p className="text-ink/50">Connecte-toi pour gérer ton profil.</p>
+  if (loading || !profile) return <p className="text-ink/50">Chargement du profil…</p>
 
   const isMinor = isMinorBirthYear(profile.birth_year)
   const patch = (next: Partial<MyProfile>) => setProfile((curr) => (curr ? { ...curr, ...next } : curr))
@@ -96,13 +97,22 @@ export default function Profile() {
         }
       />
 
+      {/* Apparence : clair, sombre ou automatique (lot 6A) */}
+      <section className="card flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-semibold">Apparence</h2>
+          <p className="text-sm text-ink/70">Automatique suit le réglage de ton téléphone.</p>
+        </div>
+        <ThemeSwitch />
+      </section>
+
       {/* Rôles choisis à l'inscription (gratuits, cumulables) */}
       <section className="card flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-semibold">Mes rôles</h2>
-          <p className="text-sm text-white/70">
+          <p className="text-sm text-ink/70">
             {myPersonas.length
-              ? PERSONAS.filter((p) => myPersonas.includes(p.id)).map((p) => `${p.icon} ${p.label}`).join(' · ')
+              ? PERSONAS.filter((p) => myPersonas.includes(p.id)).map((p) => p.label).join(' · ')
               : 'Aucun rôle choisi pour l’instant.'}
           </p>
         </div>
@@ -114,7 +124,7 @@ export default function Profile() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-xs uppercase tracking-wide text-pitch">Carte SUNU MATCH</div>
-            <h2 className="text-xl font-extrabold text-white">
+            <h2 className="text-xl font-extrabold text-ink">
               {profile.display_name || 'Joueur'}{' '}
               {profile.preferred_shirt_number ? (
                 <span className="text-pitch">#{profile.preferred_shirt_number}</span>
@@ -126,13 +136,13 @@ export default function Profile() {
               {profile.position || 'Joueur polyvalent'}
             </span>
             {profile.is_referee && (
-              <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
+              <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-warn">
                 {refereeLevelLabel(profile.referee_level)}
               </span>
             )}
           </div>
         </div>
-        <div className="flex flex-wrap gap-3 text-xs text-white/65">
+        <div className="flex flex-wrap gap-3 text-xs text-ink/65">
           {profile.city && <span>📍 {profile.city}</span>}
           {profile.preferred_foot && <span>⚽ Pied : {FOOT_LABELS[profile.preferred_foot]}</span>}
           <span>
@@ -256,8 +266,8 @@ export default function Profile() {
                 onChange={(e) => patch({ recruiter_opt_in: e.target.checked })}
               />
               <span>
-                <span className="font-semibold text-white">Ouvrir mes statistiques vérifiées aux recruteurs (Opt-in)</span>
-                <span className="mt-0.5 block text-xs text-white/60">
+                <span className="font-semibold text-ink">Ouvrir mes statistiques vérifiées aux recruteurs (Opt-in)</span>
+                <span className="mt-0.5 block text-xs text-ink/60">
                   {isMinor
                     ? 'Désactivé automatiquement pour les joueurs mineurs (protection CDP Sénégal / RGPD).'
                     : 'Par défaut, ton profil est strictement fermé. Active cette option si tu acceptes de recevoir des demandes traçables de clubs ou recruteurs.'}
@@ -272,7 +282,7 @@ export default function Profile() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-semibold">Rôle Arbitre officiel</h2>
-              <p className="text-xs text-white/60">
+              <p className="text-xs text-ink/60">
                 Active ce rôle pour être invité sur des matchs, consigner les cartons/fautes et valider le score officiel.
               </p>
             </div>
@@ -306,7 +316,7 @@ export default function Profile() {
         </button>
 
         {statusMsg && (
-          <p role="status" className={`text-sm ${statusMsg.ok ? 'text-emerald-300' : 'text-alert'}`}>
+          <p role="status" className={`text-sm ${statusMsg.ok ? 'text-ok' : 'text-alert'}`}>
             {statusMsg.text}
           </p>
         )}

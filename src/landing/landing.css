@@ -29,6 +29,36 @@
   --shadow-stage: 0 24px 64px -20px rgba(7, 13, 24, 0.32);
 }
 
+/* Lot 6A : vitrine en thème sombre (préférence ou téléphone). */
+:root[data-theme='dark'] .sunumatch-landing {
+  color-scheme: dark;
+  --background: #0a0f0d;
+  --foreground: #f1f5f3;
+  --surface: #121a16;
+  --surface-2: #1a251f;
+  --primary: #10b981;
+  --primary-foreground: #04120b;
+  --gold: #fbbf24;
+  --live: #f87171;
+  --neon: #34d399;
+  --card: #121a16;
+  --card-foreground: #f1f5f3;
+  --popover: #121a16;
+  --popover-foreground: #f1f5f3;
+  --secondary: #1a251f;
+  --secondary-foreground: #f1f5f3;
+  --muted: #1a251f;
+  --muted-foreground: #a3b3ab;
+  --accent: #1f2b24;
+  --accent-foreground: #f1f5f3;
+  --destructive: #f87171;
+  --destructive-foreground: #0a0f0d;
+  --border: #24332b;
+  --input: #2e4036;
+  --ring: #10b981;
+  --shadow-card: 0 12px 32px -12px rgba(0, 0, 0, 0.5);
+}
+
 html:has(.sunumatch-landing) {
   scroll-padding-top: 5rem;
 }

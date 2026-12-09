@@ -19,20 +19,19 @@ export interface PersonaInfo {
   id: Persona
   label: string
   hint: string
-  icon: string
 }
 
 /** Rôles proposés, dans l'ordre d'affichage. */
 export const PERSONAS: PersonaInfo[] = [
-  { id: 'player', label: 'Joueur ou joueuse', hint: 'Ta vidéo, tes stats, ton profil.', icon: '⚽' },
-  { id: 'coach', label: 'Coach', hint: 'Analyse les matchs et tes joueurs.', icon: '📋' },
-  { id: 'team_manager', label: 'Responsable d’équipe', hint: 'Organise ton équipe et ses matchs.', icon: '👥' },
-  { id: 'club', label: 'Dirigeant de club', hint: 'Plusieurs équipes, un seul espace.', icon: '🏟️' },
-  { id: 'organizer', label: 'Organisateur', hint: 'Tournois, navétanes, ligues.', icon: '🏆' },
-  { id: 'referee', label: 'Arbitre', hint: 'Fautes, cartons et score validé.', icon: '🟨' },
-  { id: 'camera', label: 'Filmeur', hint: 'Tu filmes les matchs d’une équipe.', icon: '🎥' },
-  { id: 'fan', label: 'Parent ou supporter', hint: 'Suis les matchs de tes proches.', icon: '📣' },
-  { id: 'recruiter', label: 'Recruteur', hint: 'Découvre des joueurs, avec leur accord.', icon: '🔎' },
+  { id: 'player', label: 'Joueur ou joueuse', hint: 'Ta vidéo, tes stats, ton profil.' },
+  { id: 'coach', label: 'Coach', hint: 'Analyse les matchs et tes joueurs.' },
+  { id: 'team_manager', label: 'Responsable d’équipe', hint: 'Organise ton équipe et ses matchs.' },
+  { id: 'club', label: 'Dirigeant de club', hint: 'Plusieurs équipes, un seul espace.' },
+  { id: 'organizer', label: 'Organisateur', hint: 'Tournois, navétanes, ligues.' },
+  { id: 'referee', label: 'Arbitre', hint: 'Fautes, cartons et score validé.' },
+  { id: 'camera', label: 'Filmeur', hint: 'Tu filmes les matchs d’une équipe.' },
+  { id: 'fan', label: 'Parent ou supporter', hint: 'Suis les matchs de tes proches.' },
+  { id: 'recruiter', label: 'Recruteur', hint: 'Découvre des joueurs, avec leur accord.' },
 ]
 
 const ALL = new Set<Persona>(PERSONAS.map((p) => p.id))

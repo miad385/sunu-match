@@ -10,6 +10,7 @@ import {
   type MyProfile, type PreferredFoot, type RefereeLevel,
 } from '../services/profileService'
 import { PLANS, formatAmount, planAmount } from '../landing/pricing'
+import { PersonaIcon } from '../components/ui/PersonaIcon'
 
 const STEPS = ['Bienvenue', 'Tes rôles', 'Ton profil', 'C’est prêt'] as const
 const PLAN_NAMES: Record<string, string> = {
@@ -59,7 +60,7 @@ export default function Welcome() {
   const minor = isMinorBirthYear(profile?.birth_year)
 
   if (!session) return null
-  if (!profile) return <p className="text-white/70">Chargement…</p>
+  if (!profile) return <p className="text-ink/70">Chargement…</p>
 
   const set = <K extends keyof MyProfile>(key: K, value: MyProfile[K]) => setProfile({ ...profile, [key]: value })
   const toggle = (p: Persona) => setPersonas((cur) => cleanPersonas(cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]))
@@ -129,11 +130,11 @@ export default function Welcome() {
     <div className="mx-auto max-w-2xl space-y-6 py-4">
       {/* Progression */}
       <div>
-        <div className="mb-2 flex items-center justify-between text-sm text-white/70">
+        <div className="mb-2 flex items-center justify-between text-sm text-ink/70">
           <span>Étape {step + 1} sur {STEPS.length} · {STEPS[step]}</span>
           {step < 3 && !editing && (
             <button type="button" onClick={() => void skip()} disabled={busy}
-              className="min-h-[44px] px-2 underline underline-offset-4 hover:text-white">
+              className="min-h-[44px] px-2 underline underline-offset-4 hover:text-ink">
               Plus tard
             </button>
           )}
@@ -148,15 +149,15 @@ export default function Welcome() {
       {step === 0 && (
         <section className="space-y-4">
           <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">Bienvenue sur SUNU MATCH</h1>
-          <p className="text-white/80">En 1 minute, on prépare ton espace : tes rôles, ton profil, et ton premier match.</p>
+          <p className="text-ink/80">En 1 minute, on prépare ton espace : tes rôles, ton profil, et ton premier match.</p>
           <label className="block">
             <span className="text-sm font-medium">Ton nom affiché</span>
             <input className="input mt-1 min-h-[44px]" value={profile.display_name} autoComplete="name"
               onChange={(e) => set('display_name', e.target.value)} placeholder="Ex. Moussa Diop" />
-            {profile.display_name.trim().length < 2 && <span className="mt-1 block text-sm text-white/70">2 caractères minimum.</span>}
+            {profile.display_name.trim().length < 2 && <span className="mt-1 block text-sm text-ink/70">2 caractères minimum.</span>}
           </label>
           <label className="block">
-            <span className="text-sm font-medium">Ta ville <span className="text-white/70">(facultatif)</span></span>
+            <span className="text-sm font-medium">Ta ville <span className="text-ink/70">(facultatif)</span></span>
             <input className="input mt-1 min-h-[44px]" value={profile.city ?? ''} autoComplete="address-level2"
               onChange={(e) => set('city', e.target.value)} placeholder="Ex. Dakar, Pikine, Thiès" />
           </label>
@@ -166,7 +167,7 @@ export default function Welcome() {
       {step === 1 && (
         <section className="space-y-4">
           <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">Tu es…</h1>
-          <p className="text-white/80">Choisis un ou plusieurs rôles. Ils sont gratuits et modifiables à tout moment dans ton profil.</p>
+          <p className="text-ink/80">Choisis un ou plusieurs rôles. Ils sont gratuits et modifiables à tout moment dans ton profil.</p>
           <div role="group" aria-label="Rôles" className="grid gap-2 sm:grid-cols-2">
             {PERSONAS.map((p) => {
               const on = personas.includes(p.id)
@@ -175,10 +176,12 @@ export default function Welcome() {
                   className={`flex min-h-[64px] items-center gap-3 rounded-xl border p-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pitch ${
                     on ? 'border-pitch bg-pitch/15' : 'border-line bg-card hover:border-pitch/60'
                   }`}>
-                  <span aria-hidden="true" className="text-2xl">{p.icon}</span>
+                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${on ? 'bg-pitch text-white' : 'bg-night text-ink/80'}`}>
+                    <PersonaIcon persona={p.id} />
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-semibold text-white">{p.label}</span>
-                    <span className="block text-sm text-white/70">{p.hint}</span>
+                    <span className="block font-semibold text-ink">{p.label}</span>
+                    <span className="block text-sm text-ink/70">{p.hint}</span>
                   </span>
                   <span aria-hidden="true" className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border text-sm ${on ? 'border-pitch bg-pitch text-white' : 'border-white/30'}`}>
                     {on ? '✓' : ''}
@@ -187,7 +190,7 @@ export default function Welcome() {
               )
             })}
           </div>
-          <p role="status" className="text-sm text-white/70">
+          <p role="status" className="text-sm text-ink/70">
             {personas.length === 0 ? 'Choisis au moins un rôle pour continuer.' : `${personas.length} rôle${personas.length > 1 ? 's' : ''} choisi${personas.length > 1 ? 's' : ''}.`}
           </p>
         </section>
@@ -196,11 +199,11 @@ export default function Welcome() {
       {step === 2 && (
         <section className="space-y-5">
           <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">Ton profil</h1>
-          {sections.length === 0 && <p className="text-white/80">Rien de plus à remplir pour tes rôles. Tu peux continuer.</p>}
+          {sections.length === 0 && <p className="text-ink/80">Rien de plus à remplir pour tes rôles. Tu peux continuer.</p>}
 
           {sections.includes('player') && (
             <fieldset className="card space-y-3">
-              <legend className="px-1 font-semibold">⚽ Joueur</legend>
+              <legend className="px-1 font-semibold">Joueur</legend>
               <label className="block">
                 <span className="text-sm font-medium">Poste</span>
                 <select className="input mt-1 min-h-[44px]" value={profile.position ?? ''} onChange={(e) => set('position', e.target.value || null)}>
@@ -221,7 +224,7 @@ export default function Welcome() {
                 </div>
               </div>
               <label className="block">
-                <span className="text-sm font-medium">Année de naissance <span className="text-white/70">(facultatif)</span></span>
+                <span className="text-sm font-medium">Année de naissance <span className="text-ink/70">(facultatif)</span></span>
                 <input className="input mt-1 min-h-[44px]" inputMode="numeric" value={birthText}
                   onChange={(e) => {
                     const v = e.target.value.replace(/\D/g, '').slice(0, 4)
@@ -236,7 +239,7 @@ export default function Welcome() {
 
           {sections.includes('referee') && (
             <fieldset className="card space-y-3">
-              <legend className="px-1 font-semibold">🟨 Arbitre</legend>
+              <legend className="px-1 font-semibold">Arbitre</legend>
               <label className="block">
                 <span className="text-sm font-medium">Niveau</span>
                 <select className="input mt-1 min-h-[44px]" value={profile.referee_level ?? 'amateur'}
@@ -244,31 +247,31 @@ export default function Welcome() {
                   {REFEREE_LEVEL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </label>
-              <p className="text-sm text-white/70">Les organisateurs pourront t’inviter : tu saisiras fautes et cartons depuis ton téléphone.</p>
+              <p className="text-sm text-ink/70">Les organisateurs pourront t’inviter : tu saisiras fautes et cartons depuis ton téléphone.</p>
             </fieldset>
           )}
 
           {sections.includes('team') && (
             <fieldset className="card space-y-3">
-              <legend className="px-1 font-semibold">👥 Ton équipe</legend>
+              <legend className="px-1 font-semibold">Ton équipe</legend>
               <label className="block">
-                <span className="text-sm font-medium">Nom de l’équipe <span className="text-white/70">(facultatif)</span></span>
+                <span className="text-sm font-medium">Nom de l’équipe <span className="text-ink/70">(facultatif)</span></span>
                 <input className="input mt-1 min-h-[44px]" value={teamName} onChange={(e) => setTeamName(e.target.value)}
                   placeholder="Ex. ASC Jaraaf U17" />
               </label>
-              <p className="text-sm text-white/70">On la crée pour toi ; tu pourras inviter tes joueurs ensuite.</p>
+              <p className="text-sm text-ink/70">On la crée pour toi ; tu pourras inviter tes joueurs ensuite.</p>
             </fieldset>
           )}
 
           {sections.includes('competition') && (
             <fieldset className="card space-y-3">
-              <legend className="px-1 font-semibold">🏆 Ta compétition</legend>
+              <legend className="px-1 font-semibold">Ta compétition</legend>
               <label className="block">
-                <span className="text-sm font-medium">Nom du tournoi ou de la ligue <span className="text-white/70">(facultatif)</span></span>
+                <span className="text-sm font-medium">Nom du tournoi ou de la ligue <span className="text-ink/70">(facultatif)</span></span>
                 <input className="input mt-1 min-h-[44px]" value={compName} onChange={(e) => setCompName(e.target.value)}
                   placeholder="Ex. Navétanes Pikine 2027" />
               </label>
-              <p className="text-sm text-white/70">Ensuite : inscris les équipes, le calendrier se génère tout seul.</p>
+              <p className="text-sm text-ink/70">Ensuite : inscris les équipes, le calendrier se génère tout seul.</p>
             </fieldset>
           )}
         </section>
@@ -278,13 +281,13 @@ export default function Welcome() {
         <section className="space-y-5">
           <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">C’est prêt, {profile.display_name.split(' ')[0]} !</h1>
           {created.length > 0 && (
-            <ul className="space-y-1 text-emerald-300">{created.map((c) => <li key={c}>✓ {c}</li>)}</ul>
+            <ul className="space-y-1 text-ok">{created.map((c) => <li key={c}>✓ {c}</li>)}</ul>
           )}
           <div className="card space-y-2 border-pitch/40">
-            <p className="text-sm text-white/70">Offre conseillée pour toi</p>
-            <p className="text-xl font-bold">{PLAN_NAMES[plan.plan]} <span className="text-base font-semibold text-white/80">· {priceLabel}</span></p>
-            <p className="text-white/80">{plan.why}</p>
-            <p className="text-sm text-white/70">Pendant l’alpha privée, aucun paiement n’est demandé. Tes rôles sont gratuits et cumulables.</p>
+            <p className="text-sm text-ink/70">Offre conseillée pour toi</p>
+            <p className="text-xl font-bold">{PLAN_NAMES[plan.plan]} <span className="text-base font-semibold text-ink/80">· {priceLabel}</span></p>
+            <p className="text-ink/80">{plan.why}</p>
+            <p className="text-sm text-ink/70">Pendant l’alpha privée, aucun paiement n’est demandé. Tes rôles sont gratuits et cumulables.</p>
             <Link to="/tarifs" className="inline-flex min-h-[44px] items-center text-sm underline underline-offset-4">Voir toutes les offres</Link>
           </div>
           <div className="space-y-2">

@@ -2,28 +2,67 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Lot 6A : thèmes. Sombre par défaut (stade, soirée), clair sur demande ou selon le
+   téléphone (data-theme posé par src/lib/theme.ts avant le premier affichage). */
+:root {
+  color-scheme: dark;
+  --sm-night: 10 15 13;
+  --sm-card: 18 26 22;
+  --sm-line: 31 43 36;
+  --sm-ink: 255 255 255;
+  --sm-ok: 110 231 183;
+  --sm-warn: 252 211 77;
+  --sm-bad: 252 165 165;
+  --sm-info: 125 211 252;
+  --sm-teranga: 242 176 30;
+  --sm-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --sm-ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --sm-night: 244 246 245;
+  --sm-card: 255 255 255;
+  --sm-line: 222 228 225;
+  --sm-ink: 12 20 16;
+  --sm-ok: 4 120 87;
+  --sm-warn: 146 84 0;
+  --sm-bad: 185 28 28;
+  --sm-info: 3 105 161;
+  --sm-teranga: 161 98 7;
+}
+
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
-  body { @apply bg-night text-white antialiased; }
+  body { @apply bg-night text-ink antialiased; transition: background-color 200ms var(--sm-ease-out), color 200ms var(--sm-ease-out); }
   /* Cibles tactiles : 44 px minimum, on travaille au pouce au bord d'un terrain. */
   button, a[role='button'] { @apply min-h-[44px]; }
+  :focus-visible { outline: 2px solid #0b7a3b; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
 }
 
 @layer components {
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold transition active:scale-[0.98] disabled:opacity-40; }
   .btn-primary { @apply btn bg-pitch text-white; }
-  .btn-ghost { @apply btn border border-line bg-card text-white; }
+  .btn-ghost { @apply btn border border-line bg-card text-ink; }
   .btn-danger { @apply btn bg-alert text-white; }
   .card { @apply rounded-2xl border border-line bg-card p-4; }
-  .label { @apply mb-1 block text-sm text-white/60; }
-  .input { @apply w-full rounded-xl border border-line bg-night px-4 py-3 text-white outline-none focus:border-pitch; }
+  .label { @apply mb-1 block text-sm text-ink/70; }
+  .input { @apply w-full rounded-xl border border-line bg-night px-4 py-3 text-ink outline-none focus:border-pitch; }
+  /* Apparition douce des écrans et cartes (coupée si moins de mouvement). */
+  .sm-enter { animation: sm-enter 320ms var(--sm-ease-out) both; }
+}
+
+@keyframes sm-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
 }
 
 /* C12 : rapport de match imprimable (fond blanc, cartes sans ombre, pas de navigation). */
 @media print {
   body { background: #fff !important; color: #111 !important; }
-  header, .print\:hidden { display: none !important; }
+  header, nav, aside, .print\:hidden { display: none !important; }
   .report .card { background: #fff !important; border-color: #ccc !important; break-inside: avoid; color: #111 !important; }
-  .report .text-white\/50, .report .text-white\/55, .report .text-white\/60, .report .text-white\/70 { color: #444 !important; }
+  .report [class*='text-ink'] { color: #222 !important; }
 }
-
