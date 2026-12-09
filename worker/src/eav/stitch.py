@@ -30,6 +30,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .motion import MotionWatch, beep_offset
+
 AUDIO_RATE = 8000
 
 
@@ -180,6 +182,21 @@ def audio_offset(a: np.ndarray, b: np.ndarray, rate: int = AUDIO_RATE, max_shift
     return float(lags[i]) / rate, conf
 
 
+def sync_offset(a: np.ndarray, b: np.ndarray, rate: int = AUDIO_RATE) -> tuple[float, float]:
+    """Synchro des deux vidéos : signal de l'app (bips) s'il est entendu, sinon bruit ambiant.
+
+    Les bips donnent un calage à ~20 ms près ; la corrélation affine au centième si elle
+    tombe au même endroit. Sinon le bip fait foi (la corrélation s'est trompée de pic).
+    """
+    corr = audio_offset(a, b, rate)
+    beep = beep_offset(a, b, rate)
+    if beep is None:
+        return corr
+    if abs(corr[0] - beep[0]) <= 0.1:
+        return corr[0], max(corr[1], beep[1])
+    return beep
+
+
 # ---------------------------------------------------------------------------
 # 2. Calibration du duo
 # ---------------------------------------------------------------------------
@@ -249,7 +266,7 @@ def calibrate(
     """Estime synchro, ordre gauche/droite et géométrie du duo à partir des deux vidéos."""
     ia, ib = probe(video_a), probe(video_b)
     if offset is None:
-        offset = audio_offset(read_audio(video_a), read_audio(video_b))
+        offset = sync_offset(read_audio(video_a), read_audio(video_b))
     off, sync_conf = offset
     sa, sb = _work_size(ia, work_h), _work_size(ib, work_h)
     # Instants communs aux deux vidéos (temps de A).
@@ -521,6 +538,7 @@ def render_panorama(
     max_width: int = 3840,
     duration: float | None = None,
     on_progress=None,
+    stabilize: bool = True,
 ) -> dict:
     """Écrit la vidéo panoramique ; renvoie taille, nombre d'images et durée."""
     comp = Compositor(rig)
@@ -531,7 +549,10 @@ def render_panorama(
     common = min(infos[0]["duration"] - starts[0], infos[1]["duration"] - starts[1])
     if duration:
         common = min(common, duration)
-    readers = [FrameReader(paths[i], starts[i], tuple(rig.work_size[rig.order.index(i)]), fps) for i in range(2)]
+    sizes = [tuple(rig.work_size[rig.order.index(i)]) for i in range(2)]
+    readers = [FrameReader(paths[i], starts[i], sizes[i], fps) for i in range(2)]
+    # Lot 7C : chaque téléphone est surveillé ; s'il bouge, son image est recalée.
+    watches = [MotionWatch(size=sizes[i], fps=fps) for i in range(2)] if stabilize else None
     _, _, cw, ch = rig.crop
     scale = min(1.0, max_width / cw)
     out_w, out_h = int(cw * scale) // 2 * 2, int(ch * scale) // 2 * 2
@@ -543,6 +564,8 @@ def render_panorama(
             fr = [r.read() for r in readers]
             if fr[0] is None or fr[1] is None:
                 break
+            if watches:
+                fr = [watches[i].correct(fr[i], n / fps) for i in range(2)]
             left, right = fr[rig.order[0]], fr[rig.order[1]]
             pano = comp.compose(left, right)
             if scale < 1.0:
@@ -557,7 +580,10 @@ def render_panorama(
         for r in readers:
             r.close()
         writer.close()
-    return {"width": out_w, "height": out_h, "frames": n, "fps": fps, "duration": n / fps}
+    out = {"width": out_w, "height": out_h, "frames": n, "fps": fps, "duration": n / fps}
+    if watches:
+        out["motion"] = [w.summary() for w in watches]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -660,6 +686,7 @@ def stitch_pair(video_a: str | Path, video_b: str | Path, out_dir: str | Path, f
         "sync": {"offset_s": round(rig.offset_s, 3), "confidence": round(rig.sync_confidence, 2), "source": "auto"},
         "rig": {"order": rig.order, "inliers": rig.inliers, "confidence": round(rig.confidence, 2),
                 "focal": [round(f, 1) for f in rig.focal]},
+        "motion": pano.get("motion", []),
     }
     if follow:
         fol = render_follow(out / "panorama.mp4", out / "suivi.mp4")

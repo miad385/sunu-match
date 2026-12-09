@@ -33,3 +33,9 @@ Le panoramique est ensuite une vidéo « caméra fixe » ordinaire pour toute la
 - À faire : téléversement de deux vidéos dans « Nouveau match », tâche `stitch` dans le
   worker RunPod, affichage des confiances (synchro, recouvrement), recalibration si un
   téléphone bouge (contrôle périodique des points communs).
+
+## Complément (09/12/2026) — lots 7A à 7C
+
+- **Placement** : `src/lib/placement.ts` porte le modèle sténopé de l'étude (`docs/etudes/placement_2_telephones*.py`), vérifié par tests contre ses résultats. Page `/materiel` et assistant de cadrage de l'écran « Filmer » (cible d'inclinaison, niveau à bulle, repères).
+- **Appairage** : pas de jumelage radio ni d'horloge partagée (choix différent des systèmes à boîtier) : chaque téléphone rejoint le même match et choisit sa moitié (`duo:1` / `duo:2`) ; la synchro se fait après coup. L'app peut émettre un **signal de synchro** (3 bips 2 kHz + flashs, période 0,5 s) : `motion.find_beeps` le retrouve dans chaque piste ; la corrélation du bruit ambiant affine si elle concorde, sinon le bip fait foi.
+- **Mouvement** : `motion.MotionWatch` contrôle chaque téléphone toutes les 2 s (ORB + RANSAC sur le décor fixe, image d'analyse 480 px). Au-delà de 0,4 % de largeur de déplacement, l'image est recalée vers la référence par homographie avant l'assemblage ; retour en place et perte de repères sont journalisés (`panorama.motion` dans le rapport).
