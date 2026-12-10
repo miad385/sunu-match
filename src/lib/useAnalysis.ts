@@ -14,13 +14,17 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
   const [meta, setMeta] = useState<AnalysisMeta | null>(null)
   const [tick, setTick] = useState(0)
   const slices = useRef(new Map<number, TimelineRow[]>())
-  const pending = useRef(new Set<number>())
+  const pending = useRef(new Map<number, Promise<void>>())
+  const failures = useRef(new Set<number>())
   const prefix = `${matchId}/${recordingId}/analyse`
 
   useEffect(() => {
     let active = true
     slices.current = new Map()
-    pending.current = new Set()
+    pending.current = new Map()
+    failures.current = new Set()
+    setMeta(null)
+    setState('loading')
     void (async () => {
       try {
         const data = await downloadFresh('proxies', `${prefix}/meta.json`)
@@ -37,19 +41,28 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
     return () => { active = false }
   }, [prefix, version])
 
-  const loadSlice = useCallback(async (index: number) => {
-    if (!meta || slices.current.has(index) || pending.current.has(index)) return
-    if (!meta.timeline.files.includes(sliceFile(index))) return
-    pending.current.add(index)
-    try {
-      const data = await downloadFresh('proxies', `${prefix}/${sliceFile(index)}`)
-      slices.current.set(index, data ? parseSlice(JSON.parse(await data.text())) : [])
-    } catch {
-      slices.current.set(index, [])
-    } finally {
-      pending.current.delete(index)
-      setTick((n) => n + 1)
-    }
+  const loadSlice = useCallback((index: number): Promise<void> | undefined => {
+    const cache = slices.current
+    const requests = pending.current
+    const failed = failures.current
+    if (!meta || cache.has(index) || failed.has(index) || !meta.timeline.files.includes(sliceFile(index))) return
+    const prior = requests.get(index)
+    if (prior) return prior
+    const request = (async () => {
+      try {
+        const data = await downloadFresh('proxies', `${prefix}/${sliceFile(index)}`)
+        const rows = data ? parseSlice(JSON.parse(await data.text())) : []
+        if (rows.length) cache.set(index, rows)
+        else failed.add(index)
+      } catch {
+        failed.add(index)
+      } finally {
+        requests.delete(index)
+        if (cache === slices.current) setTick((n) => n + 1)
+      }
+    })()
+    requests.set(index, request)
+    return request
   }, [meta, prefix])
 
   /** Les images de la tranche qui contient tMs (charge aussi la suivante). */
@@ -66,10 +79,17 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
    * statistiques dérivées). Réservé aux matchs courts ou à la demande : la
    * règle des pages légères reste la norme.
    */
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (retry = false) => {
     if (!meta) return
-    for (let i = 0; i < meta.timeline.files.length; i++) {
-      if (!slices.current.has(i)) await loadSlice(i)
+    const cache = slices.current
+    const failed = failures.current
+    for (const file of meta.timeline.files) {
+      if (cache !== slices.current) break
+      const match = /^timeline-(\d+)\.json$/.exec(file)
+      if (!match) continue
+      const index = Number(match[1])
+      if (retry) failed.delete(index)
+      await loadSlice(index)
     }
   }, [meta, loadSlice])
 
@@ -80,5 +100,5 @@ export function useAnalysis(matchId: string, recordingId: string, version: unkno
   }, [])
 
   const loadedCount = slices.current.size
-  return { state, meta, rowsAt, loadAll, loadedRows, loadedCount, rowsTick: tick }
+  return { state, meta, rowsAt, loadAll, loadedRows, loadedCount, failedCount: failures.current.size, rowsTick: tick }
 }

@@ -17,6 +17,7 @@
  */
 import type { AnalysisEvent, AnalysisMeta, Side, TeamLabel, TimelineRow } from './analysis'
 import { cleanBallTrack, type BallTrack } from './ballTrack'
+import { insidePitch } from './pitchDraw'
 
 export type Pt = [number, number]
 
@@ -128,7 +129,7 @@ export function imageToGround(map: ImageGroundMap, [x, y]: Pt): Pt | null {
 
 export type Role = 'player' | 'goalkeeper' | 'referee' | 'assistant_referee'
 
-interface Series { t: number[]; x: number[]; y: number[]; team: TeamLabel; role: Role }
+interface Series { t: number[]; x: number[]; y: number[]; team: TeamLabel; role: Role; estimated?: Set<number> }
 
 export interface RefinedTimeline {
   map: ImageGroundMap
@@ -147,6 +148,12 @@ export interface RefinedTimeline {
 }
 
 export interface Dot2D { id: number; x: number; y: number; team: TeamLabel; role: Role; ghost: boolean }
+export interface Ball2D { point: Pt; estimated: boolean; airborne: boolean }
+
+/** Distingue une détection projetée de la trace au sol d'un ballon reconstruit. */
+export function publishedBall2D(row: TimelineRow): Ball2D | null {
+  return row.c && row.om ? { point: row.om, estimated: !row.o || Boolean(row.oa), airborne: Boolean(row.oa) } : null
+}
 
 /** Seuils de continuité (ms). */
 export const GAP_INTERPOLATE_MS = 4000
@@ -188,10 +195,12 @@ export function buildRefinedTimeline(meta: AnalysisMeta, rows: TimelineRow[]): R
       const info = meta.teams[String(id)]
       const team = (info?.team ?? label) as TeamLabel
       const role = (info?.role ?? (team === 'autres' ? 'referee' : 'player')) as Role
-      let g: Pt | null = row.p?.[String(id)] ?? null
-      if (!g) g = imageToGround(map, footOf(box))
-      if (!g || !inPitch(g[0], g[1], L, W, 6)) continue
+      const observed = row.p?.[String(id)]
+      const g = observed ?? imageToGround(map, footOf(box))
+      const isPlayer = role === 'player' || role === 'goalkeeper'
+      if (!g || (isPlayer ? !insidePitch(g[0], g[1], L, W) : !inPitch(g[0], g[1], L, W, 3))) continue
       const s = tracks.get(id) ?? { t: [], x: [], y: [], team, role }
+      if (!observed) (s.estimated ??= new Set()).add(row.t)
       s.t.push(row.t); s.x.push(g[0]); s.y.push(g[1])
       tracks.set(id, s)
     }
@@ -200,7 +209,7 @@ export function buildRefinedTimeline(meta: AnalysisMeta, rows: TimelineRow[]): R
     let bm: Pt | null = ballOk ? row.om ?? null : null
     if (!bm && row.o && ballOk) bm = imageToGround(map, [(row.o[0] + row.o[2]) / 2, row.o[3]])
     if (bm && inPitch(bm[0], bm[1], L, W, 12)) {
-      ball.t.push(row.t); ball.x.push(bm[0]); ball.y.push(bm[1]); ball.observed.push(true)
+      ball.t.push(row.t); ball.x.push(bm[0]); ball.y.push(bm[1]); ball.observed.push(Boolean(row.o && row.om && !row.oa))
     }
     const k = row.k
     const kSide = typeof k === 'number' && k >= 0 ? meta.teams[String(k)]?.team : null
@@ -370,6 +379,7 @@ export function stitchTracks(tracks: Map<number, Series>): number {
     // La suite doit commencer après la fin réelle de la chaîne déjà construite.
     if (tail.t[0] <= target.t[target.t.length - 1]) continue
     target.t.push(...tail.t); target.x.push(...tail.x); target.y.push(...tail.y)
+    if (tail.estimated) for (const time of tail.estimated) (target.estimated ??= new Set()).add(time)
     if (target.role === 'player' && tail.role !== 'player') target.role = tail.role
     tracks.delete(c.to)
     parent.set(c.to, head)
@@ -399,13 +409,13 @@ export function positionsAt(ref: RefinedTimeline, tMs: number): Dot2D[] {
           id, team: s.team, role: s.role,
           x: s.x[i] + (s.x[next] - s.x[i]) * a,
           y: s.y[i] + (s.y[next] - s.y[i]) * a,
-          ghost: gap > 700 && tMs - t0 > 250 && t1 - tMs > 250,
+          ghost: Boolean(s.estimated?.has(t0) || (a > 0 && s.estimated?.has(t1)) || (gap > 700 && tMs !== t0)),
         })
         continue
       }
     }
     if (tMs - t0 <= HOLD_AFTER_MS) {
-      held.push({ id, team: s.team, role: s.role, x: s.x[i], y: s.y[i], ghost: tMs - t0 > 250 })
+      held.push({ id, team: s.team, role: s.role, x: s.x[i], y: s.y[i], ghost: Boolean(s.estimated?.has(t0) || tMs - t0 > 250) })
     }
   }
   // Une piste « tenue » n'est gardée que si aucun joueur visible de la même
@@ -420,19 +430,28 @@ export function positionsAt(ref: RefinedTimeline, tMs: number): Dot2D[] {
 
 /** Position du ballon au sol (interpolée sur ≤ 1,5 s si la vitesse reste plausible). */
 export function ballAt(ref: RefinedTimeline, tMs: number): Pt | null {
+  return ball2DAt(ref, tMs)?.point ?? null
+}
+
+/** Indique si le point du ballon correspond à une observation ou à une estimation. */
+export function ball2DAt(ref: RefinedTimeline, tMs: number): Ball2D | null {
   const b = ref.ball
   const i = bsearch(b.t, tMs)
   if (i < 0) return null
-  if (tMs - b.t[i] <= 120) return [b.x[i], b.y[i]]
+  const sample = (estimated: boolean): Ball2D => ({ point: [b.x[i], b.y[i]], estimated, airborne: false })
+  if (tMs - b.t[i] <= 120) return sample(!b.observed[i])
   if (i + 1 < b.t.length) {
     const gap = b.t[i + 1] - b.t[i]
     const dist = Math.hypot(b.x[i + 1] - b.x[i], b.y[i + 1] - b.y[i])
     if (gap <= 1500 && dist / Math.max(0.05, gap / 1000) <= 40) {
       const a = (tMs - b.t[i]) / gap
-      return [b.x[i] + (b.x[i + 1] - b.x[i]) * a, b.y[i] + (b.y[i + 1] - b.y[i]) * a]
+      return {
+        point: [b.x[i] + (b.x[i + 1] - b.x[i]) * a, b.y[i] + (b.y[i + 1] - b.y[i]) * a],
+        estimated: gap > 250 || !b.observed[i] || !b.observed[i + 1], airborne: false,
+      }
     }
   }
-  return tMs - b.t[i] <= 400 ? [b.x[i], b.y[i]] : null
+  return tMs - b.t[i] <= 400 ? sample(true) : null
 }
 
 /* ------------------------------------------------------------------ */

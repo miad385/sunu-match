@@ -2,15 +2,15 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { downloadFresh } from '../lib/freshStorage'
 import {
-  calibLabel, fmtPercent, fmtTime, frameAt, interpolateTimelineRow, metaCoverage, parseSlice, sliceFile, statsAt, teamColor,
+  calibLabel, fmtPercent, fmtTime, frameAt, interpolateTimelineRow, metaCoverage, parseSlice, possessionAt, possessionNote, sliceFile, statsAt, teamColor,
   type AnalysisMeta, type Side, type TimelineRow,
 } from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
 import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
-import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
+import { drawHeat, drawPitch2D, insidePitch, observedHeatmaps, type PitchTransform } from '../lib/pitchDraw'
 import {
-  ballAt, buildRefinedTimeline, countableEvents, extraStatsAt, positionsAt,
-  type Dot2D, type OfficialEvent, type Pt as GroundPt, type RefinedTimeline,
+  ball2DAt, buildRefinedTimeline, countableEvents, extraStatsAt, positionsAt, publishedBall2D,
+  type Ball2D, type Dot2D, type OfficialEvent, type RefinedTimeline,
 } from '../lib/analysisRefine'
 import { ballPxAt, buildCameraPath, cameraAt, cameraCovers, type CameraPath } from '../lib/ballTrack'
 import { probeMediaOrigin, toVideoSeconds } from '../lib/mediaOrigin'
@@ -55,12 +55,12 @@ export function QualityBanner({
 }) {
   const q = meta.quality
   const cov = metaCoverage(meta)
-  const indicative = q.indicative || !cov.ballMetrics
+  const indicative = reliabilityOf(cov, q.indicative).level !== 'good'
   return (
     <div className={indicative
       ? 'rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-warn'
       : 'rounded-xl border border-pitch/40 bg-pitch/10 px-3 py-2 text-sm text-ink/90'}>
-      <b>{indicative ? 'Chiffres indicatifs.' : 'Données fiables.'}</b>{' '}
+      <b>{indicative ? 'Chiffres indicatifs.' : 'Analyse automatique.'}</b>{' '}
       Terrain recalé sur {fmtPercent(cov.terrain)} des images ({calibLabel(q.calibration_method)}).
       {cov.ball !== null && ` Ballon détecté sur ${fmtPercent(cov.ball)} des images`}
       {cov.ballGround !== null && `, projeté au sol sur ${fmtPercent(cov.ballGround)}`}.
@@ -87,35 +87,19 @@ function drawRadar(
   canvas: HTMLCanvasElement,
   meta: AnalysisMeta,
   row: TimelineRow | null,
-  heat: HeatSelection,
+  backdrop: { canvas: HTMLCanvasElement; transform: PitchTransform } | null,
   team2d: TeamFilter,
-  groundMetrics: boolean,
-  ballTrail: [number, number][] = [],
-  dots: Dot2D[] | null = null,
-  ballPos: GroundPt | null = null,
+  dots: Dot2D[] | null,
+  ball: Ball2D | null,
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  const xf = drawPitch2D(ctx, meta, canvas.width, canvas.height)
-  if (groundMetrics) {
-    if (heat === 'AB') {
-      if (meta.team_stats.A?.heatmap) drawHeat(ctx, meta.team_stats.A.heatmap, canvas.width, canvas.height, teamColor('A'), true)
-      if (meta.team_stats.B?.heatmap) drawHeat(ctx, meta.team_stats.B.heatmap, canvas.width, canvas.height, teamColor('B'), true)
-    } else if (heat && meta.team_stats[heat]) {
-      drawHeat(ctx, meta.team_stats[heat]?.heatmap, canvas.width, canvas.height, teamColor(heat))
-    }
-  }
+  const L = meta.meta.length_m
+  const W = meta.meta.width_m
+  if (!L || !W) return
+  const xf = backdrop?.transform ?? drawPitch2D(ctx, meta, canvas.width, canvas.height)
+  if (backdrop) ctx.drawImage(backdrop.canvas, 0, 0)
   if (!xf || !row?.c) return
-  if (ballTrail.length > 1) {
-    for (let i = 0; i < ballTrail.length - 1; i++) {
-      ctx.beginPath()
-      ctx.moveTo(xf.tx(ballTrail[i][0]), xf.ty(ballTrail[i][1]))
-      ctx.lineTo(xf.tx(ballTrail[i + 1][0]), xf.ty(ballTrail[i + 1][1]))
-      ctx.strokeStyle = `rgba(249,115,22,${((i + 1) / ballTrail.length) * 0.65})`
-      ctx.lineWidth = 2.5
-      ctx.stroke()
-    }
-  }
   if (dots) {
     // Vue fiabilisée : pistes raccordées, trous interpolés, arbitres projetés.
     for (const d of dots) {
@@ -138,29 +122,26 @@ function drawRadar(
   } else {
     for (const [tid, [x, y]] of Object.entries(row.p ?? {})) {
       const team = meta.teams[tid]?.team
-      if (team2d !== 'all' && team !== team2d) continue
+      if (!insidePitch(x, y, L, W) || team === 'hors' || (team2d !== 'all' && team !== team2d)) continue
       ctx.fillStyle = teamColor(team)
       ctx.beginPath(); ctx.arc(xf.tx(x), xf.ty(y), 7, 0, 7); ctx.fill()
       if (row.k === Number(tid)) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke() }
     }
   }
-  const ball = ballPos ?? row.om ?? null
   if (ball) {
-    const bx = xf.tx(ball[0])
-    const by = xf.ty(ball[1])
-    if (row.oa) {
-      // Ballon en l'air : ombre au sol (trace reconstruite) + ballon au-dessus, trait pointillé.
-      ctx.fillStyle = 'rgba(0,0,0,0.45)'
-      ctx.beginPath(); ctx.ellipse(bx, by, 6, 3, 0, 0, 7); ctx.fill()
-      ctx.fillStyle = '#ffffff'
-      ctx.beginPath(); ctx.arc(bx, by - 9, 5.5, 0, 7); ctx.fill()
-      ctx.setLineDash([3, 2]); ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2; ctx.stroke()
-      ctx.setLineDash([])
-    } else {
-      ctx.fillStyle = '#ffffff'
-      ctx.beginPath(); ctx.arc(bx, by, 5.5, 0, 7); ctx.fill()
-      ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2.5; ctx.stroke()
+    const bx = xf.tx(ball.point[0])
+    const by = xf.ty(ball.point[1])
+    ctx.beginPath()
+    ctx.arc(bx, by, 5.5, 0, Math.PI * 2)
+    if (!ball.estimated) {
+      ctx.fillStyle = '#fff'
+      ctx.fill()
     }
+    ctx.strokeStyle = '#f97316'
+    ctx.lineWidth = 2.5
+    ctx.setLineDash(ball.estimated ? [3, 2] : [])
+    ctx.stroke()
+    ctx.setLineDash([])
   }
 }
 
@@ -200,7 +181,7 @@ export function AnalysisSection({
   officialEvents?: OfficialEvent[]
 }) {
   const [reload, setReload] = useState(0)
-  const { state, meta, rowsAt, loadAll, loadedRows, loadedCount } =
+  const { state, meta, rowsAt, loadAll, loadedRows, loadedCount, failedCount, rowsTick } =
     useAnalysis(matchId, recordingId, `${String(version)}:${reload}`)
   const totalSlices = meta?.timeline.files.length ?? 0
   // Matchs ≤ 40 min : frise complète chargée d'office ; au-delà, à la demande (données mobiles).
@@ -251,6 +232,7 @@ export function AnalysisSection({
   const overlay = useRef<HTMLCanvasElement>(null)
   const broadcastCanvas = useRef<HTMLCanvasElement>(null)
   const radar = useRef<HTMLCanvasElement>(null)
+  const renderFrameRef = useRef<((mediaMs: number) => void) | null>(null)
   const followCenterRef = useRef<BroadcastPoint | null>(null)
   const exportAbortRef = useRef<AbortController | null>(null)
 
@@ -274,13 +256,32 @@ export function AnalysisSection({
   const [videoError, setVideoError] = useState(false)
   const [exportState, setExportState] = useState<{ label: string; pct: number } | null>(null)
   const [exportNotice, setExportNotice] = useState<string | null>(null)
-  const [heat, setHeat] = useState<HeatSelection>('AB')
+  const [heat, setHeat] = useState<HeatSelection>('')
   const [team2d, setTeam2d] = useState<TeamFilter>('all')
   const [tab, setTab] = useState<DataTab>('stats')
   const [scope, setScope] = useState<'now' | 'full'>('now')
   const [changes, setChanges] = useState<Record<string, string>>({})
   const [teamMsg, setTeamMsg] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const heatmaps = useMemo(() => fullLoaded && meta && metaCoverage(meta).groundMetrics
+    ? observedHeatmaps(meta, loadedRows()) : null, [meta, fullLoaded, loadedRows])
+  const radarBackdrop = useMemo(() => {
+    if (!meta || tab !== '2d') return null
+    const canvas = document.createElement('canvas')
+    canvas.width = 900
+    canvas.height = 560
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    const transform = drawPitch2D(ctx, meta, canvas.width, canvas.height)
+    if (!transform) return null
+    if (heat && heatmaps) {
+      for (const side of ['A', 'B'] as const) {
+        if (heat === 'AB' || heat === side) drawHeat(ctx, heatmaps[side], canvas.width, canvas.height, teamColor(side), heat === 'AB')
+      }
+    }
+    return { canvas, transform }
+  }, [meta, tab, heat, heatmaps])
+
 
   useEffect(() => {
     setSyncOffsetMs(loadMatchSyncOffset(matchId))
@@ -370,18 +371,6 @@ export function AnalysisSection({
       const covered = cameraCovers(path, lookupMs)
       // Ballon nettoyé quand la frise est analysée autour de l'instant, sinon détection brute.
       const ballPx = ref && covered ? ballPxAt(ref.ballPx, lookupMs) : undefined
-      const trail: [number, number][] = []
-      if (ref) {
-        for (let j = 6; j >= 0; j--) {
-          const p = ballAt(ref, lookupMs - j * 200)
-          if (p) trail.push(p)
-        }
-      } else {
-        for (let i = Math.max(0, k - 5); i <= k; i++) {
-          if (rows[i]?.om) trail.push(rows[i].om as [number, number])
-        }
-        if (smoothRow?.om) trail.push(smoothRow.om)
-      }
 
       if (overlay.current && playerMode === 'wide') {
         const cv = overlay.current
@@ -458,9 +447,11 @@ export function AnalysisSection({
         }
       }
 
-      if (radar.current) {
-        drawRadar(radar.current, meta, smoothRow, heat, team2d, cov.groundMetrics, trail,
-          ref ? positionsAt(ref, lookupMs) : null, ref ? ballAt(ref, lookupMs) : null)
+      if (radar.current && tab === '2d') {
+        const sampledRow = rows[k] && lookupMs - rows[k].t < 450 ? rows[k] : null
+        const published = sampledRow ? publishedBall2D(sampledRow) : null
+        const ball = ref && covered && !published?.airborne ? ball2DAt(ref, lookupMs) : published
+        drawRadar(radar.current, meta, sampledRow, radarBackdrop, team2d, ref && covered ? positionsAt(ref, lookupMs) : null, ball)
       }
 
       const s = Math.floor(mediaMs / 1000)
@@ -476,6 +467,7 @@ export function AnalysisSection({
       raf = requestAnimationFrame(tickFallback)
     }
 
+    renderFrameRef.current = renderAt
     const v = video.current
     if (v && typeof v.requestVideoFrameCallback === 'function') {
       const onVideoFrame = (_now: number, vMeta: { mediaTime: number }) => {
@@ -491,6 +483,7 @@ export function AnalysisSection({
       onSyncEvent()
       return () => {
         active = false
+        renderFrameRef.current = null
         v.cancelVideoFrameCallback?.(vfcId)
         v.removeEventListener('seeked', onSyncEvent)
         v.removeEventListener('loadeddata', onSyncEvent)
@@ -501,9 +494,16 @@ export function AnalysisSection({
     raf = requestAnimationFrame(tickFallback)
     return () => {
       active = false
+      renderFrameRef.current = null
       cancelAnimationFrame(raf)
     }
-  }, [meta, rowsAt, showOut, showTracking, activeTrackId, heat, team2d, playerMode, timeShiftMs, teamLabelA, teamLabelB])
+  }, [meta, rowsAt, showOut, showTracking, activeTrackId, radarBackdrop, tab, team2d, playerMode, timeShiftMs, teamLabelA, teamLabelB])
+
+  // Une tranche chargée après un déplacement dans la vidéo doit aussi redessiner la 2D en pause.
+  useEffect(() => {
+    const media = video.current
+    if (media?.paused) renderFrameRef.current?.(media.currentTime * 1000)
+  }, [rowsTick])
 
   const updateSyncOffset = (next: number) => {
     const clamped = clampSyncOffsetMs(next)
@@ -710,13 +710,12 @@ export function AnalysisSection({
 
   const cov = metaCoverage(meta)
   const live = statsAt(meta.events, meta.possession, meta.timeline.first_ms, Math.max(0, nowS * 1000 + timeShiftMs))
-  const hasTeamEvents = meta.events.some((e) => e.side === 'A' || e.side === 'B')
-  const showBall = cov.ballMetrics || hasTeamEvents || (cov.ball !== null && cov.ball > 0)
+  const showBall = cov.ballMetrics
   const tNowMs = Math.max(0, nowS * 1000 + timeShiftMs)
   const extra = refined || meta.events.some((e) => e.type === 'corner' || e.type === 'throw_in' || e.type === 'goal_kick')
     ? extraStatsAt(countableEvents(meta, refined), officialEvents, tNowMs)
     : null
-  const pending = !fullLoaded && (autoFull || fullRequested)
+  const pending = !fullLoaded && failedCount === 0 && (autoFull || fullRequested)
   const seek = (tMs: number) => {
     if (!video.current) return
     video.current.currentTime = Math.max(0, toVideoSeconds(tMs, mediaOriginMs, syncOffsetMs) - 2)
@@ -782,6 +781,7 @@ export function AnalysisSection({
 
   // Statistiques à l'instant lu ou sur le match entier (bascule du panneau).
   const statT = scope === 'full' ? meta.timeline.last_ms : tNowMs
+  const possession = possessionAt(meta.possession, meta.timeline.first_ms, statT)
   const liveS = scope === 'full' ? statsAt(meta.events, meta.possession, meta.timeline.first_ms, meta.timeline.last_ms) : live
   const derivedOk = !pending && Boolean(extra)
   const ex = extraStatsAt(countableEvents(meta, refined), officialEvents, statT)
@@ -794,7 +794,9 @@ export function AnalysisSection({
   const km = (side: Side) => (meta.team_stats[side]?.distance_m != null ? (meta.team_stats[side]!.distance_m as number) / 1000 : null)
   const statGroups = buildStatGroups({
     showBall,
-    possession: liveS.possession,
+    possession: cov.groundMetrics ? possession.share : { A: null, B: null },
+    possessionNote: `${!cov.groundMetrics || possession.share.A === null ? 'Possession non mesurable. ' : ''}${possessionNote(possession.coverage)}`,
+    disciplineRecorded: officialEvents.length > 0,
     passes: pair((s) => liveS[s].passes),
     passesFailed: pair((s) => liveS[s].passes_failed),
     shots: pair((s) => liveS[s].shots + (derivedOk ? ex[s].shots : 0)),
@@ -1046,7 +1048,7 @@ export function AnalysisSection({
               <>
                 <canvas ref={radar} width={900} height={560} className="w-full rounded-xl"
                   aria-label="Vue 2D du terrain : position des joueurs, des arbitres et du ballon à l’instant lu" />
-                <p className="text-xs text-ink/70">● joueur · ◆ arbitre · ○ gardien · point pâle : position estimée</p>
+                <p className="text-xs text-ink/70">● joueur · ◆ arbitre · ○ gardien · point pâle pour une position estimée. Cercle orange plein pour un candidat ballon détecté, pointillé pour une estimation.</p>
                 <div className="space-y-2">
                   <div role="group" aria-label="Afficher" className="flex flex-wrap items-center gap-2">
                     <span className="w-16 text-xs text-ink/70">Afficher</span>
@@ -1060,12 +1062,21 @@ export function AnalysisSection({
                   <div role="group" aria-label="Carte de chaleur" className="flex flex-wrap items-center gap-2">
                     <span className="w-16 text-xs text-ink/70">Chaleur</span>
                     {([['', 'Aucune'], ['AB', 'Les deux'], ['A', teamLabelA], ['B', teamLabelB]] as const).map(([id, label]) => (
-                      <button key={id || 'none'} type="button" aria-pressed={heat === id} onClick={() => setHeat(id as HeatSelection)}
+                      <button key={id || 'none'} type="button" aria-pressed={heat === id} onClick={() => { setHeat(id as HeatSelection); if (id) setFullRequested(true) }}
                         className={`min-h-[44px] max-w-[11rem] truncate rounded-full border px-3 text-sm ${heat === id ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/70 hover:border-pitch/60'}`}>
                         {label}
                       </button>
                     ))}
                   </div>
+                  {heat && (
+                    <p className="text-xs text-ink/70">
+                      {heatmaps?.A || heatmaps?.B
+                        ? 'Positions observées sur terrain recalé. Les équipes sont estimées.'
+                        : failedCount > 0
+                          ? <button type="button" className="underline" onClick={() => void loadAll(true)}>Frise incomplète · Réessayer</button>
+                          : fullLoaded ? 'Aucune position observée exploitable.' : `Chargement de la carte · ${loadedCount}/${totalSlices} tranches`}
+                    </p>
+                  )}
                 </div>
               </>
             ) : (

@@ -23,6 +23,8 @@ export interface StatGroup {
 export interface StatInput {
   showBall: boolean
   possession: { A: number | null; B: number | null }
+  possessionNote?: string
+  disciplineRecorded?: boolean
   passes: { A: number; B: number }
   passesFailed: { A: number; B: number }
   shots: { A: number; B: number }
@@ -47,8 +49,9 @@ export function buildStatGroups(s: StatInput): StatGroup[] {
   const groups: StatGroup[] = [
     {
       title: 'Ballon',
+      note: s.possessionNote,
       lines: [
-        { label: 'Possession', a: s.possession.A, b: s.possession.B, format: (v) => `${Math.round(v)} %` },
+        { label: 'Possession', a: s.possession.A, b: s.possession.B, format: (v) => `${v.toLocaleString('fr-FR')} %` },
         { label: 'Passes réussies', a: pick(ball(s.passes), 'A'), b: pick(ball(s.passes), 'B') },
         { label: 'Passes perdues', a: pick(ball(s.passesFailed), 'A'), b: pick(ball(s.passesFailed), 'B') },
         {
@@ -69,11 +72,11 @@ export function buildStatGroups(s: StatInput): StatGroup[] {
     },
     {
       title: 'Discipline',
-      note: 'Saisis par l’arbitre.',
+      note: s.disciplineRecorded === false ? 'Arbitrage non renseigné.' : 'Décisions d’arbitrage enregistrées.',
       lines: [
-        { label: 'Fautes', a: s.fouls.A, b: s.fouls.B },
-        { label: 'Cartons jaunes', a: s.yellow.A, b: s.yellow.B },
-        { label: 'Cartons rouges', a: s.red.A, b: s.red.B },
+        { label: 'Fautes relevées', a: s.disciplineRecorded === false ? null : s.fouls.A, b: s.disciplineRecorded === false ? null : s.fouls.B },
+        { label: 'Cartons jaunes', a: s.disciplineRecorded === false ? null : s.yellow.A, b: s.disciplineRecorded === false ? null : s.yellow.B },
+        { label: 'Cartons rouges', a: s.disciplineRecorded === false ? null : s.red.A, b: s.disciplineRecorded === false ? null : s.red.B },
       ],
     },
     {
@@ -96,7 +99,7 @@ export function shareA(a: number | null, b: number | null): number | null {
 
 function Value({ v, extra, format, side }: { v: number | null; extra?: number | null; format?: (v: number) => string; side: 'A' | 'B' }) {
   if (v === null) {
-    return <span className="text-ink/60" title="Non mesurable : ballon pas assez visible.">—<span className="sr-only">non mesurable</span></span>
+    return <span className="text-ink/60" title="Donnée indisponible">—<span className="sr-only">donnée indisponible</span></span>
   }
   return (
     <span className="font-semibold tabular-nums" style={{ color: teamTextColor(side) }}>
