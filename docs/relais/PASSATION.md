@@ -1,5 +1,12 @@
 # PASSATION — le bâton du relais
 
+## 10/12/2026 — Récupération RunPod #634 sans nouveau calcul
+
+- Le statut du job RunPod avait expiré (404). Le worker L4 avait fini le 09/12 à 22 h 40 UTC et R2 avait accepté `summary.json`, `tracks.parquet`, `detections.parquet` et `web-results.zip` sous `netlify/jobs/634/1/`. Un point de reprise avait aussi été sauvegardé. Aucun job n’était en cours. La tâche Supabase #634 affichait encore « En cours ».
+- Deux défauts ont bloqué la publication. La fonction ne consultait pas R2 sur un 404. Le manifeste `meta.json` de 849 821 octets dépassait la limite de 400 Ko appliquée indistinctement aux tranches de suivi et au manifeste. Le plafond du manifeste passe à 2 Mo, les tranches restent bornées à 400 Ko, les noms et la taille décompressée sont contrôlés avant publication.
+- Le correctif `dispatch-runpod` est déployé sur `vxhxqqcsumbnazxourqe`. Il utilise les résultats persistants de la tentative actuelle, réserve la publication pour éviter les écritures concurrentes et vérifie l’identifiant du webhook signé. Un 404 sans résultat complet conserve la tâche pendant son délai de réservation et signale ensuite si un point de reprise est disponible. Aucune relance automatique liée au seul 404. Le worker de la PR refuse une reprise obligatoire sans checkpoint compatible et sauvegarde la détection complète avant les statistiques.
+- Contrôle du match restauré. Tâche `done`, capture `ready`, match `ready`, identifiant RunPod et compteur de tentatives inchangés. Les 100 tranches référencées existent dans le stockage privé. Trois ont été lues et l’accès anonyme a été refusé. Terrain recalé à 77,24 %, ballon détecté sur 34,69 % des images et position 2D du ballon disponible sur 41,57 % des images après reconstruction. Les positions reconstruites et événements restent des estimations.
+
 ## 09/12/2026 (11 h) — Audit QA, sécurité et stabilité (Claude Code, gardien)
 
 - Rapport complet : `docs/qa/AUDIT-2026-12-09.md` — verdict **Prêt avec réserves** (alpha privée).

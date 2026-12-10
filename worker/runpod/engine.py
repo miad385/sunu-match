@@ -435,6 +435,7 @@ def analyze(source: Path, output: Path, options: dict, *, deadline: float | None
                         venue_map=venue_map, landmarks=landmarks,
                         match_format=options.get("match_format"),
                         deadline=deadline, on_checkpoint=on_checkpoint,
+                        require_checkpoint=options.get("resume_required") is True,
                         checkpoint_every_s=float(options.get("checkpoint_every_s", 600)))
     project_fixed(result, detector, options, info)
     if options.get("web_results"):

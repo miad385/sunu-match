@@ -1,5 +1,7 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**10/12/2026 — Récupération du calcul RunPod #634.** Le résultat du match de 99 min 27 s a été republié depuis R2 sans soumettre un nouveau job GPU. La PWA retrouve le rapport et les 100 tranches de suivi. Le correctif `dispatch-runpod` traite l’expiration du statut, contrôle les sauvegardes et accepte le manifeste de 850 Ko de ce match. Job, capture et match sont prêts. Voir la [passation](relais/PASSATION.md#10122026--récupération-runpod-634-sans-nouveau-calcul).
+
 **07/12/2026 (nuit++) — Correctif quad repères (0029) & Lot 4A (Rôles GB/ARB/ADT, Tracking persistant, Ballon & Synchro ±2,5 s).**
 - **Validation repères (`0029_landmarks_general_quad.sql`)** : migration appliquée en base + `hasValidNonCollinearQuad` dans `src/lib/landmarks.ts` ; 5–64 repères incluant médiane/rond central passent dès qu'un quadruplet non aligné existe (D-31 intact sur 4 points dégénérés).
 - **Lot 4A (Worker & Lecteur)** : `stitch_tracks` (ré-association couleur Lab + cinématique, IDs compacts `1..N`), `classify_actor_roles` (`goalkeeper` -> `#ID GB` couleur équipe, `assistant_referee` -> `#ID ADT`, `referee` -> `#ID ARB`), détection ballon panoramique multi-tuiles + filtre vitesse `<= 42 m/s`, alignement `CAP_PROP_POS_MSEC` + normalisation PTS, et curseur synchro interactif `±2500 ms` (`AnalysisSection.tsx`).
