@@ -2,6 +2,7 @@
 // sans jamais exposer RUNPOD_API_KEY, RUNPOD_WEBHOOK_SECRET ou les clés R2 côté navigateur.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { unzipSync } from 'https://esm.sh/fflate@0.8.2'
+import { inspectRunpodRecovery, RUN_TTL_MS, webResultMemberLimit } from './recovery.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -97,6 +98,15 @@ const URL_TTL_S = 21_600
 const MAX_CONTINUATIONS = 4
 const MAX_ZIP_BYTES = 8_000_000
 
+async function r2OutputExists(r2: ReturnType<typeof getR2Config>, key: string): Promise<boolean> {
+  const url = await presignR2({ method: 'GET', ...r2, bucket: r2.outputBucket, key, expiresSec: 300 })
+  const probe = await fetch(url, { headers: { Range: 'bytes=0-0' } })
+  await probe.body?.cancel()
+  if (probe.status === 404) return false
+  if (!probe.ok) throw new Error(`Lecture de l’état de sauvegarde sur R2 impossible (${probe.status})`)
+  return true
+}
+
 async function publishRunpodOutput(opts: {
   // deno-lint-ignore no-explicit-any
   serviceClient: any
@@ -133,24 +143,41 @@ async function publishRunpodOutput(opts: {
   if (summaryBytes.byteLength > MAX_WEB_BYTES) throw new Error('summary.json dépasse 400 Ko')
   const zipBytes = new Uint8Array(await zipRes.arrayBuffer())
   if (zipBytes.byteLength > MAX_ZIP_BYTES) throw new Error('Archive web-results.zip trop volumineuse')
-  const unpacked = unzipSync(zipBytes)
+  const entries = new Set<string>()
+  let totalBytes = 0
+  const unpacked = unzipSync(zipBytes, { filter: entry => {
+    const limit = webResultMemberLimit(entry.name)
+    if (!limit || entries.has(entry.name) || entries.size >= 301) {
+      throw new Error('Structure de l’archive du rapport invalide.')
+    }
+    if (entry.originalSize > limit) {
+      throw new Error(`${entry.name} dépasse la limite de publication (${entry.originalSize} octets).`)
+    }
+    totalBytes += entry.originalSize
+    if (totalBytes > 64_000_000) throw new Error('Rapport décompressé trop volumineux.')
+    entries.add(entry.name)
+    return true
+  } })
   const names = Object.keys(unpacked)
-  if (
-    !names.includes('meta.json') ||
-    names.length > 301 ||
-    names.some((name) => !/^(meta\.json|timeline-[0-9]{3}\.json)$/.test(name) || unpacked[name].byteLength > MAX_WEB_BYTES)
-  ) {
-    throw new Error('Archive web-results.zip invalide')
+  if (!unpacked['meta.json']) throw new Error('Le rapport ne contient pas meta.json.')
+  const manifest = JSON.parse(new TextDecoder().decode(unpacked['meta.json']))
+  if (!Array.isArray(manifest.timeline?.files) ||
+      manifest.timeline.files.some((name: string) => !/^timeline-[0-9]{3}\.json$/.test(name) || !unpacked[name])) {
+    throw new Error('Frise incomplète dans le rapport sauvegardé sur R2')
   }
 
-  // Publie la frise d'abord, puis meta.json en dernier pour garantir la cohérence lecteur.
+  // Publie la frise par petits lots, puis meta.json en dernier.
   const timelines = names.filter((n) => n !== 'meta.json').sort()
-  for (const name of [...timelines, 'meta.json']) {
+  const uploadTimeline = async (name: string) => {
     const { error } = await opts.serviceClient.storage
       .from('proxies')
       .upload(`${prefix}/analyse/${name}`, unpacked[name], { contentType: 'application/json', upsert: true })
     if (error) throw new Error(`Publication ${name} impossible: ${error.message}`)
   }
+  for (let i = 0; i < timelines.length; i += 8) {
+    await Promise.all(timelines.slice(i, i + 8).map(uploadTimeline))
+  }
+  await uploadTimeline('meta.json')
   const { error: sumErr } = await opts.serviceClient.storage
     .from('proxies')
     .upload(`${prefix}/summary.json`, summaryBytes, { contentType: 'application/json', upsert: true })
@@ -271,6 +298,7 @@ Deno.serve(async (req) => {
     let jobId = 0
     let requestedSampleFps: 5 | 10 = 5
     let bodyPayload: Record<string, unknown> = {}
+    let webhookEvent: Record<string, unknown> | null = null
 
     if (isWebhook) {
       if (!webhookSecret) {
@@ -285,6 +313,7 @@ Deno.serve(async (req) => {
       const expected = await signWebhook(webhookSecret, jobId)
       if (!safeEqualHex(sig, expected)) return json({ error: 'Signature webhook invalide' }, 403)
       action = 'poll'
+      webhookEvent = await req.json().catch(() => null)
     } else {
       const authHeader = req.headers.get('Authorization')
       if (!authHeader) return json({ error: 'Authentification requise' }, 401)
@@ -367,6 +396,7 @@ Deno.serve(async (req) => {
       tilesRequireRoi: boolean,
       resume: boolean,
       continuation: number,
+      requireCheckpoint = false,
     ): Promise<Response> => {
       const { data: claims, error: claimErr } = await serviceClient.rpc('claim_runpod_dispatch', { p_job_id: jobId })
       if (claimErr) return json({ error: claimErr.message }, claimErr.code === 'P0002' ? 404 : 500)
@@ -543,6 +573,7 @@ Deno.serve(async (req) => {
         time_budget_s: RUN_BUDGET_S,
         checkpoint_every_s: 600,
         resume,
+        resume_required: requireCheckpoint,
         pitch: match?.pitch_profiles ?? {},
         match_format: match?.format ?? '11v11',
       }
@@ -568,7 +599,7 @@ Deno.serve(async (req) => {
       })
       const checkpointUrl = await presignR2({
         method: 'GET', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
-        bucket: r2.outputBucket, key: checkpointKey, expiresSec: 3600,
+        bucket: r2.outputBucket, key: checkpointKey, expiresSec: URL_TTL_S,
       })
 
       if (sourceUrlB && panoramaKey) {
@@ -595,7 +626,7 @@ Deno.serve(async (req) => {
           },
           webhook: webhookUrl,
           // 5 h au plus par tâche (détection bornée à 3 h 30 + suivi, statistiques, envois).
-          policy: { executionTimeout: 18_000_000, ttl: 21_600_000 },
+          policy: { executionTimeout: 18_000_000, ttl: RUN_TTL_MS },
         }),
       })
       const rpRaw = await rpRes.text()
@@ -627,7 +658,7 @@ Deno.serve(async (req) => {
           error: null,
           started_at: new Date().toISOString(),
           finished_at: null,
-          locked_until: new Date(Date.now() + 6 * 3600_000).toISOString(),
+          locked_until: new Date(Date.now() + RUN_TTL_MS).toISOString(),
           payload: { sample_fps: requestedSampleFps, tiles_require_roi: tilesRequireRoi, continuation },
         })
         .eq('id', jobId)
@@ -642,18 +673,28 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'dispatch') {
-      const { data: prev } = await serviceClient.from('jobs').select('status').eq('id', jobId).maybeSingle()
+      const { data: prev } = await serviceClient.from('jobs').select('status,payload').eq('id', jobId).maybeSingle()
+      const recovery = prev?.payload?.runpod_recovery
+      if (recovery === 'missing') {
+        return json({ error: 'Aucun point de reprise disponible. Une nouvelle analyse doit être demandée explicitement.' }, 409)
+      }
+      const requireCheckpoint = recovery === 'checkpoint'
+      if (requireCheckpoint && !await r2OutputExists(r2, `netlify/jobs/${jobId}/checkpoint.json.gz`)) {
+        return json({ error: 'Le point de reprise n’est plus disponible sur R2.' }, 409)
+      }
       // Relance après un échec : on repart du point de reprise s'il existe ; après une
       // analyse terminée (moteur amélioré, autres réglages), on repart de zéro.
       const resume = (prev as { status?: string } | null)?.status !== 'done'
       const tiles = typeof bodyPayload?.tilesRequireRoi === 'boolean' ? bodyPayload.tilesRequireRoi : true
-      return await startRun(jobId, requestedSampleFps, tiles, resume, 0)
+      const sampleFps = requireCheckpoint ? (prev?.payload?.sample_fps === 10 ? 10 : 5) : requestedSampleFps
+      return await startRun(jobId, sampleFps, requireCheckpoint ? prev?.payload?.tiles_require_roi !== false : tiles,
+                            resume, 0, requireCheckpoint)
     }
 
     // action === 'poll'
     const { data: job, error: jobErr } = await serviceClient
       .from('jobs')
-      .select('id, match_id, recording_id, attempts, status, gpu_seconds, cost_cents, payload')
+      .select('id, match_id, recording_id, attempts, status, provider, started_at, locked_until, gpu_seconds, cost_cents, payload')
       .eq('id', jobId)
       .maybeSingle()
     if (jobErr || !job) return json({ error: jobErr?.message || `Tâche #${jobId} introuvable` }, 404)
@@ -674,6 +715,9 @@ Deno.serve(async (req) => {
       .maybeSingle()
 
     const remoteId = disp?.remote_id
+    if (job.status === 'done') {
+      return json({ ok: true, jobId: job.id, remoteId, runpodStatus: 'COMPLETED', jobStatus: 'done' })
+    }
     if (!remoteId) {
       return json({
         ok: false,
@@ -685,10 +729,75 @@ Deno.serve(async (req) => {
       })
     }
 
-    const stRes = await fetch(`https://api.runpod.ai/v2/${endpointId}/status/${remoteId}`, {
+    const attemptPrefix = `netlify/jobs/${job.id}/${Number(job.attempts || 0)}/`
+    const publish = async (executionTime?: number) => {
+      const lock = new Date().toISOString()
+      const stale = new Date(Date.now() - 5 * 60_000).toISOString()
+      const { data: reservation, error: reserveError } = await serviceClient.from('runpod_dispatch')
+        .update({ dispatch_started_at: lock }).eq('job_id', job.id).eq('remote_id', remoteId)
+        .or(`dispatch_started_at.is.null,dispatch_started_at.lt.${stale}`).select('job_id').maybeSingle()
+      if (reserveError) throw new Error(reserveError.message)
+      if (!reservation) return json({ ok: true, jobId, remoteId, runpodStatus: 'STATUS_PENDING', jobStatus: 'running' })
+      try {
+        const { data: current, error: currentError } = await serviceClient.from('jobs')
+          .select('status,attempts').eq('id', job.id).single()
+        if (currentError) throw new Error(currentError.message)
+        if (current.attempts !== job.attempts || !['running', 'done'].includes(current.status)) {
+          return json({ ok: false, jobId, runpodStatus: 'STATUS_PENDING', error: 'La tentative a changé pendant la publication.' })
+        }
+        if (current.status === 'running') {
+          await publishRunpodOutput({ serviceClient, r2, matchId: job.match_id, recordingId: job.recording_id, attemptPrefix })
+          await adoptPanorama(serviceClient, r2, job.match_id, job.recording_id)
+          const { error: recordingError } = await serviceClient.from('recordings').update({ status: 'ready' })
+            .eq('id', job.recording_id)
+          if (recordingError) throw new Error(recordingError.message)
+          const { data: latest, error: latestError } = await serviceClient.from('recordings').select('id')
+            .eq('match_id', job.match_id).order('created_at', { ascending: false }).limit(1).maybeSingle()
+          if (latestError) throw new Error(latestError.message)
+          if (latest?.id === job.recording_id) {
+            const { error: matchError } = await serviceClient.from('matches').update({ status: 'ready' })
+              .eq('id', job.match_id).in('status', ['uploaded', 'processing'])
+            if (matchError) throw new Error(matchError.message)
+          }
+          const { error: finishError } = await serviceClient.from('jobs')
+            .update({ status: 'done', error: null, finished_at: new Date().toISOString(), locked_until: null,
+                      ...addUsage(executionTime) })
+            .eq('id', job.id).eq('attempts', job.attempts).eq('status', 'running')
+          if (finishError) throw new Error(finishError.message)
+        }
+        return json({ ok: true, jobId: job.id, remoteId, runpodStatus: 'COMPLETED', jobStatus: 'done' })
+      } finally {
+        await serviceClient.from('runpod_dispatch').update({ dispatch_started_at: null })
+          .eq('job_id', job.id).eq('remote_id', remoteId).eq('dispatch_started_at', lock)
+      }
+    }
+
+    // Le webhook est signé et n’est utilisable que pour la tentative distante actuelle.
+    const callback = webhookEvent?.id === remoteId &&
+      ['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'].includes(String(webhookEvent?.status))
+      ? webhookEvent : null
+    const stRes = callback ? null : await fetch(`https://api.runpod.ai/v2/${endpointId}/status/${remoteId}`, {
       headers: { Authorization: `Bearer ${apiKey}` },
     })
-    const stJson = (await stRes.json().catch(() => ({}))) as {
+    if (stRes?.status === 404 && job.status === 'running' && job.provider === 'runpod') {
+      const recovery = await inspectRunpodRecovery({jobId, attempt: Number(job.attempts || 0),
+        startedAt: job.started_at, lockedUntil: job.locked_until, now: Date.now(),
+        exists: (key) => r2OutputExists(r2, key)})
+      if (recovery === 'publish') return await publish()
+      if (recovery === 'pending') {
+        return json({ok: true, jobId, remoteId, runpodStatus: 'STATUS_PENDING', jobStatus: 'running'})
+      }
+      const error = recovery === 'checkpoint'
+        ? 'RunPod a retiré la tâche. Le point de reprise est sur R2. Relance possible avec les mêmes réglages.'
+        : 'RunPod a retiré la tâche. Aucun rapport complet ni point de reprise disponible sur R2.'
+      const { error: saveError } = await serviceClient.from('jobs')
+        .update({status: 'failed', error, finished_at: new Date().toISOString(), locked_until: null,
+                 payload: {...job.payload, runpod_recovery: recovery}})
+        .eq('id', jobId).eq('attempts', job.attempts).eq('status', 'running')
+      if (saveError) throw new Error(saveError.message)
+      return json({ok: false, jobId, remoteId, runpodStatus: 'EXPIRED', jobStatus: 'failed', error})
+    }
+    const stJson = (callback ?? await stRes?.json().catch(() => ({})) ?? {}) as {
       status?: string
       error?: string
       /** Durée d'exécution facturée par RunPod (ms) et attente en file (ms). */
@@ -700,11 +809,9 @@ Deno.serve(async (req) => {
         progress?: { ratio?: number; last_frame?: number; total_frames?: number }
       }
     }
-    if (!stRes.ok || !stJson.status) {
-      return json({ error: `Statut RunPod indisponible (${stRes.status})`, remoteId }, 502)
+    if ((stRes && !stRes.ok) || !stJson.status) {
+      return json({ error: `Statut RunPod indisponible (${stRes?.status ?? 'aucun statut'})`, remoteId }, 502)
     }
-
-    const attemptPrefix = `netlify/jobs/${job.id}/${Number(job.attempts || 0)}/`
 
     if (stJson.status === 'COMPLETED' && stJson.output?.error && job.status !== 'done') {
       // Le worker a refusé proprement (source trop lourde, URL invalide…) : échec lisible.
@@ -735,13 +842,14 @@ Deno.serve(async (req) => {
       }
       // Une seule reprise même si le webhook et le navigateur interrogent en même temps.
       const { data: won } = await serviceClient.from('jobs')
-        .update({ status: 'failed', error: `Reprise automatique ${continuation} à ${ratio} %`, ...usage })
+        .update({ status: 'failed', error: `Reprise automatique ${continuation} à ${ratio} %`,
+                  payload: {...job.payload, runpod_recovery: 'checkpoint'}, ...usage })
         .eq('id', job.id).eq('status', 'running').select('id')
       if (!won || !won.length) {
         return json({ ok: true, jobId: job.id, remoteId, runpodStatus: 'PARTIAL', jobStatus: job.status })
       }
       const sampleFps: 5 | 10 = payload.sample_fps === 10 ? 10 : 5
-      const next = await startRun(job.id, sampleFps, payload.tiles_require_roi !== false, true, continuation)
+      const next = await startRun(job.id, sampleFps, payload.tiles_require_roi !== false, true, continuation, true)
       if (!next.ok) {
         await serviceClient.from('jobs')
           .update({ error: `Reprise automatique impossible à ${ratio} % : relance manuelle.` })
@@ -752,25 +860,7 @@ Deno.serve(async (req) => {
     }
 
     if (stJson.status === 'COMPLETED') {
-      if (job.status !== 'done') {
-        await publishRunpodOutput({
-          serviceClient,
-          r2,
-          matchId: job.match_id,
-          recordingId: job.recording_id,
-          attemptPrefix,
-        })
-        await adoptPanorama(serviceClient, r2, job.match_id, job.recording_id)
-        await serviceClient.from('recordings').update({ status: 'ready' }).eq('id', job.recording_id)
-        // QA-09 : temps GPU réellement facturé par RunPod et coût estimé (centimes USD),
-        // pour vérifier le coût par match. Tarif par seconde réglable : SUNU_GPU_USD_PER_SECOND.
-        const usage = addUsage(stJson.executionTime)
-        await serviceClient
-          .from('jobs')
-          .update({ status: 'done', error: null, finished_at: new Date().toISOString(), ...usage })
-          .eq('id', job.id)
-      }
-      return json({ ok: true, jobId: job.id, remoteId, runpodStatus: 'COMPLETED', jobStatus: 'done' })
+      return await publish(stJson.executionTime)
     }
 
     if (stJson.status === 'FAILED' || stJson.status === 'CANCELLED' || stJson.status === 'TIMED_OUT') {
@@ -789,6 +879,7 @@ Deno.serve(async (req) => {
 
     return json({ ok: true, jobId: job.id, remoteId, runpodStatus: stJson.status, jobStatus: job.status })
   } catch (err) {
-    return json({ error: (err as Error).message }, 500)
+    const message = err instanceof Error ? err.message : 'Erreur de publication RunPod.'
+    return json({ error: message.replace(/https?:\/\/\S+/g, '[lien masqué]') }, 500)
   }
 })

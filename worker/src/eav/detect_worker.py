@@ -109,6 +109,10 @@ class DetectionJobError(RuntimeError):
     """Motif sans secret que l'utilisateur peut lire."""
 
 
+class CheckpointUnavailable(DetectionJobError):
+    """Le point imposé pour une reprise ne correspond pas à l’analyse."""
+
+
 @dataclass
 class PitchSpec:
     """Délimitation du match pour un enregistrement (D-23 / D-25).
@@ -431,6 +435,7 @@ def run_detect(
     deadline: float | None = None,
     checkpoint_every_s: float = 600.0,
     on_checkpoint: Callable[[Path], None] | None = None,
+    require_checkpoint: bool = False,
 ) -> DetectResult:
     """Détecte joueurs et ballon sur un proxy local, puis suit les joueurs.
 
@@ -530,6 +535,8 @@ def run_detect(
                 LOGGER.info("Reprise détectée depuis la sauvegarde locale jusqu'à l'image %s.", resume_until)
         except (OSError, ValueError, TypeError, IndexError):
             cached_by_frame, resume_until = {}, -1
+    if require_checkpoint and not 0 <= resume_until < total_frames:
+        raise CheckpointUnavailable("Point de reprise incompatible avec cette vidéo ou cette cadence. Aucun nouveau calcul lancé.")
 
     def save_checkpoint(last_idx: int) -> None:
         payload = {
@@ -632,6 +639,9 @@ def run_detect(
         if last_ckpt_idx > resume_until:
             save_checkpoint(last_ckpt_idx)
         raise
+    if on_checkpoint is not None and last_ckpt_idx > resume_until:
+        # En cas de coupure durant le suivi ou le rapport, la détection est déjà sauvegardée en entier.
+        save_checkpoint(last_ckpt_idx)
     ckpt_path.unlink(missing_ok=True)
     gpu_seconds = time.monotonic() - start
     if on_progress is not None:

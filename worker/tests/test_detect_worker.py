@@ -540,8 +540,16 @@ def test_reprise_detect_checkpoint_saute_les_frames_deja_traitees(tmp_path: Path
 
     import pyarrow.parquet as pq
 
+    from eav.detect_worker import CheckpointUnavailable
+
     det = _ResumeDet()
-    res = run_detect(vid, out_dir, detector=det, step_fps=10.0, pitch=None)
+    with pytest.raises(CheckpointUnavailable):
+        run_detect(vid, out_dir, detector=det, step_fps=5.0, require_checkpoint=True)
+    assert not det.seen
+    snapshots: list[int] = []
+    res = run_detect(vid, out_dir, detector=det, step_fps=10.0, pitch=None, require_checkpoint=True,
+                     on_checkpoint=lambda path: snapshots.append(json.loads(path.read_text())["last_index"]))
+    assert snapshots == [det.seen[-1]]
     assert det.seen and all(idx > 5 for idx in det.seen)
     assert not (out_dir / "detect_checkpoint.json").exists()
     table = pq.read_table(res.detections_path)

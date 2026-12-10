@@ -126,6 +126,15 @@ def handler(job: dict) -> dict:
             root = Path(directory)
             source = root / "source"
             start = monotonic()
+            output = root / "output"
+            resumed = False
+            if checkpoint_get and options.get("resume"):
+                try:
+                    resumed = _fetch_checkpoint(client, checkpoint_get, output)
+                except (httpx.HTTPError, OSError, ValueError, EOFError):
+                    pass
+            if options.get("resume_required") and not resumed:
+                return {"error": "Le point de reprise est indisponible ou illisible. Aucun nouveau calcul lancé."}
             limit = int(os.getenv("SUNU_MAX_SOURCE_BYTES", str(18 * 1024**3)))
             try:
                 received = _download(client, source_url, source, limit)
@@ -142,13 +151,6 @@ def handler(job: dict) -> dict:
                     # Messages rédigés pour l'utilisateur, sans URL ni secret.
                     return {"error": f"Assemblage 2 téléphones : {error}"}
                 options = {**options, "camera": "fixed"}
-            output = root / "output"
-            resumed = False
-            if checkpoint_get and options.get("resume"):
-                try:
-                    resumed = _fetch_checkpoint(client, checkpoint_get, output)
-                except (httpx.HTTPError, OSError, ValueError):
-                    resumed = False  # point de reprise illisible : on repart de zéro
             # Budget de détection : au-delà, pause propre et reprise par une nouvelle tâche,
             # plutôt qu'un arrêt brutal par RunPod qui perd tout (#634, 09/12/2026).
             budget = float(options.get("time_budget_s") or 0)
@@ -157,10 +159,12 @@ def handler(job: dict) -> dict:
             if CHECKPOINT in urls:
                 def push(path: Path) -> None:
                     _push_checkpoint(client, urls[CHECKPOINT], path)
-            from eav.detect_worker import DetectionPaused
+            from eav.detect_worker import CheckpointUnavailable, DetectionPaused
 
             try:
                 result = analyze(source, output, options, deadline=deadline, on_checkpoint=push)
+            except CheckpointUnavailable as error:
+                return {"error": str(error)}
             except DetectionPaused as pause:
                 if push is None:
                     return {"error": "Budget de temps atteint sans point de reprise"}

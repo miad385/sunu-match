@@ -6,6 +6,8 @@ export function runpodStatusLabel(status?: string): string {
     case 'IN_PROGRESS': return 'analyse en cours sur le GPU'
     case 'COMPLETED': return 'terminée'
     case 'PARTIAL': return 'pause d’un match long, reprise automatique'
+    case 'STATUS_PENDING': return 'vérification de l’état et des sauvegardes'
+    case 'EXPIRED': return 'tâche expirée'
     case 'FAILED': case 'TIMED_OUT': case 'CANCELLED': return 'interrompue'
     default: return status ? `statut ${status}` : 'en file'
   }
@@ -13,5 +15,5 @@ export function runpodStatusLabel(status?: string): string {
 
 /** Statuts qui exigent de recharger la fiche (fin, échec, reprise d'un match long). */
 export function runpodNeedsReload(status?: string, ok = true): boolean {
-  return !ok || ['COMPLETED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'PARTIAL'].includes(String(status))
+  return !ok || ['COMPLETED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'PARTIAL', 'EXPIRED'].includes(String(status))
 }
