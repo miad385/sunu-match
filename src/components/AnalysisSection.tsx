@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { downloadFresh } from '../lib/freshStorage'
 import {
-  calibLabel, fmtPercent, fmtTime, frameAt, interpolateTimelineRow, metaCoverage, parseSlice, possessionAt, possessionNote, sliceFile, statsAt, teamColor,
+  calibLabel, fmtPercent, fmtTime, frameAt, interpolateTimelineRow, matchPossession, metaCoverage, parseSlice, possessionNote, sliceFile, statsAt, teamColor,
   type AnalysisMeta, type Side, type TimelineRow,
 } from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
@@ -781,7 +781,7 @@ export function AnalysisSection({
 
   // Statistiques à l'instant lu ou sur le match entier (bascule du panneau).
   const statT = scope === 'full' ? meta.timeline.last_ms : tNowMs
-  const possession = possessionAt(meta.possession, meta.timeline.first_ms, statT)
+  const possession = matchPossession(meta, statT)
   const liveS = scope === 'full' ? statsAt(meta.events, meta.possession, meta.timeline.first_ms, meta.timeline.last_ms) : live
   const derivedOk = !pending && Boolean(extra)
   const ex = extraStatsAt(countableEvents(meta, refined), officialEvents, statT)
@@ -794,8 +794,8 @@ export function AnalysisSection({
   const km = (side: Side) => (meta.team_stats[side]?.distance_m != null ? (meta.team_stats[side]!.distance_m as number) / 1000 : null)
   const statGroups = buildStatGroups({
     showBall,
-    possession: cov.groundMetrics ? possession.share : { A: null, B: null },
-    possessionNote: `${!cov.groundMetrics || possession.share.A === null ? 'Possession non mesurable. ' : ''}${possessionNote(possession.coverage)}`,
+    possession: possession.share,
+    possessionNote: `${possession.share.A === null ? 'Possession non mesurable. ' : ''}${possessionNote(possession.coverage)}`,
     disciplineRecorded: officialEvents.length > 0,
     passes: pair((s) => liveS[s].passes),
     passesFailed: pair((s) => liveS[s].passes_failed),

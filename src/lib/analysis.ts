@@ -179,6 +179,12 @@ export function possessionAt(segments: PossessionSegment[], startMs: number, end
   }
 }
 
+/** Règle de publication commune aux vues du match, même pour les anciens résultats. */
+export function matchPossession(meta: AnalysisMeta, endMs = meta.timeline.last_ms) {
+  const measured = possessionAt(meta.possession, meta.timeline.first_ms, endMs)
+  return metaCoverage(meta).groundMetrics ? measured : { ...measured, share: { A: null, B: null } }
+}
+
 /** Précise le dénominateur de la possession, y compris le temps sans attribution. */
 export function possessionNote(coverage: number | null): string {
   if (coverage === null) return 'Temps de lecture insuffisant pour estimer la possession.'
