@@ -1,5 +1,5 @@
 import { runpodNeedsReload } from '../lib/runpodStatus'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getEnginePreference, requestCloudAnalysis, setEnginePreference } from '../lib/cloudDispatch'
 import { supabase } from '../lib/supabase'
@@ -33,7 +33,7 @@ import {
   proposedStrategyFor,
   proposedStrategyLabel,
 } from '../lib/scoreDisplay'
-import type { AnalysisMeta } from '../lib/analysis'
+import { fmtPercent, matchPossession, possessionNote, type AnalysisMeta } from '../lib/analysis'
 import type { PlayerMatchStats } from '../lib/types'
 import { useApp } from '../store'
 import { usePageTitle } from '../hooks/usePageTitle'
@@ -106,7 +106,12 @@ export default function MatchPage() {
   const [runpodStatus, setRunpodStatus] = useState<{ ok: boolean; text: string; jobId?: number } | null>(null)
   const [localStudioMsg, setLocalStudioMsg] = useState<string | null>(null)
   const [runpodBusy, setRunpodBusy] = useState(false)
-  const [analysisMeta, setAnalysisMeta] = useState<AnalysisMeta | null>(null)
+  const [analysis, setAnalysis] = useState<{ recordingId: string; meta: AnalysisMeta } | null>(null)
+  const recordingId = recording?.id
+  const analysisMeta = analysis?.recordingId === recordingId ? analysis?.meta ?? null : null
+  const onAnalysisMeta = useCallback((meta: AnalysisMeta) => {
+    if (recordingId) setAnalysis({ recordingId, meta })
+  }, [recordingId])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -230,6 +235,8 @@ export default function MatchPage() {
   const teamB = teams.find((t) => t.side === 'B')
   const goals = events.filter((e) => e.type === 'goal')
   const score = describeScore(match, goals)
+  const possession = analysisMeta ? matchPossession(analysisMeta) : null
+  const possessionA = possession?.share.A ?? null
 
   const openLandmarksEditor = () => {
     setShowLandmarks(true)
@@ -559,7 +566,7 @@ export default function MatchPage() {
           teamLabelB={teamB?.label ?? 'Équipe B'}
           joinCode={match.join_code}
           canWrite={canWrite} version={detectJob?.status ?? ''}
-          onMeta={setAnalysisMeta}
+          onMeta={onAnalysisMeta}
           onRequestLandmarks={openLandmarksEditor}
           officialEvents={events
             .filter((e) => ['foul', 'penalty', 'card_yellow', 'card_red'].includes(e.type))
@@ -810,10 +817,9 @@ export default function MatchPage() {
           )}
           <StatValue
             label="Possession A"
-            value={analysisMeta?.team_stats.A?.possession ?? null}
-            unit="%"
-            confidence={analysisMeta?.team_stats.A?.possession_confidence ?? null}
-            hint="Disponible après l'analyse vidéo"
+            value={possessionA === null ? null : fmtPercent(possessionA / 100)}
+            confidence={possession?.coverage}
+            hint={possession ? possessionNote(possession.coverage) : 'Disponible après l’analyse vidéo'}
           />
           <StatValue
             label="Distance totale"

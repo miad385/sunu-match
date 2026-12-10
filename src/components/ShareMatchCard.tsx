@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { metaCoverage, type AnalysisMeta } from '../lib/analysis'
+import { fmtPercent, matchPossession, metaCoverage, type AnalysisMeta, type Side } from '../lib/analysis'
 
 interface ShareMatchCardProps {
   matchId: string
@@ -92,13 +92,16 @@ async function buildMatchCardBlob(props: ShareMatchCardProps): Promise<Blob | nu
   const cov = meta ? metaCoverage(meta) : null
   const distA = meta?.team_stats.A?.distance_m != null ? `${(meta.team_stats.A.distance_m / 1000).toFixed(1)} km` : 'non mesurable'
   const distB = meta?.team_stats.B?.distance_m != null ? `${(meta.team_stats.B.distance_m / 1000).toFixed(1)} km` : 'non mesurable'
-  const possA = meta?.team_stats.A?.possession != null ? `${Math.round(meta.team_stats.A.possession)} %` : '—'
-  const possB = meta?.team_stats.B?.possession != null ? `${Math.round(meta.team_stats.B.possession)} %` : '—'
+  const possession = meta ? matchPossession(meta) : null
+  const possessionValue = (side: Side) => {
+    const value = possession?.share[side]
+    return value == null ? 'non mesurable' : fmtPercent(value / 100)
+  }
   const shotsA = meta?.events.filter((e) => e.side === 'A' && e.type === 'shot').length ?? 0
   const shotsB = meta?.events.filter((e) => e.side === 'B' && e.type === 'shot').length ?? 0
 
   const rows: Array<[string, string, string]> = [
-    ['Possession', possA, possB],
+    ['Possession', possessionValue('A'), possessionValue('B')],
     ['Tirs détectés', meta ? String(shotsA) : '—', meta ? String(shotsB) : '—'],
     ['Distance totale', distA, distB],
     ['Recalage terrain', cov ? `${Math.round(cov.terrain * 100)} %` : '—', cov ? (cov.groundMetrics ? 'Fiable' : 'Indicatif') : '—'],

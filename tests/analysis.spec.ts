@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  calibLabel, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, metaCoverage, parseMeta, parseSlice, possessionAt, sliceFile, sliceIndexFor, statsAt, teamColor,
+  calibLabel, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, matchPossession, metaCoverage, parseMeta, parseSlice, possessionAt, sliceFile, sliceIndexFor, statsAt, teamColor,
   type AnalysisEvent, type PossessionSegment,
 } from '../src/lib/analysis'
 import { publishedBall2D } from '../src/lib/analysisRefine'
@@ -75,6 +75,19 @@ describe('fichiers web (worker → fiche du match)', () => {
     expect(result.coverage).toBeCloseTo(0.136, 3)
     expect(possessionAt([{ start_ms: 0, end_ms: 600, side: 'A' }], 200, 1200))
       .toEqual({ share: { A: 100, B: 0 }, coverage: 0.4 })
+  })
+
+  it('écarte les anciens pourcentages du résumé et de la carte de partage', () => {
+    const meta = parseMeta({
+      schema: 1, meta: { width: 1920, height: 1080 }, quality: { calibrated_rate: 0.77 },
+      timeline: { slice_ms: 60_000, files: [], first_ms: 0, last_ms: 10_000 },
+      team_stats: { A: { possession: 47.7, possession_confidence: 0.9 }, B: { possession: 52.3 } },
+      possession: [{ start_ms: 0, end_ms: 1400, side: 'A' }],
+    })!
+    expect(matchPossession(meta)).toEqual({ share: { A: null, B: null }, coverage: 0.14 })
+    expect(matchPossession(meta, 2000)).toEqual({ share: { A: 100, B: 0 }, coverage: 0.7 })
+    expect(matchPossession({ ...meta, quality: { ...meta.quality, calibrated_rate: 0.5 } }, 2000).share)
+      .toEqual({ A: null, B: null })
   })
 
   it('conserve la provenance du ballon et exclut les projections hors terrain de la chaleur', () => {

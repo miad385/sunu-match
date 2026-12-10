@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
 import {
-  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, metaCoverage, possessionAt, possessionNote, teamColor, type AnalysisMeta, type Side,
+  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, matchPossession, metaCoverage, possessionNote, teamColor, type AnalysisMeta, type Side,
 } from '../lib/analysis'
 import { reliabilityOf } from '../components/analysis/reliability'
 import { useAnalysis } from '../lib/useAnalysis'
@@ -45,8 +45,8 @@ function Report({ matchId, meta, title, refined, official, heatmaps, heatStatus 
   const q = meta.quality
   const cov = metaCoverage(meta)
   const indicative = reliabilityOf(cov, q.indicative).level !== 'good'
-  const possession = possessionAt(meta.possession, meta.timeline.first_ms, meta.timeline.last_ms)
-  const possessionValue = (side: Side) => cov.groundMetrics && possession.share[side] !== null
+  const possession = matchPossession(meta)
+  const possessionValue = (side: Side) => possession.share[side] !== null
     ? fmtPercent(possession.share[side] / 100) : 'non mesurable'
   const A = meta.team_stats.A
   const B = meta.team_stats.B
