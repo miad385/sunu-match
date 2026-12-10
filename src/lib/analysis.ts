@@ -13,7 +13,7 @@
 
 export type Side = 'A' | 'B'
 export type TeamLabel = 'A' | 'B' | 'autres' | 'hors' | 'inconnu'
-export type ActorRole = 'player' | 'goalkeeper' | 'referee' | 'assistant_referee'
+export type ActorRole = 'player' | 'goalkeeper' | 'referee' | 'assistant_referee' | 'unknown'
 
 export interface AnalysisEvent {
   t_ms: number

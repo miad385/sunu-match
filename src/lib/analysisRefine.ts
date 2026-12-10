@@ -15,7 +15,7 @@
  * y de 0 à la largeur W ; A attaque vers +x.
  * Tout ce qui est dérivé ici est « indicatif » et porte source = 'derived'.
  */
-import type { AnalysisEvent, AnalysisMeta, Side, TeamLabel, TimelineRow } from './analysis'
+import type { ActorRole, AnalysisEvent, AnalysisMeta, Side, TeamLabel, TimelineRow } from './analysis'
 import { cleanBallTrack, type BallTrack } from './ballTrack'
 import { insidePitch } from './pitchDraw'
 
@@ -127,7 +127,7 @@ export function imageToGround(map: ImageGroundMap, [x, y]: Pt): Pt | null {
 /* Séries par piste et vue 2D continue                                 */
 /* ------------------------------------------------------------------ */
 
-export type Role = 'player' | 'goalkeeper' | 'referee' | 'assistant_referee'
+export type Role = ActorRole
 
 interface Series { t: number[]; x: number[]; y: number[]; team: TeamLabel; role: Role; estimated?: Set<number> }
 
@@ -295,7 +295,7 @@ export function promoteKeepersFromOthers(tracks: Map<number, Series>, L: number,
   }
   const out: Array<{ id: number; team: Side }> = []
   for (const [id, s] of tracks) {
-    if (s.role === 'goalkeeper' || s.t.length < 25) continue
+    if (s.role === 'goalkeeper' || s.role === 'referee' || s.role === 'assistant_referee' || s.t.length < 25) continue
     if (s.team !== 'autres' && s.team !== 'A' && s.team !== 'B') continue
     const xs = [...s.x].sort((a, b) => a - b)
     const med = xs[Math.floor(xs.length / 2)]
