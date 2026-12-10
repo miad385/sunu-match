@@ -104,7 +104,7 @@ function drawRadar(
     // Vue fiabilisée : pistes raccordées, trous interpolés, arbitres projetés.
     for (const d of dots) {
       if (team2d !== 'all' && d.team !== team2d) continue
-      const referee = d.role === 'referee' || d.role === 'assistant_referee' || d.team === 'autres'
+      const referee = d.role === 'referee' || d.role === 'assistant_referee'
       ctx.globalAlpha = d.ghost ? 0.45 : 1
       ctx.fillStyle = teamColor(d.team)
       ctx.beginPath()

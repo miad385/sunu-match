@@ -49,7 +49,7 @@ def _compact_entry(e: dict[str, Any]) -> dict[str, Any]:
     if e.get("boxes"):
         out["b"] = [[int(b[0]), round(b[1]), round(b[2]), round(b[3]), round(b[4]), b[5]]
                     for b in e["boxes"]]
-    if e.get("ball"):
+    if e.get("ball") and not e.get("ball_estimated"):
         out["o"] = [round(v) for v in e["ball"]]
     if e.get("ball_m"):
         out["om"] = [_r1(v) for v in e["ball_m"]]
@@ -107,7 +107,7 @@ def web_payloads(data: dict[str, Any]) -> dict[str, bytes]:
     if timeline:
         total = len(timeline)
         quality["calibrated_rate"] = round(sum(1 for r in timeline if r.get("calibrated")) / total, 4)
-        quality["ball_visibility"] = round(sum(1 for r in timeline if r.get("ball")) / total, 4)
+        quality["ball_visibility"] = round(sum(1 for r in timeline if r.get("ball") and not r.get("ball_estimated")) / total, 4)
         quality["ball_ground_rate"] = round(
             sum(1 for r in timeline if r.get("calibrated") and r.get("ball_m")) / total, 4
         )

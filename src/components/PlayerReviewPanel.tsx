@@ -234,10 +234,13 @@ export function PlayerReviewPanel(props: PlayerReviewPanelProps) {
                         Arbitre touche (ADT)
                       </span>
                     )}
-                    {currentTeam === 'autres' && p.role !== 'goalkeeper' && p.role !== 'assistant_referee' && (
+                    {currentTeam === 'autres' && (p.role === 'referee' || !p.role) && (
                       <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-xs font-semibold text-warn">
                         Arbitre (ARB)
                       </span>
+                    )}
+                    {currentTeam === 'autres' && p.role === 'unknown' && (
+                      <span className="rounded bg-ink/10 px-1.5 py-0.5 text-xs text-ink/70">Rôle à confirmer</span>
                     )}
                     {tag?.guestName && (
                       <span className="truncate text-xs font-semibold text-pitch">

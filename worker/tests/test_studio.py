@@ -8,13 +8,19 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from eav.detect import Detection
+from eav.studio.actors import ActorGeometry, refine_actors
 from eav.studio.analysis import (
     build_studio,
+    classify_actor_roles,
     cluster_teams,
+    fill_ball_ground_track,
     match_frame,
     orient_teams,
     torso_feature,
 )
+from eav.studio.ball import BallCandidate, stationary_ball_evidence
+from eav.web_results import _compact_entry
 
 LOUE_SNBOYS = [(33.75, 52.75), (67.5, 52.75), (67.5, 105.5), (33.75, 105.5)]
 
@@ -239,8 +245,6 @@ def test_un_seul_gardien_par_but_et_correction_arbitre_respectee():
     un seul gardien par but ; une piste corrigée en « autres » n'est jamais gardien."""
     import numpy as np
 
-    from eav.studio.analysis import classify_actor_roles
-
     n = 100
     def track(x, y, present=n):
         arr = np.full((n, 2), np.nan)
@@ -263,11 +267,9 @@ def test_un_seul_gardien_par_but_et_correction_arbitre_respectee():
 
 def test_gardien_au_maillot_different_reconnu_comme_dernier_homme():
     """Lot 5D : le gardien B porte un maillot rangé en « autres » et sort à 25 m
-    de son but ; il reste le dernier homme → gardien B. L'arbitre central,
-    qui suit le jeu, reste arbitre."""
+    de son but ; il reste le dernier homme → gardien B. Une piste centrale
+    reste ambiguë sans la preuve de rôle, et garde le rôle arbitre avec cette preuve."""
     import numpy as np
-
-    from eav.studio.analysis import classify_actor_roles
 
     n = 100
     rng = np.random.default_rng(3)
@@ -279,4 +281,71 @@ def test_gardien_au_maillot_different_reconnu_comme_dernier_homme():
     pos[21] = np.column_stack([np.linspace(35, 70, n), np.full(n, 30.0)])
     updated, roles = classify_actor_roles(teams, pos, 105.0, 68.0)
     assert roles[20] == "goalkeeper" and updated[20][0] == "B"
+    assert roles[21] == "unknown" and updated[21][0] == "autres"
+    updated, roles = classify_actor_roles(teams, pos, 105.0, 68.0, referees={21})
     assert roles[21] == "referee" and updated[21][0] == "autres"
+
+
+def _ball(index: int, ground: tuple[float, float]) -> BallCandidate:
+    # Le panoramique déplace l'objet dans l'image, même s'il ne bouge pas au sol.
+    x = 80 + 7 * index
+    return BallCandidate(Detection(5 * index, "ball", 0.65, x, 50, x + 5, 55), index, np.array(ground))
+
+
+def test_stationary_object_is_rejected_but_rolling_ball_and_supported_restart_survive():
+    static = [_ball(i, (65.0 + 0.1 * (i % 3), 42.0)) for i in range(24)]
+    rolling = [_ball(i, (24.0 + i * 0.9, 13.0)) for i in range(24)]
+    candidates = [candidate for pair in zip(static, rolling) for candidate in pair]
+    far = np.repeat([[45.0, 17.0]], 24, axis=0)
+    rejected, supported = stationary_ball_evidence(candidates, {7: far}, 0.2)
+    assert rejected == {id(b.detection) for b in static}
+    assert not supported
+
+    restart = [_ball(i, (52.5, 34.0)) for i in range(24)]
+    kicker = np.repeat([[52.3, 34.8]], 24, axis=0)
+    assert stationary_ball_evidence(restart, {7: kicker}, 0.2) == (set(), {id(b.detection) for b in restart})
+
+    recurring = [_ball(i, (70.0, 40.0)) for i in [*range(7), *range(19, 36)]]
+    rejected, supported = stationary_ball_evidence(recurring, {}, 0.2)
+    assert rejected == {id(b.detection) for b in recurring} and not supported
+
+
+def test_free_kick_wait_is_preserved_when_the_kicker_approaches_and_the_ball_leaves():
+    stationary = [_ball(i, (25.0, 15.0)) for i in range(26)]
+    moving = [_ball(28, (27.0, 14.0)), _ball(29, (28.5, 13.2))]
+    kicker = np.repeat([[21.3, 15.0]], 30, axis=0)
+    kicker[25:27] = (23.0, 15.0)
+    rejected, supported = stationary_ball_evidence(stationary + moving, {5: kicker}, 0.2)
+    assert not rejected
+    assert supported == {id(x.detection) for x in stationary}
+
+
+def test_rejected_observations_do_not_get_interpolated_or_published_as_detections():
+    ground = np.array([[1.0, 1.0], [np.nan, np.nan], [2.0, 2.0]])
+    assert fill_ball_ground_track(ground, 0.2, blocked=np.array([False, True, False])) == 0
+    example = _compact_entry({"t_ms": 200, "calibrated": True, "ball": [10, 10, 14, 14],
+                              "ball_estimated": True, "ball_m": [1.5, 1.5]})
+    assert "o" not in example and example["om"] == [1.5, 1.5]
+
+
+def test_referee_kit_stands_apart_and_sideline_does_not_imply_assistant():
+    teams = {1: ("A", 0.8), 2: ("A", 0.8), 3: ("A", 0.8), 4: ("B", 0.8), 5: ("B", 0.8), 6: ("B", 0.8),
+             7: ("A", 0.55), 8: ("autres", 0.8), 9: ("A", 0.8), 10: ("autres", 0.8)}
+    white = np.array([195, 120, 137, 142, 72, 84])
+    dark = np.array([118, 114, 152, 48, 69, 90])
+    contrasting = np.array([186, 118, 139, 42, 69, 90])
+    kits = {1: white, 2: white, 3: white, 4: dark, 5: dark, 6: dark, 7: contrasting,
+            8: dark + 2, 9: white, 10: dark}
+    geometry = {t: ActorGeometry(np.arange(32), np.column_stack([np.linspace(35, 44, 32), np.full(32, y)]))
+                for t, y in zip(range(1, 11), (20, 25, 36, 29, 38, 43, 30, 35, 1, 70))}
+    assigned, refs = refine_actors(teams, kits, geometry, 105, 68, {}, 5)
+    assigned, roles = classify_actor_roles(assigned, {t: g.points for t, g in geometry.items()},
+                                            105, 68, referees=refs, kits=kits)
+    assert refs == {7}
+    assert assigned[7][0] == "autres" and roles[7] == "referee"
+    assert assigned[8][0] == "B" and roles[8] == "player"
+    assert assigned[9][0] == "A" and roles[9] == "player"
+    assert assigned[10][0] == "hors" and roles[10] == "unknown"
+
+    validated, refs = refine_actors(teams, kits, geometry, 105, 68, {7: "A"}, 5)
+    assert validated[7] == teams[7] and 7 not in refs

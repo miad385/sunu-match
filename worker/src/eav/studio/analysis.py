@@ -35,6 +35,8 @@ from ..events import (
     possession_share,
 )
 from ..geometry import movement_stats
+from .actors import ActorGeometry, kit_feature, refine_actors
+from .ball import BallCandidate, stationary_ball_evidence
 
 CALIBRATION_MIN_RATE = 0.6      # en dessous : statistiques « indicatives »
 TRACK_MIN_FRAMES = 25           # E-035 : pistes plus courtes = suivi fragile
@@ -244,12 +246,13 @@ def classify_actor_roles(
     length_m: float,
     width_m: float,
     overrides: dict[int, str] | None = None,
+    referees: set[int] | None = None,
+    kits: dict[int, np.ndarray] | None = None,
 ) -> tuple[dict[int, tuple[str, float]], dict[int, str]]:
     """Distingue gardiens (GB), arbitres centraux (ARB) et arbitres de touche (ADT).
 
-    - Arbitre de touche : piste cantonnée le long d'une touche (|y| <= 3.5 m ou
-      |y - W| <= 3.5 m sur >= 68 % des images) avec faible variation en y -> classée
-      en « autres » + rôle `assistant_referee` (jamais joueur A/B).
+    - Arbitre de touche : tenue comparable à celle d'un arbitre identifié,
+      déplacement le long de la touche et absence d'affiliation aux équipes.
     - Gardien : piste présente >= 68 % du temps dans une zone de but (x <= 22 m ou
       x >= L - 22 m) et centrée sur la largeur -> rattachée à l'équipe défendue (A ou B)
       avec rôle `goalkeeper` (évite l'étiquette erronée « ARB »).
@@ -257,9 +260,18 @@ def classify_actor_roles(
     manual = overrides or {}
     updated = dict(teams)
     roles: dict[int, str] = {}
+    central = referees or set()
+    values = kits or {}
+    official_kits = [values[t] for t in central if t in values]
+
+    def role_of(tid: int, team: str) -> str:
+        if tid in central or manual.get(tid) == "autres":
+            return "referee"
+        return "player" if team in TEAM_LABELS else "unknown"
+
     if length_m <= 0 or width_m <= 0:
         for tid, (g, _c) in updated.items():
-            roles[tid] = "referee" if g == "autres" else "player"
+            roles[tid] = role_of(tid, g)
         return updated, roles
 
     # Lot 5C : gardien = surface de réparation (16,5 m), axe du but, présence
@@ -278,29 +290,30 @@ def classify_actor_roles(
     if aligned:
         field_x = np.column_stack([np.asarray(local_pos[tid], dtype=float)[:, 0] for tid in aligned])
     for tid, (grp, conf) in list(updated.items()):
+        roles[tid] = role_of(tid, grp)
+        if grp == "hors" or roles[tid] == "referee":
+            continue
         pts = local_pos.get(tid)
         if pts is None:
-            roles[tid] = "referee" if grp == "autres" else "player"
             continue
         ok = np.all(np.isfinite(pts), axis=1)
         valid = pts[ok]
         if len(valid) < 4:
-            roles[tid] = "referee" if grp == "autres" else "player"
             continue
         xs, ys = valid[:, 0], valid[:, 1]
         presence = len(valid) / n_frames
         near_sideline = (np.abs(ys) <= 3.5) | (np.abs(ys - width_m) <= 3.5)
         y_std = float(np.std(ys))
-        # Juge de touche : longe la ligne de touche sans rentrer dans l'axe du jeu.
-        if (float(np.mean(near_sideline)) >= 0.68 and y_std <= 2.8 and presence >= 0.15
-                and tid not in manual):
+        # La ligne seule ne suffit pas : un ailier et un coach peuvent la longer.
+        kit = values.get(tid)
+        matches_kit = kit is not None and any(np.linalg.norm(kit - ref) <= 30 for ref in official_kits)
+        if (grp in ("autres", "inconnu") and matches_kit and tid not in manual
+                and float(np.mean(near_sideline)) >= 0.80 and y_std <= 2.8
+                and np.ptp(xs) >= min(5.0, 0.08 * length_m)):
             updated[tid] = ("autres", max(conf, 0.72))
             roles[tid] = "assistant_referee"
             continue
 
-        roles[tid] = "referee" if grp == "autres" else "player"
-        if manual.get(tid) == "autres":
-            continue
         med_x = float(np.median(xs))
         med_y = float(np.median(ys))
         in_left_box = float(np.mean(xs <= gk_depth)) >= 0.8
@@ -355,7 +368,7 @@ def classify_actor_roles(
 
 def sample_team_features(proxy: Path, tracks: Sequence[Any],
                          keep: Callable[[Any, int], bool],
-                         per_track: int = 6) -> dict[int, np.ndarray]:
+                         per_track: int = 6, *, kits: dict[int, np.ndarray] | None = None) -> dict[int, np.ndarray]:
     """Lit le proxy UNE fois et mesure la couleur du torse de chaque piste
     gardée, sur au plus `per_track` images réparties sur sa durée."""
     import cv2
@@ -369,6 +382,7 @@ def sample_team_features(proxy: Path, tracks: Sequence[Any],
         for i in pick:
             wanted.setdefault(t.frames[i], []).append((t.track_id, t.boxes[i]))
     samples: dict[int, list[np.ndarray]] = {}
+    kit_samples: dict[int, list[np.ndarray]] = {}
     if not wanted:
         return {}
     cap = cv2.VideoCapture(str(proxy))
@@ -382,8 +396,14 @@ def sample_team_features(proxy: Path, tracks: Sequence[Any],
                 f = torso_feature(frame, box)
                 if f is not None:
                     samples.setdefault(tid, []).append(f)
+                if kits is not None:
+                    kit = kit_feature(frame, box)
+                    if kit is not None:
+                        kit_samples.setdefault(tid, []).append(kit)
     finally:
         cap.release()
+    if kits is not None:
+        kits.update({tid: np.median(v, axis=0) for tid, v in kit_samples.items() if len(v) >= 3})
     return {tid: np.median(np.array(v), axis=0) for tid, v in samples.items()}
 
 
@@ -449,17 +469,29 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     # Positions au sol, dans le repère du match.
     local_pos: dict[int, np.ndarray] = {}
     mean_x: dict[int, float] = {}
+    actor_geometry: dict[int, ActorGeometry] = {}
     presence: dict[int, int] = {}
     for t in result.tracks:
         pts = membership.positions_m.get(t.track_id) if membership is not None else None
         arr = np.full((n, 2), np.nan)
         count = 0
+        actor_indices = []
+        actor_points = []
         for i, f in enumerate(t.frames):
-            if f not in pos_of or not in_match(t, i):
+            if f not in pos_of:
                 continue
-            count += 1
+            keep = in_match(t, i)
+            count += int(keep)
             if pts is not None and mf is not None and i < len(pts) and np.all(np.isfinite(pts[i])):
-                arr[pos_of[f]] = mf.to_local(np.asarray(pts[i]))[0]
+                loc = mf.to_local(np.asarray(pts[i]))[0]
+                if keep:
+                    arr[pos_of[f]] = loc
+                frame_cal = calib.frames.get(f) if calib is not None else None
+                if frame_cal is not None and frame_cal.calibrated:
+                    actor_indices.append(pos_of[f])
+                    actor_points.append(loc)
+        if actor_points:
+            actor_geometry[t.track_id] = ActorGeometry(np.array(actor_indices), np.array(actor_points))
         presence[t.track_id] = count
         if count:
             local_pos[t.track_id] = arr
@@ -478,8 +510,9 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     frame_times_ms = norm_times
 
     # Équipes & Rôles (Gardien / Arbitre central / Arbitre de touche).
+    kits: dict[int, np.ndarray] = {}
     if team_features is None:
-        team_features = sample_team_features(proxy, result.tracks, in_match)
+        team_features = sample_team_features(proxy, result.tracks, in_match, per_track=8, kits=kits)
     weights = {tid: float(c) for tid, c in presence.items()}
     groups = cluster_teams({t: team_features.get(t) for t in local_pos}, weights)
     teams = orient_teams(groups, mean_x)
@@ -487,9 +520,13 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     for tid, label in (team_overrides or {}).items():
         teams[int(tid)] = (label, 1.0)
         team_source[int(tid)] = "validated"
-    roles: dict[int, str] = {t: ("referee" if g == "autres" else "player") for t, (g, _c) in teams.items()}
+    manual = team_overrides or {}
+    roles: dict[int, str] = {t: ("referee" if manual.get(t) == "autres"
+                                  else "player" if g in TEAM_LABELS else "unknown")
+                              for t, (g, _c) in teams.items()}
     if mf is not None:
-        teams, roles = classify_actor_roles(teams, local_pos, mf.length_m, mf.width_m, team_overrides)
+        teams, referees = refine_actors(teams, kits, actor_geometry, mf.length_m, mf.width_m, manual, step_fps)
+        teams, roles = classify_actor_roles(teams, local_pos, mf.length_m, mf.width_m, manual, referees, kits)
     sides = {t: g for t, (g, _c) in teams.items() if g in TEAM_LABELS}
 
     # Ballon au sol (hypothèse : ballon au sol ; un ballon en l'air est mal
@@ -497,19 +534,33 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     # même image, privilégier le candidat dans le terrain et continu en position.
     ball_m = np.full((n, 2), np.nan)
     ball_px: dict[int, list[float]] = {}
-    balls_by_frame: dict[int, list[Any]] = {}
-    raw_balls = [d for d in result.ball_detections if d.frame in pos_of]
-    # Écarte les faux positifs totalement immobiles sur >= 12 détections (ex. logo/poteau).
+    players_m = {t: local_pos[t] for t in sides}
+    balls_by_frame: dict[int, list[BallCandidate]] = {}
     static_bins: dict[tuple[int, int], int] = {}
-    for d in raw_balls:
-        key = (round((d.x1 + d.x2) / 12.0), round((d.y1 + d.y2) / 12.0))
-        static_bins[key] = static_bins.get(key, 0) + 1
-    moving_count = sum(1 for d in raw_balls if static_bins[(round((d.x1 + d.x2) / 12.0), round((d.y1 + d.y2) / 12.0))] < 12)
-    for d in raw_balls:
-        key = (round((d.x1 + d.x2) / 12.0), round((d.y1 + d.y2) / 12.0))
-        if moving_count >= 5 and static_bins[key] >= 12:
+    image_only = []
+    for detection in sorted(result.ball_detections, key=lambda d: d.frame):
+        index = pos_of.get(detection.frame)
+        if index is None:
             continue
-        balls_by_frame.setdefault(d.frame, []).append(d)
+        ground = None
+        fc = calib.frames.get(detection.frame) if calib is not None else None
+        if fc is not None and fc.calibrated and fc.projection is not None and mf is not None:
+            foot = ((detection.x1 + detection.x2) / 2.0, detection.y2)
+            point = fc.projection.image_to_ground(np.array([foot]))[0]
+            if np.all(np.isfinite(point)):
+                ground = mf.to_local(point)[0]
+        sample = BallCandidate(detection, index, ground)
+        balls_by_frame.setdefault(detection.frame, []).append(sample)
+        if ground is None:
+            key = (round((detection.x1 + detection.x2) / 12.0), round((detection.y1 + detection.y2) / 12.0))
+            image_only.append((sample, key))
+            static_bins[key] = static_bins.get(key, 0) + 1
+    rejected, supported = stationary_ball_evidence(
+        [sample for samples in balls_by_frame.values() for sample in samples], players_m, dt)
+    # Repli historique pour les seules images sans géométrie exploitable.
+    if sum(static_bins[key] < 12 for _, key in image_only) >= 5:
+        rejected.update(id(sample.detection) for sample, key in image_only if static_bins[key] >= 12)
+    blocked = np.zeros(n, dtype=bool)
     last_ball: tuple[float, float, float, np.ndarray | None] | None = None
     # Ballon en l'air : son pied de boîte projeté au sol tombe loin derrière lui.
     # On le reconnaît à un saut au sol impossible (> 42 m/s, ~150 km/h) alors que
@@ -521,19 +572,15 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         candidates = balls_by_frame.get(f)
         if not candidates:
             continue
-        fc = calib.frames.get(f) if calib is not None else None
         t_s = (frame_times_ms[f] / 1000.0) if (frame_times_ms and f in frame_times_ms) else (f / max(1e-6, fps))
-        scored: list[tuple[tuple[int, float, float], Any, np.ndarray | None]] = []
-        for d in candidates:
-            ground = None
-            in_pitch = 0
-            if fc is not None and fc.calibrated and fc.projection is not None and mf is not None:
-                g = fc.projection.image_to_ground(np.array([[(d.x1 + d.x2) / 2.0, d.y2]]))[0]
-                if np.all(np.isfinite(g)):
-                    loc = mf.to_local(g)[0]
-                    ground = loc
-                    if -2.0 <= loc[0] <= mf.length_m + 2.0 and -2.0 <= loc[1] <= mf.width_m + 2.0:
-                        in_pitch = 1
+        scored: list[tuple[tuple[int, bool, float, float], Any, np.ndarray | None]] = []
+        for sample in candidates:
+            d, ground = sample.detection, sample.ground
+            if id(d) in rejected:
+                continue
+            in_pitch = int(ground is not None and mf is not None
+                           and -2.0 <= ground[0] <= mf.length_m + 2.0
+                           and -2.0 <= ground[1] <= mf.width_m + 2.0)
             cx, cy = (d.x1 + d.x2) / 2.0, (d.y1 + d.y2) / 2.0
             cont_score = 0.0
             if last_ball is not None and 0 < (t_s - last_ball[0]) <= 2.5:
@@ -546,10 +593,13 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
                     dist_px = math.hypot(cx - last_ball[1], cy - last_ball[2])
                     limit_px = max(55.0, 420.0 * dt_b)
                     cont_score = 1.0 - min(1.0, dist_px / limit_px) if dist_px <= limit_px else -1.0
-            scored.append(((in_pitch, cont_score, float(d.conf)), d, ground))
+            scored.append(((in_pitch, id(d) in supported, cont_score, float(d.conf)), d, ground))
+        if not scored:
+            blocked[pos_of[f]] = True
+            continue
         scored.sort(key=lambda item: item[0], reverse=True)
         _, best, ground = scored[0]
-        if scored[0][0][1] < -1.0 and float(best.conf) < 0.35:
+        if not scored[0][0][1] and scored[0][0][2] < -1.0 and float(best.conf) < 0.35:
             continue
         ball_px[f] = [round(best.x1, 1), round(best.y1, 1), round(best.x2, 1), round(best.y2, 1)]
         aerial = ground is not None and is_ball_aerial(
@@ -565,6 +615,7 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     # Lissage court : comble les micro-trous (<= 8 images échantillonnées) quand
     # deux positions encadrent une trajectoire continue réaliste.
     seen_pos = [pos_of[f] for f in frames_idx if f in ball_px]
+    estimated_ball: set[int] = set()
     for i in range(len(seen_pos) - 1):
         p0, p1 = seen_pos[i], seen_pos[i + 1]
         gap = p1 - p0
@@ -578,11 +629,15 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             continue
         m0, m1 = ball_m[p0], ball_m[p1]
         both_m = np.all(np.isfinite(m0)) and np.all(np.isfinite(m1))
-        if both_m and np.hypot(m1[0] - m0[0], m1[1] - m0[1]) / (gap * dt) > 45.0:
+        speed = np.linalg.norm(m1 - m0) / (gap * dt) if both_m else None
+        if speed is not None and speed > 45.0:
+            continue
+        if blocked[p0 + 1:p1].any() and not (speed is not None and gap * dt <= 0.8 and 0.5 <= speed <= 12):
             continue
         for k in range(p0 + 1, p1):
             alpha = (k - p0) / gap
             fk = frames_idx[k]
+            estimated_ball.add(fk)
             ball_px[fk] = [round(b0[j] + alpha * (b1[j] - b0[j]), 1) for j in range(4)]
             if both_m:
                 ball_m[k] = m0 + alpha * (m1 - m0)
@@ -590,9 +645,8 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     # Trace au sol des ballons levés et des trous de détection (ballon roulant flou) :
     # entre deux positions au sol, le déplacement horizontal d'un ballon est une
     # droite à vitesse quasi constante. On comble jusqu'à 4 s, vitesse plausible.
-    fill_ball_ground_track(ball_m, dt)
+    fill_ball_ground_track(ball_m, dt, blocked=blocked)
 
-    players_m = {t: local_pos[t] for t in sides}
     # Positions publiées dans la frise : joueurs A/B + arbitres (jamais « hors »).
     xy_tracks = {t: local_pos[t] for t, (g, _c) in teams.items()
                  if t in local_pos and (g in TEAM_LABELS or g == "autres")}
@@ -734,6 +788,7 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             "f": f, "t_ms": t_ms,
             "boxes": by_frame.get(f, []),
             "ball": ball_px.get(f),
+            "ball_estimated": f in estimated_ball,
             "ball_m": _round_xy(ball_m[k]),
             "ball_air": bool(air.get(f, False)),
             # Lot 5C : arbitres et arbitres de touche aussi, pour la vue 2D.
@@ -792,7 +847,7 @@ def is_ball_aerial(last_ground: tuple[float, np.ndarray] | None, current: tuple[
 
 
 def fill_ball_ground_track(ball_m: np.ndarray, dt: float, max_seconds: float = 4.0,
-                           max_speed: float = 38.0) -> int:
+                           max_speed: float = 38.0, *, blocked: np.ndarray | None = None) -> int:
     """Comble la trace au sol du ballon entre deux positions sûres.
 
     Entre un départ et une retombée (ou un trou de détection d'un ballon roulant
@@ -805,7 +860,7 @@ def fill_ball_ground_track(ball_m: np.ndarray, dt: float, max_seconds: float = 4
     filled = 0
     for p0, p1 in pairwise(known):
         gap = p1 - p0
-        if not 2 <= gap <= max_gap:
+        if not 2 <= gap <= max_gap or (blocked is not None and blocked[p0 + 1:p1].any()):
             continue
         m0, m1 = ball_m[p0].copy(), ball_m[p1].copy()
         if np.hypot(m1[0] - m0[0], m1[1] - m0[1]) / (gap * dt) > max_speed:
