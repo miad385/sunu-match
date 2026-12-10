@@ -56,6 +56,11 @@ describe('Fiche Analyse — statistiques groupées', () => {
     expect(corners.a).toBeNull()
     expect(groups[2].lines[0]).toMatchObject({ a: 1, b: 0 })
   })
+  it('ne transforme pas une feuille sans décision en zéro faute', () => {
+    const discipline = buildStatGroups({ ...base, disciplineRecorded: false })[2]
+    expect(discipline.note).toBe('Arbitrage non renseigné.')
+    expect(discipline.lines.every(({ a, b }) => a === null && b === null)).toBe(true)
+  })
   it('barre comparée : part de A, rien à comparer à 0 – 0', () => {
     expect(shareA(4, 2)).toBeCloseTo(2 / 3)
     expect(shareA(0, 0)).toBeNull()

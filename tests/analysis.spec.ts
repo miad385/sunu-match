@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  calibLabel, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, metaCoverage, parseMeta, parseSlice, sliceFile, sliceIndexFor, statsAt, teamColor,
+  calibLabel, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, metaCoverage, parseMeta, parseSlice, possessionAt, sliceFile, sliceIndexFor, statsAt, teamColor,
   type AnalysisEvent, type PossessionSegment,
 } from '../src/lib/analysis'
+import { publishedBall2D } from '../src/lib/analysisRefine'
+import { observedHeatmaps } from '../src/lib/pitchDraw'
 
 // PARITÉ (D-38) : la plateforme et le Studio local doivent calculer exactement
 // la même chose. On charge le JS du Studio tel qu'il est servi, et on compare.
@@ -63,6 +65,38 @@ describe('parité plateforme / Studio local', () => {
 })
 
 describe('fichiers web (worker → fiche du match)', () => {
+  it('neutralise une répartition calculée sur 13,6 % du match et partage le seuil de 40 %', () => {
+    const segments: PossessionSegment[] = [
+      { start_ms: 0, end_ms: 386_000, side: 'A' },
+      { start_ms: 400_000, end_ms: 823_800, side: 'B' },
+    ]
+    const result = possessionAt(segments, 0, 5_967_000)
+    expect(result.share).toEqual({ A: null, B: null })
+    expect(result.coverage).toBeCloseTo(0.136, 3)
+    expect(possessionAt([{ start_ms: 0, end_ms: 600, side: 'A' }], 200, 1200))
+      .toEqual({ share: { A: 100, B: 0 }, coverage: 0.4 })
+  })
+
+  it('conserve la provenance du ballon et exclut les projections hors terrain de la chaleur', () => {
+    expect(publishedBall2D({ t: 0, c: 1, om: [5, 5] })?.estimated).toBe(true)
+    expect(publishedBall2D({ t: 0, c: 1, om: [5, 5], o: [3, 3, 5, 5] })?.estimated).toBe(false)
+    expect(publishedBall2D({ t: 0, c: 1, om: [5, 5], o: [3, 3, 5, 5], oa: 1 })?.estimated).toBe(true)
+    expect(publishedBall2D({ t: 0, c: 0, om: [5, 5] })).toBeNull()
+    const meta = parseMeta({
+      schema: 1, meta: { width: 1280, height: 720, fps: 25, length_m: 50, width_m: 30 }, quality: {},
+      timeline: { slice_ms: 60_000, files: [] },
+      teams: { 1: { team: 'A', role: 'player' }, 2: { team: 'A', role: 'player' }, 3: { team: 'B', role: 'referee' }, 4: { team: 'B', role: 'player' } },
+    })!
+    const grid = observedHeatmaps(meta, [
+      { t: 0, c: 1, b: [[1, 10, 10, 22, 36, 'A'], [2, 11, 10, 23, 36, 'A'], [3, 30, 10, 40, 40, 'B'], [4, 40, 10, 50, 40, 'B']],
+        p: { 1: [5, 5], 2: [5, 5], 3: [15, 15], 4: [31, 31] } },
+      { t: 200, c: 1, b: [[1, 10, 10, 22, 36, 'A']], p: { 1: [25, 15] } },
+      { t: 400, c: 0, b: [[4, 40, 10, 50, 40, 'B']], p: { 4: [20, 20] } },
+    ])
+    expect(grid.A?.flat().filter(Boolean)).toEqual([1, 1])
+    expect(grid.B).toBeNull()
+  })
+
   it('tranches de 60 s', () => {
     expect(sliceIndexFor(59_999, 60_000)).toBe(0)
     expect(sliceIndexFor(60_000, 60_000)).toBe(1)

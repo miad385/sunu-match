@@ -3,10 +3,11 @@ import { Link, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { supabase } from '../lib/supabase'
 import {
-  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, metaCoverage, teamColor, type AnalysisMeta, type Side,
+  calibLabel, EVENT_NAMES, fmtPercent, fmtTime, fmtValue, metaCoverage, possessionAt, possessionNote, teamColor, type AnalysisMeta, type Side,
 } from '../lib/analysis'
+import { reliabilityOf } from '../components/analysis/reliability'
 import { useAnalysis } from '../lib/useAnalysis'
-import { drawHeat, drawPitch2D } from '../lib/pitchDraw'
+import { drawHeat, drawPitch2D, observedHeatmaps } from '../lib/pitchDraw'
 import {
   DERIVED_EVENT_NAMES, buildRefinedTimeline, countableEvents, extraStatsAt, workerHasRestarts,
   type OfficialEvent, type RefinedTimeline,
@@ -18,30 +19,35 @@ const OFFICIAL_NAMES: Record<string, string> = {
 
 const pct = (v: number | null | undefined) => (typeof v === 'number' ? fmtPercent(v) : 'non mesurable')
 
-function Heat({ meta, side, enabled }: { meta: AnalysisMeta; side: Side; enabled: boolean }) {
+function Heat({ meta, side, grid }: { meta: AnalysisMeta; side: Side; grid: number[][] | null }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const ctx = ref.current?.getContext('2d')
     if (!ctx || !ref.current) return
-    if (drawPitch2D(ctx, meta, ref.current.width, ref.current.height) && enabled) {
-      drawHeat(ctx, meta.team_stats[side]?.heatmap, ref.current.width, ref.current.height, teamColor(side))
+    if (drawPitch2D(ctx, meta, ref.current.width, ref.current.height)) {
+      drawHeat(ctx, grid, ref.current.width, ref.current.height, teamColor(side))
     }
-  }, [meta, side, enabled])
+  }, [meta, side, grid])
   return <canvas ref={ref} width={640} height={400} className="w-full rounded-xl" />
 }
 
-function Report({ matchId, meta, title, refined, official }: {
+function Report({ matchId, meta, title, refined, official, heatmaps, heatStatus }: {
   matchId: string
   meta: AnalysisMeta
   title: string
   /** Frise complète affinée (Lot 5D) : phases arrêtées et tirs dérivés du ballon. */
   refined: RefinedTimeline | null
   /** Décisions saisies par l'arbitre (fautes, cartons). */
-  official: OfficialEvent[]
+  official: OfficialEvent[] | null
+  heatmaps: Record<Side, number[][] | null> | null
+  heatStatus: string
 }) {
   const q = meta.quality
   const cov = metaCoverage(meta)
-  const indicative = q.indicative || !cov.ballMetrics
+  const indicative = reliabilityOf(cov, q.indicative).level !== 'good'
+  const possession = possessionAt(meta.possession, meta.timeline.first_ms, meta.timeline.last_ms)
+  const possessionValue = (side: Side) => cov.groundMetrics && possession.share[side] !== null
+    ? fmtPercent(possession.share[side] / 100) : 'non mesurable'
   const A = meta.team_stats.A
   const B = meta.team_stats.B
   const km = (m: number | null | undefined) => (typeof m === 'number' ? Math.round(m / 100) / 10 : null)
@@ -51,11 +57,12 @@ function Report({ matchId, meta, title, refined, official }: {
     <tr key={label} className="border-t border-line"><td className="py-1">{label}</td>
       <td className="py-1 text-right tabular-nums">{a}</td><td className="py-1 text-right tabular-nums">{b}</td></tr>
   )
-  const extra = extraStatsAt(countableEvents(meta, refined), official, Number.POSITIVE_INFINITY)
+  const extra = extraStatsAt(countableEvents(meta, refined), official ?? [], Number.POSITIVE_INFINITY)
   const workerShots = (side: Side) =>
     meta.team_stats[side]?.shots ?? meta.events.filter((e) => e.type === 'shot' && e.side === side).length
-  const shotsVal = (side: Side) => (cov.ballMetrics || refined ? String(workerShots(side) + extra[side].shots) : 'non mesurable')
-  const derivedVal = (n: number) => (refined || workerHasRestarts(meta) ? String(n) : 'non mesurable')
+  const shotsVal = (side: Side) => ballVal(workerShots(side) + extra[side].shots)
+  const derivedVal = (n: number) => ballVal(refined || workerHasRestarts(meta) ? n : null)
+  const disciplineValue = (value: string) => official?.length ? value : '—'
   const timeline = [
     ...meta.events.filter((e) => e.type !== 'pass').map((e) => ({
       t_ms: e.t_ms, name: `${EVENT_NAMES[e.type] ?? e.type}${e.track_id !== null ? ` (piste ${e.track_id})` : ''}`,
@@ -65,7 +72,7 @@ function Report({ matchId, meta, title, refined, official }: {
       t_ms: e.t_ms, name: `${DERIVED_EVENT_NAMES[e.type] ?? e.type} · trajectoire du ballon`,
       side: e.side, confidence: e.confidence as number | null,
     })),
-    ...official.map((e) => ({ t_ms: e.t_ms, name: OFFICIAL_NAMES[e.type] ?? e.type, side: e.side, confidence: null })),
+    ...(official ?? []).map((e) => ({ t_ms: e.t_ms, name: OFFICIAL_NAMES[e.type] ?? e.type, side: e.side, confidence: null })),
   ].sort((a, b) => a.t_ms - b.t_ms)
   const players = [...meta.players].sort((p, o) => (p.team > o.team ? 1 : p.team < o.team ? -1 : o.seconds - p.seconds))
   return (
@@ -83,7 +90,7 @@ function Report({ matchId, meta, title, refined, official }: {
       <section className="card space-y-2">
         <h2 className="font-semibold">1. Qualité des données (à lire d’abord)</h2>
         <p className={indicative ? 'text-warn' : 'text-pitch'}>
-          {indicative ? 'Chiffres indicatifs : à confirmer par l’œil.' : 'Données fiables pour ce match.'}
+          {indicative ? 'Chiffres indicatifs, à vérifier dans la vidéo.' : 'Analyse automatique.'}
         </p>
         <table className="w-full text-sm"><tbody>
           <tr><td>Images recalées sur le terrain</td><td className="text-right">{pct(cov.terrain)}</td></tr>
@@ -103,31 +110,43 @@ function Report({ matchId, meta, title, refined, official }: {
           <thead><tr className="text-ink/50"><th /><th className="text-right">Équipe A</th><th className="text-right">Équipe B</th></tr></thead>
           <tbody>
             {line('Buts', ballVal(A?.goals), ballVal(B?.goals))}
-            {line('Possession', ballVal(A?.possession, '%'), ballVal(B?.possession, '%'))}
+            {line('Possession', possessionValue('A'), possessionValue('B'))}
             {line('Passes réussies', ballVal(A?.passes), ballVal(B?.passes))}
             {line('Passes perdues', ballVal(A?.passes_failed), ballVal(B?.passes_failed))}
             {line('Tirs', shotsVal('A'), shotsVal('B'))}
             {line('Tirs cadrés (trajectoire)', derivedVal(extra.A.on_target), derivedVal(extra.B.on_target))}
-            {line('xG (estimation)', fmtValue((A?.xg ?? 0) + extra.A.xg), fmtValue((B?.xg ?? 0) + extra.B.xg))}
+            {line('xG (estimation)', ballVal((A?.xg ?? 0) + extra.A.xg), ballVal((B?.xg ?? 0) + extra.B.xg))}
             {line('Corners', derivedVal(extra.A.corners), derivedVal(extra.B.corners))}
             {line('Touches', derivedVal(extra.A.throw_ins), derivedVal(extra.B.throw_ins))}
             {line('Sorties de but', derivedVal(extra.A.goal_kicks), derivedVal(extra.B.goal_kicks))}
             {line('Buts probables (à valider)', derivedVal(extra.A.goals_probable), derivedVal(extra.B.goals_probable))}
-            {line('Fautes (arbitre)', String(extra.A.fouls), String(extra.B.fouls))}
-            {line('Cartons (J/R)', `${extra.A.yellow}/${extra.A.red}`, `${extra.B.yellow}/${extra.B.red}`)}
+            {line('Fautes relevées', disciplineValue(String(extra.A.fouls)), disciplineValue(String(extra.B.fouls)))}
+            {line('Cartons (J/R)', disciplineValue(`${extra.A.yellow}/${extra.A.red}`), disciplineValue(`${extra.B.yellow}/${extra.B.red}`))}
             {line('Distance parcourue', groundVal(km(A?.distance_m), 'km'), groundVal(km(B?.distance_m), 'km'))}
             {line('Confiance', pct(A?.confidence), pct(B?.confidence))}
           </tbody>
         </table>
+        <p className="mt-2 text-xs text-ink/70">{possessionNote(possession.coverage)}</p>
+        <p className="text-xs text-ink/70">{official === null ? 'Décisions d’arbitrage indisponibles.'
+          : official.length ? 'Décisions d’arbitrage enregistrées.' : 'Arbitrage non renseigné.'}</p>
       </section>
 
       <section className="card space-y-2">
         <h2 className="font-semibold">3. Cartes de chaleur</h2>
-        <div className="grid grid-cols-2 gap-2">
-          <div><p className="text-sm">Équipe A</p><Heat meta={meta} side="A" enabled={cov.groundMetrics} /></div>
-          <div><p className="text-sm">Équipe B</p><Heat meta={meta} side="B" enabled={cov.groundMetrics} /></div>
-        </div>
-        <p className="text-xs text-ink/50">A attaque vers la droite.</p>
+        {heatmaps && (heatmaps.A || heatmaps.B) ? (
+          <div className="grid grid-cols-2 gap-2">
+            {(['A', 'B'] as const).map((side) => (
+              <div key={side}>
+                <p className="text-sm">Équipe {side}</p>
+                {heatmaps[side] ? <Heat meta={meta} side={side} grid={heatmaps[side]} />
+                  : <p className="text-xs text-ink/70">Aucune position observée exploitable.</p>}
+              </div>
+            ))}
+          </div>
+        ) : <p className="text-sm text-ink/70">{heatStatus}</p>}
+        {heatmaps && (heatmaps.A || heatmaps.B) && (
+          <p className="text-xs text-ink/70">Positions observées sur terrain recalé. Les équipes sont estimées.</p>
+        )}
       </section>
 
       <section className="card space-y-2">
@@ -220,8 +239,8 @@ export default function MatchReport() {
 }
 
 function ReportLoader({ matchId, recordingId, title }: { matchId: string; recordingId: string; title: string }) {
-  const { state, meta, loadAll, loadedRows, loadedCount } = useAnalysis(matchId, recordingId, 'rapport')
-  const [official, setOfficial] = useState<OfficialEvent[]>([])
+  const { state, meta, loadAll, loadedRows, loadedCount, failedCount } = useAnalysis(matchId, recordingId, 'rapport')
+  const [official, setOfficial] = useState<OfficialEvent[] | null>(null)
   useEffect(() => {
     if (meta) void loadAll()
   }, [meta, loadAll])
@@ -236,6 +255,12 @@ function ReportLoader({ matchId, recordingId, title }: { matchId: string; record
   }, [matchId])
   const total = meta?.timeline.files.length ?? 0
   const full = total > 0 && loadedCount >= total
+  const canMeasureGround = Boolean(meta && metaCoverage(meta).groundMetrics)
+  const heatmaps = useMemo(() => meta && full && canMeasureGround
+    ? observedHeatmaps(meta, loadedRows()) : null, [meta, full, canMeasureGround, loadedRows])
+  const heatStatus = !canMeasureGround ? 'Calage insuffisant pour mesurer l’occupation du terrain.'
+    : failedCount > 0 ? 'Frise incomplète. Recharge les tranches pour obtenir la carte.'
+      : full || total === 0 ? 'Aucune position observée exploitable.' : 'Chargement des positions observées…'
   // Rapport = match entier : on attend la frise complète avant d'affiner.
   const refined = useMemo(
     () => (meta && full ? buildRefinedTimeline(meta, loadedRows()) : null),
@@ -252,9 +277,12 @@ function ReportLoader({ matchId, recordingId, title }: { matchId: string; record
   return (
     <>
       {total > 0 && !full && (
-        <p className="text-xs text-ink/50 print:hidden">Lecture de la frise : {loadedCount}/{total} tranches…</p>
+        <p className="text-xs text-ink/70 print:hidden">
+          Lecture de la frise · {loadedCount}/{total} tranches
+          {failedCount > 0 && <button type="button" className="ml-2 underline" onClick={() => void loadAll(true)}>Réessayer</button>}
+        </p>
       )}
-      <Report matchId={matchId} meta={meta} title={title} refined={refined} official={official} />
+      <Report matchId={matchId} meta={meta} title={title} refined={refined} official={official} heatmaps={heatmaps} heatStatus={heatStatus} />
     </>
   )
 }
