@@ -1,5 +1,7 @@
 # ÉTAT DU PROJET — SUNU MATCH / eAfrica Vision
 
+**Téléchargement de la version sonorisée.** L’action privée de téléchargement R2 vérifie après autorisation si le dossier de la capture contient `normal-avec-son.mp4`. Le lien proposé pointe vers cette copie lorsque l’objet existe. L’original reste disponible comme repli. L’association ne requiert aucune modification des captures, des résultats ou des repères.
+
 **13/12/2026 — Alpha, lot 1A.** Les liens des analyses terminées dans la bibliothèque Studio utilisent le port d’accueil fixe. L’URL de calcul reste réservée à la configuration et au suivi de la session. La frise corrigée est relue à chaque ouverture. Le téléchargement de la vidéo normale demande au clic un nouveau lien d’attachement privé pour la source R2, ou pour le proxy Supabase des anciennes captures. Les rendus de diffusion et les exportations avec cadres relèvent du lot 1B.
 
 **10/12/2026 — Lot 2, ballon et arbitrage vérifiés sur la RTX 4070 Laptop du PC.** Le filtre suit la position des candidats dans le repère du terrain. Une détection fixe récurrente sans contexte de jeu est écartée, tandis que l’approche d’un joueur et le mouvement observé après une frappe permettent de conserver un vrai ballon arrêté. L’identification des arbitres combine maillot, short, présence sur le terrain et déplacement. Une tenue atypique sans preuve suffisante laisse le rôle à confirmer. Les pistes d’arbitrage sont exclues des deux équipes et du calcul de porteur.
