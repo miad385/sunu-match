@@ -488,7 +488,8 @@ class StudioApp:
                     f"{manifest.get('title', folder.name)} est prêt sur ce PC.",
                 )
             send_windows_toast("SUNU MATCH Studio", f"Analyse terminée : {manifest.get('title', folder.name)}")
-            self.status = {"phase": "ready", "message": "Analyse terminée.", "url": url}
+            self.status = {"phase": "ready", "message": "Analyse terminée.",
+                           "reader_url": self.current_urls(folder.name)[0]}
         except Cancelled:
             manifest["phase"] = "interrupted"
             self.status = {"phase": "interrupted", "message": "Analyse interrompue. Le dossier est conservé."}
@@ -511,14 +512,7 @@ class StudioApp:
                 self.last_activity = time.monotonic()
 
     def current_urls(self, ident: str) -> tuple[str, str]:
-        """Ouvre le serveur de session si disponible, ou les pages du dossier archivé."""
-        if ident in self.sessions:
-            state, server = self.sessions[ident]
-            if state.phase == "ready":
-                home = f"http://{HOST}:{server.server_port}/"
-                return home + "player.html", home + "rapport.html"
-        from urllib.parse import quote
-
+        """Adresse permanente des pages d'une analyse dans la bibliothèque."""
         archived = "/analyses/" + quote(ident) + "/"
         return archived + "player.html", archived + "rapport.html"
 

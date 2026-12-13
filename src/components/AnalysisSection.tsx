@@ -6,7 +6,7 @@ import {
   type AnalysisMeta, type Side, type TimelineRow,
 } from '../lib/analysis'
 import { useAnalysis } from '../lib/useAnalysis'
-import { resolveRecordingVideoUrl } from '../lib/recordingMedia'
+import { hasRecordingVideo, resolveRecordingDownloadUrl, resolveRecordingVideoUrl } from '../lib/recordingMedia'
 import { drawHeat, drawPitch2D, insidePitch, observedHeatmaps, type PitchTransform } from '../lib/pitchDraw'
 import {
   ball2DAt, buildRefinedTimeline, countableEvents, extraStatsAt, positionsAt, publishedBall2D,
@@ -256,6 +256,7 @@ export function AnalysisSection({
   const [videoError, setVideoError] = useState(false)
   const [exportState, setExportState] = useState<{ label: string; pct: number } | null>(null)
   const [exportNotice, setExportNotice] = useState<string | null>(null)
+  const [downloadBusy, setDownloadBusy] = useState(false)
   const [heat, setHeat] = useState<HeatSelection>('')
   const [team2d, setTeam2d] = useState<TeamFilter>('all')
   const [tab, setTab] = useState<DataTab>('stats')
@@ -536,6 +537,27 @@ export function AnalysisSection({
     if (!v) return
     if (v.paused) void v.play().catch(() => undefined)
     else v.pause()
+  }
+
+  const downloadNormal = async () => {
+    if (downloadBusy) return
+    setDownloadBusy(true)
+    setExportNotice('Préparation du téléchargement de la vidéo…')
+    try {
+      const url = await resolveRecordingDownloadUrl({ matchId, recordingId, proxyUri, rawUri })
+      if (!url) throw new Error('Vidéo indisponible')
+      const link = document.createElement('a')
+      link.href = url
+      link.referrerPolicy = 'no-referrer'
+      document.body.append(link)
+      link.click()
+      link.remove()
+      setExportNotice('Téléchargement demandé. Suis sa progression dans ton navigateur.')
+    } catch {
+      setExportNotice('Téléchargement indisponible. Vérifie ton accès au match et réessaie.')
+    } finally {
+      setDownloadBusy(false)
+    }
   }
 
   const startClientExport = async (kind: 'broadcast' | 'tracked') => {
@@ -980,7 +1002,9 @@ export function AnalysisSection({
                     mediaOriginMs={mediaOriginMs}
                     onSyncOffset={updateSyncOffset}
                     videoHref={src}
-                    videoFilename={`sunu-match-${matchId.slice(0, 8)}.mp4`}
+                    canDownload={hasRecordingVideo({ proxy_uri: proxyUri, raw_uri: rawUri })}
+                    downloadBusy={downloadBusy}
+                    onDownload={() => void downloadNormal()}
                     exportBusy={Boolean(exportState)}
                     onExport={(kind) => { void startClientExport(kind) }}
                     onJson={() => triggerJsonDownload(meta, `sunu-match-stats-${matchId.slice(0, 8)}.json`)}

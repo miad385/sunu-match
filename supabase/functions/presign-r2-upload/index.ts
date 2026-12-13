@@ -170,6 +170,35 @@ Deno.serve(async (req) => {
       return json({ error: 'R2 non configuré côté serveur' }, 503)
     }
 
+    if (body?.action === 'download') {
+      const matchId = String(body.matchId ?? '')
+      const recordingId = String(body.recordingId ?? '')
+      if (!UUID_RE.test(matchId) || !UUID_RE.test(recordingId)) {
+        return json({ error: 'Identifiant match ou capture invalide' }, 400)
+      }
+      const { data: canRead, error: readError } = await userClient.rpc('can_read_match', { p_match: matchId })
+      if (readError || !canRead) return json({ error: 'Accès match refusé' }, 403)
+      const { data: recording, error: recordingError } = await userClient.from('recordings')
+        .select('raw_uri').eq('id', recordingId).eq('match_id', matchId).maybeSingle()
+      if (recordingError) return json({ error: 'Capture inaccessible' }, 403)
+      const rawUri = recording?.raw_uri
+      if (typeof rawUri !== 'string' || !rawUri.startsWith('r2://matches/')) {
+        return json({ error: 'Vidéo source indisponible' }, 404)
+      }
+      const path = rawUri.slice('r2://matches/'.length)
+      if (validateScopedWritePath(matchId, recordingId, path)) {
+        return json({ error: 'Chemin vidéo invalide' }, 400)
+      }
+      const key = 'matches/' + path
+      const ext = path.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toLowerCase() ?? 'mp4'
+      const filename = `sunu-match-${matchId.slice(0, 8)}.${ext}`
+      const url = await presignR2({
+        method: 'GET', accountId, accessKey, secretKey, bucket, key, expiresSec: 3600,
+        query: { 'response-content-disposition': `attachment; filename="${filename}"` },
+      })
+      return json({ url })
+    }
+
     if (body?.action === 'get') {
       const matchId = String(body?.matchId ?? '')
       const rawUri = String(body?.rawUri ?? '')

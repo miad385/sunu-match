@@ -276,6 +276,8 @@ def make_handler(state: StudioState) -> type[BaseHTTPRequestHandler]:
                 self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Accept-Ranges", "bytes")
+            if path.name == "studio-data.js":
+                self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(end - start + 1))
             self.end_headers()
             with path.open("rb") as fh:
