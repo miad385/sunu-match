@@ -228,9 +228,10 @@ async function poll() {
     el("details").hidden = !state.journal;
     el("journal").textContent = state.journal || "";
     const active = Boolean(state.url) && ["setup", "analysing", "ready"].includes(state.phase);
-    el("currentAnalysis").hidden = !active;
-    if (active) {
-      el("currentAnalysis").href = state.url + (state.phase === "ready" ? "/player.html" : "/setup.html");
+    const readerUrl = state.phase === "ready" ? state.reader_url : (active ? state.url + "/setup.html" : null);
+    el("currentAnalysis").hidden = !readerUrl;
+    if (readerUrl) {
+      el("currentAnalysis").href = readerUrl;
       el("currentAnalysis").textContent = state.phase === "ready" ? "Ouvrir le lecteur" : "Revenir à l’analyse en cours";
     }
     if (state.phase === "setup" && opening) { opening = false; location.assign(state.url + "/setup.html"); }

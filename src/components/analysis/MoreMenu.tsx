@@ -38,7 +38,9 @@ export function MoreMenu({
   mediaOriginMs,
   onSyncOffset,
   videoHref,
-  videoFilename,
+  canDownload,
+  downloadBusy,
+  onDownload,
   exportBusy,
   onExport,
   onJson,
@@ -52,7 +54,9 @@ export function MoreMenu({
   mediaOriginMs: number
   onSyncOffset: (ms: number) => void
   videoHref: string | null
-  videoFilename: string
+  canDownload: boolean
+  downloadBusy: boolean
+  onDownload: () => void
   exportBusy: boolean
   onExport: (kind: 'broadcast' | 'tracked') => void
   onJson: () => void
@@ -123,11 +127,10 @@ export function MoreMenu({
               </div>
             )}
             <div className="my-2 border-t border-line" />
-            {videoHref && (
-              <a href={videoHref} download={videoFilename} target="_blank" rel="noreferrer" onClick={close}
-                className="flex min-h-[44px] w-full items-center rounded-lg px-3 text-sm text-ink hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-pitch">
-                Télécharger la vidéo d’origine
-              </a>
+            {canDownload && (
+              <Item onClick={act(onDownload)} disabled={downloadBusy}>
+                {downloadBusy ? 'Préparation du téléchargement…' : 'Télécharger la vidéo normale'}
+              </Item>
             )}
             <Item onClick={act(() => onExport('broadcast'))} disabled={!videoHref || exportBusy}>Exporter en Diffusion TV (16:9)</Item>
             <Item onClick={act(() => onExport('tracked'))} disabled={!videoHref || exportBusy}>Exporter avec les cadres IA</Item>
