@@ -53,7 +53,7 @@ async function signingKey(secretKey: string, dateStamp: string): Promise<Uint8Ar
 }
 
 async function presignR2(opts: {
-  method: 'GET' | 'PUT'
+  method: 'GET' | 'HEAD' | 'PUT'
   accountId: string
   accessKey: string
   secretKey: string
@@ -189,14 +189,27 @@ Deno.serve(async (req) => {
       if (validateScopedWritePath(matchId, recordingId, path)) {
         return json({ error: 'Chemin vidéo invalide' }, 400)
       }
-      const key = 'matches/' + path
+      const originalKey = 'matches/' + path
+      const audioKey = `matches/${matchId}/${recordingId}/normal-avec-son.mp4`
+      const credentials = { accountId, accessKey, secretKey, bucket }
+      let hasAudioCopy = false
+      try {
+        const probe = await presignR2({ ...credentials, method: 'HEAD', key: audioKey, expiresSec: 60 })
+        const response = await fetch(probe, { method: 'HEAD', signal: AbortSignal.timeout(2500) })
+        hasAudioCopy = response.ok && Number(response.headers.get('content-length')) > 0
+      } catch {
+        // Le fichier d’origine reste téléchargeable si le contrôle du proxy échoue.
+      }
+      const key = hasAudioCopy ? audioKey : originalKey
       const ext = path.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toLowerCase() ?? 'mp4'
-      const filename = `sunu-match-${matchId.slice(0, 8)}.${ext}`
+      const filename = `sunu-match-${matchId.slice(0, 8)}${hasAudioCopy ? '-avec-son.mp4' : `.${ext}`}`
       const url = await presignR2({
-        method: 'GET', accountId, accessKey, secretKey, bucket, key, expiresSec: 3600,
+        ...credentials, method: 'GET', key, expiresSec: 3600,
         query: { 'response-content-disposition': `attachment; filename="${filename}"` },
       })
-      return json({ url })
+      return new Response(JSON.stringify({ url }), {
+        headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      })
     }
 
     if (body?.action === 'get') {
