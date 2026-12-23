@@ -67,7 +67,7 @@ export function MatchStepper({
         {steps.map((step) => {
           const isFocus = step.id === currentStepId
           const clickable =
-            (step.id === 'calibration' && progressInput.hasVideo && progressInput.canWrite && Boolean(onOpenLandmarks)) ||
+            (step.id === 'calibration' && progressInput.hasVideo && !progressInput.needsView && progressInput.canWrite && Boolean(onOpenLandmarks)) ||
             (step.id === 'review' && Boolean(onJumpToReview) && step.state !== 'pending') ||
             (step.id === 'share' && Boolean(onJumpToShare) && step.state !== 'pending')
           const content = (

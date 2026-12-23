@@ -23,6 +23,10 @@ export interface MatchProgressInput {
   analysisMeta: AnalysisMeta | null
   scoreKnown: boolean
   canWrite: boolean
+  /** Plusieurs téléphones : la vue du terrain n'est pas encore préparée. */
+  needsView?: boolean
+  /** Vidéo manquante ou envoi inachevé, en clair. */
+  viewsMissing?: string | null
 }
 
 export interface MatchProgressSummary {
@@ -56,7 +60,7 @@ export function computeMatchProgress(input: MatchProgressInput): MatchProgressSu
     input.detectStatus === 'queued'
 
   const videoState: ProgressStepState = input.hasVideo ? 'done' : 'current'
-  const calState: ProgressStepState = !input.hasVideo
+  const calState: ProgressStepState = !input.hasVideo || input.needsView
     ? 'pending'
     : lowTerrain
       ? 'warning'
@@ -86,6 +90,10 @@ export function computeMatchProgress(input: MatchProgressInput): MatchProgressSu
   let blockerHint: string | null = null
   if (!input.hasVideo) {
     blockerHint = 'Étape 1 : importe ou filme le match pour démarrer.'
+  } else if (input.needsView && !hasFailed) {
+    blockerHint = analysisActive
+      ? 'Préparation de la vue du terrain en cours. Tu peux fermer l’app ; il restera à placer les repères.'
+      : input.viewsMissing ?? 'Toutes les vidéos sont là. Touche « Préparer la vue du terrain », puis place les repères dessus.'
   } else if (lowTerrain && input.canWrite) {
     blockerHint =
       `Terrain recalé à ${Math.round((terrainCov ?? 0) * 100)} % : pose 4 repères sur l'image pour débloquer la Vue 2D, les passes et les distances.`
@@ -112,7 +120,9 @@ export function computeMatchProgress(input: MatchProgressInput): MatchProgressSu
       id: 'calibration',
       number: 2,
       title: 'Repères',
-      detail: lowTerrain
+      detail: input.needsView
+        ? 'Après la vue'
+        : lowTerrain
         ? `Recalé ${Math.round((terrainCov ?? 0) * 100)} %`
         : hasGoodCalibration
           ? `${input.landmarksCount >= 4 ? `${input.landmarksCount} repères` : 'Terrain délimité'}`
@@ -129,7 +139,7 @@ export function computeMatchProgress(input: MatchProgressInput): MatchProgressSu
           ? 'Terminée'
           : analysisActive
             ? (input.detectStatus === 'running' ? 'En cours' : 'En file')
-            : 'En attente',
+            : input.needsView ? 'Vue à préparer' : 'En attente',
       state: analysisState,
     },
     {

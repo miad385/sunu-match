@@ -15,6 +15,7 @@ export interface JobStatusLite {
   status: string
   error: string | null
   provider?: string | null
+  payload?: unknown
 }
 
 /**
@@ -31,6 +32,7 @@ export function useMatchData(matchId?: string) {
   const [recording, setRecording] = useState<Recording | null>(null)
   const [calibration, setCalibration] = useState<LoadedCalibration | null>(null)
   const [landmarksCount, setLandmarksCount] = useState(0)
+  const [viewsMissing, setViewsMissing] = useState<string | null>(null)
   const [canWrite, setCanWrite] = useState(false)
   const [summary, setSummary] = useState<DetectSummary | null>(null)
   const [ingestJob, setIngestJob] = useState<{ status: string; error: string | null } | null>(null)
@@ -53,6 +55,7 @@ export function useMatchData(matchId?: string) {
     setPitch(bundle.pitch)
     setCalibration(bundle.calibration)
     setLandmarksCount(bundle.landmarksCount)
+    setViewsMissing(bundle.viewsMissing)
     setCanWrite(bundle.canWrite)
     setError(bundle.error)
     setLoading(false)
@@ -128,6 +131,7 @@ export function useMatchData(matchId?: string) {
     hasVideo,
     calibration,
     landmarksCount,
+    viewsMissing,
     canWrite,
     summary,
     ingestJob,

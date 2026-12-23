@@ -1,9 +1,10 @@
 import { runpodNeedsReload } from '../lib/runpodStatus'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { needsView, parseSlot } from '../lib/captureSlots'
 import { getEnginePreference, requestCloudAnalysis, setEnginePreference } from '../lib/cloudDispatch'
 import { supabase } from '../lib/supabase'
-import { isFixedWideCamera } from '../lib/landmarks'
+import { isFixedWideCamera, parsePanoModel } from '../lib/landmarks'
 import { useSuperAdmin } from '../hooks/useSuperAdmin'
 import { useMatchData } from '../hooks/useMatchData'
 import {
@@ -80,6 +81,7 @@ export default function MatchPage() {
     hasVideo,
     calibration,
     landmarksCount,
+    viewsMissing,
     canWrite,
     summary,
     ingestJob,
@@ -227,6 +229,10 @@ export default function MatchPage() {
   const titleB = teams.find((t) => t.side === 'B')?.label
   usePageTitle(titleA && titleB ? `${titleA} – ${titleB}` : null)
 
+  // Vue réunissant plusieurs téléphones : sa courbure exacte sert à poser les repères.
+  const assembled = (detectJob?.payload as { view?: { pano_model?: unknown } } | null | undefined)?.view?.pano_model
+  const panoModel = useMemo(() => parsePanoModel(assembled), [assembled])
+
   if (loading) return <p className="text-ink/70">Chargement…</p>
   if (loadError) return <p className="text-alert">Erreur de chargement : {loadError}</p>
   if (!match) return <MatchAccessGate matchId={id ?? ''} loggedIn={Boolean(profileId)} />
@@ -298,6 +304,8 @@ export default function MatchPage() {
     }
   }
 
+  const viewPending = needsView(recording)
+  const captureSlot = parseSlot(recording?.device_label)
   const statusHint = recording?.status === 'ready'
     ? detectStatusText(detectJob?.status ?? '')
     : recording?.status === 'failed' ? (ingestJob?.error || 'L’analyse a échoué. La lecture brute reste disponible.')
@@ -456,7 +464,9 @@ export default function MatchPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
                     {detectJob?.status === 'running' && String(detectJob.provider ?? '').startsWith('runpod')
-                      ? 'Analyse IA en cours sur le GPU en ligne. Tu peux fermer l’app.'
+                      ? viewPending ? 'Préparation de la vue du terrain en cours. Tu peux fermer l’app.' : 'Analyse IA en cours sur le GPU en ligne. Tu peux fermer l’app.'
+                      : viewPending
+                        ? viewsMissing ?? 'Les vidéos sont prêtes à être réunies en une seule vue du terrain.'
                       : detectJob?.status === 'done'
                         ? 'Analyse IA terminée. Tu peux la relancer après avoir corrigé les repères.'
                         : 'Analyse IA en ligne (GPU) : détection, suivi, ballon et statistiques.'}
@@ -507,7 +517,7 @@ export default function MatchPage() {
                             })
                             .finally(() => setRunpodBusy(false))
                         }}>
-                        {runpodBusy ? 'Envoi…' : detectJob?.status === 'done' || detectJob?.status === 'failed' ? 'Relancer l’analyse IA' : 'Lancer l’analyse IA'}
+                        {runpodBusy ? 'Envoi…' : viewPending ? 'Préparer la vue du terrain' : detectJob?.status === 'done' || detectJob?.status === 'failed' ? 'Relancer l’analyse IA' : 'Lancer l’analyse IA'}
                       </button>
                     )}
                   </div>
@@ -538,6 +548,8 @@ export default function MatchPage() {
         analysisMeta={analysisMeta}
         scoreKnown={score.known}
         canWrite={canWrite}
+        needsView={viewPending}
+        viewsMissing={viewsMissing}
         retrying={retrying}
         onOpenLandmarks={openLandmarksEditor}
         onRetry={() => { void onRetry() }}
@@ -545,15 +557,15 @@ export default function MatchPage() {
         onJumpToShare={() => scrollToSection('share-card')}
       />
 
-      {recording?.device_label?.startsWith('duo:') && (
+      {captureSlot && (
         <div role="status" className="card border-pitch/40 text-sm text-ink/85">
-          {recording.raw_uri?.endsWith('/panorama.mp4') ? (
+          {viewPending ? (
+            <p><strong className="text-ink">Mode {captureSlot.phones} téléphones</strong> · en deux temps : on réunit d’abord les vidéos en une seule vue du terrain, tu y places les repères, puis tu lances l’analyse.</p>
+          ) : (
             <>
-              <p><strong className="text-ink">Mode 2 téléphones</strong> · les deux vidéos ont été réunies en une seule vue ; l’analyse porte sur toute la largeur du terrain.</p>
+              <p><strong className="text-ink">Mode {captureSlot.phones} téléphones</strong> · les vidéos sont réunies en une seule vue du terrain.{detectJob?.status === 'cancelled' && landmarksCount < 4 ? ' Place maintenant au moins 4 repères (coins et poteaux), puis lance l’analyse.' : ''}</p>
               {summary?.stitch && <StitchDetails stitch={summary.stitch} />}
             </>
-          ) : (
-            <p><strong className="text-ink">Mode 2 téléphones</strong> · au lancement de l’analyse, SUNU MATCH cale les deux vidéos, les réunit en une seule vue, puis analyse le match. Compte quelques minutes de plus.</p>
           )}
         </div>
       )}
@@ -581,7 +593,7 @@ export default function MatchPage() {
       ) : rawVideo}
 
       <div id="landmark-editor-anchor" className="space-y-3">
-        {hasVideo && proposed && proposalLabel && !proposedIgnored && !showCalibrator && (
+        {hasVideo && !viewPending && proposed && proposalLabel && !proposedIgnored && !showCalibrator && (
           <div className="card space-y-2 border-pitch/40">
             <h2 className="font-semibold">Proposition pour la détection</h2>
             <p className="text-sm text-ink/80">{proposalLabel}</p>
@@ -606,14 +618,14 @@ export default function MatchPage() {
             )}
           </div>
         )}
-        {hasVideo && canWrite && !showCalibrator && !showLandmarks && isFixedWideCamera({ captureProfile: recording?.capture_profile, source: recording?.source }) && (
+        {hasVideo && !viewPending && canWrite && !showCalibrator && !showLandmarks && isFixedWideCamera({ captureProfile: recording?.capture_profile, source: recording?.source }) && (
           <button type="button" className="btn-primary w-full" onClick={openLandmarksEditor}>
             {calibration || landmarksCount >= 4
               ? 'Modifier repères & délimitation 180° (1 étape)'
               : 'Délimiter & calibrer le terrain 180° (1 étape)'}
           </button>
         )}
-        {hasVideo && canWrite && !showCalibrator && (
+        {hasVideo && !viewPending && canWrite && !showCalibrator && (
           <button
             type="button"
             className={isFixedWideCamera({ captureProfile: recording?.capture_profile, source: recording?.source }) ? 'btn-ghost w-full' : 'btn-primary w-full'}
@@ -622,17 +634,18 @@ export default function MatchPage() {
             {calibration ? 'Modifier la délimitation du terrain' : 'Délimiter uniquement le contour'}
           </button>
         )}
-        {hasVideo && canWrite && !showLandmarks && !isFixedWideCamera({ captureProfile: recording?.capture_profile, source: recording?.source }) && (
+        {hasVideo && !viewPending && canWrite && !showLandmarks && !isFixedWideCamera({ captureProfile: recording?.capture_profile, source: recording?.source }) && (
           <button type="button" className="btn-ghost w-full" onClick={openLandmarksEditor}>
             Poser des repères sur l’image (recalage précis)
           </button>
         )}
-        {hasVideo && recording && canWrite && showLandmarks && (
+        {hasVideo && !viewPending && recording && canWrite && showLandmarks && (
           <LandmarkEditor matchId={match.id} recordingId={recording.id} profileId={profileId}
             proxyUri={recording.proxy_uri} rawUri={recording.raw_uri}
             captureProfile={recording.capture_profile}
             source={recording.source}
             hasPitchCalibration={Boolean(calibration)}
+            panoModel={panoModel}
             onClose={() => setShowLandmarks(false)}
             onSaved={() => {
               setLandmarksCount((n) => Math.max(n, 4))

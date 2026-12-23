@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase'
 import { downloadFresh } from '../lib/freshStorage'
 import { startDetection } from '../lib/cloudDispatch'
+import { captureGroup, missingViews, needsView, pickRecording } from '../lib/captureSlots'
 import { deleteDraft } from '../lib/fieldDraft'
 import { isValidFarLine, isValidPolygon, type CalibrationStrategy } from '../lib/pitchPolygon'
 import { parseDetectSummary, type DetectSummary } from '../lib/scoreDisplay'
@@ -19,6 +20,8 @@ export interface MatchBundle {
   pitch: PitchProfile | null
   calibration: LoadedCalibration | null
   landmarksCount: number
+  /** Plusieurs téléphones : ce qui manque encore avant de réunir les vidéos, sinon null. */
+  viewsMissing: string | null
   canWrite: boolean
   error: string | null
 }
@@ -63,14 +66,14 @@ export async function fetchMatchBundle(matchId: string): Promise<MatchBundle> {
   if (matchErr) {
     return {
       match: null, teams: [], lineups: [], events: [], stats: [],
-      recording: null, pitch: null, calibration: null, landmarksCount: 0,
+      recording: null, pitch: null, calibration: null, landmarksCount: 0, viewsMissing: null,
       canWrite: false, error: matchErr.message,
     }
   }
   if (!matchRow) {
     return {
       match: null, teams: [], lineups: [], events: [], stats: [],
-      recording: null, pitch: null, calibration: null, landmarksCount: 0,
+      recording: null, pitch: null, calibration: null, landmarksCount: 0, viewsMissing: null,
       canWrite: false, error: null,
     }
   }
@@ -81,14 +84,15 @@ export async function fetchMatchBundle(matchId: string): Promise<MatchBundle> {
     supabase.from('match_lineups').select('*').eq('match_id', matchId),
     supabase.from('events').select('*').eq('match_id', matchId).order('t_ms'),
     supabase.from('player_match_stats').select('*').eq('match_id', matchId),
-    supabase.from('recordings').select('*').eq('match_id', matchId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    supabase.from('recordings').select('*').eq('match_id', matchId).order('created_at', { ascending: false }).limit(30),
     supabase.rpc('can_write_match', { p_match: matchId }),
     m.pitch_profile_id
       ? supabase.from('pitch_profiles').select('*').eq('id', m.pitch_profile_id).maybeSingle()
       : Promise.resolve({ data: null }),
   ])
 
-  const rec = (r.data as Recording) ?? null
+  const recordings = (r.data ?? []) as Recording[]
+  const rec = pickRecording(recordings)
   let calibration: LoadedCalibration | null = null
   let landmarksCount = 0
   if (rec) {
@@ -119,6 +123,7 @@ export async function fetchMatchBundle(matchId: string): Promise<MatchBundle> {
     pitch: (pRes.data as PitchProfile) ?? null,
     calibration,
     landmarksCount,
+    viewsMissing: rec && needsView(rec) ? missingViews(captureGroup(recordings, rec)) : null,
     canWrite: Boolean(cw.data),
     error: null,
   }
@@ -138,7 +143,7 @@ export async function fetchRecordingProgress(recordingId: string, matchId: strin
   if (current.status === 'ready') {
     const { data: djob } = await supabase
       .from('jobs')
-      .select('id, status, error, provider')
+      .select('id, status, error, provider, payload')
       .eq('recording_id', recordingId)
       .eq('type', 'detect')
       .order('id', { ascending: false })
@@ -159,7 +164,7 @@ export async function fetchRecordingProgress(recordingId: string, matchId: strin
         .maybeSingle(),
       supabase
         .from('jobs')
-        .select('id, status, error, provider')
+        .select('id, status, error, provider, payload')
         .eq('recording_id', recordingId)
         .eq('type', 'detect')
         .order('id', { ascending: false })

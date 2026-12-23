@@ -18,6 +18,7 @@ import {
   type CalibrationModel,
   type CameraLensMode,
   type Landmark,
+  type PanoModel,
   type Pt,
   type VenueGeometry,
 } from '../lib/landmarks'
@@ -107,7 +108,7 @@ const DEFAULT_HORIZONTAL_ORDER = [
  * glisser-déplacer fluide lorsque zoomé, mode Agrandir/Plein écran et aperçu
  * immédiat des lignes dès 4 points.
  */
-export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawUri, captureProfile, source, hasPitchCalibration, onSaved, onClose }: {
+export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawUri, captureProfile, source, hasPitchCalibration, panoModel = null, onSaved, onClose }: {
   matchId: string
   recordingId: string
   profileId: string | undefined
@@ -116,6 +117,8 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
   captureProfile?: string | null
   source?: string | null
   hasPitchCalibration?: boolean
+  /** Courbure connue d'une vue réunissant plusieurs téléphones. */
+  panoModel?: PanoModel | null
   onSaved: () => void
   onClose: () => void
 }) {
@@ -263,6 +266,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       vw,
       vh,
       lensMode,
+      panoModel,
     )
     setPreview(model)
     if (model) {
@@ -273,7 +277,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
           : `Recalage prêt · écart ${model.errorPx.toFixed(1)} px (${modeTxt}).`,
       )
     }
-  }, [current, lensMode])
+  }, [current, lensMode, panoModel])
 
   useEffect(() => {
     const cv = overlay.current
@@ -484,6 +488,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
       v?.videoWidth || 1280,
       v?.videoHeight || 720,
       lensMode,
+      panoModel,
     )
     if (!model) { setMessage('Repères incohérents (alignés ?) : recommence.'); return }
     setPreview(model)
@@ -522,6 +527,7 @@ export function LandmarkEditor({ matchId, recordingId, profileId, proxyUri, rawU
         vw,
         vh,
         lensMode,
+        panoModel,
       )
       const derivedPoly = model ? deriveNormalizedPitchPolygon(model, venue, vw, vh) : null
       if (derivedPoly) {

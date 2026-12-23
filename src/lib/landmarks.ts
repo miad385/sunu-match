@@ -215,22 +215,29 @@ export interface CalibrationModel {
   errorPx: number
 }
 
-function unwrapPanoramic(pt: Pt, cx: number, cy: number, focal: number): Pt {
-  const theta = Math.max(-1.48, Math.min(1.48, (pt[0] - cx) / focal))
-  return [cx + focal * Math.tan(theta), cy + (pt[1] - cy) / Math.cos(theta)]
-}
+/** Courbure d'une vue réunissant plusieurs téléphones, en fractions de sa taille. */
+export interface PanoModel { focal_ratio: number; cy_ratio: number }
 
-function wrapPanoramic(flat: Pt, cx: number, cy: number, focal: number): Pt {
-  const theta = Math.atan((flat[0] - cx) / focal)
-  return [cx + focal * theta, cy + (flat[1] - cy) * Math.cos(theta)]
+/** Lit la courbure transmise avec la vue du terrain ; null si absente ou incohérente. */
+export function parsePanoModel(raw: unknown): PanoModel | null {
+  const m = (typeof raw === 'object' && raw ? raw : {}) as Record<string, unknown>
+  const [f, c] = [Number(m.focal_ratio), Number(m.cy_ratio)]
+  return f > 0.1 && f < 5 && Math.abs(c) < 5 && m.cy_ratio != null ? { focal_ratio: f, cy_ratio: c } : null
 }
 
 /** Projette un point terrain (m) vers l'image (px), en mode plan ou panoramique courbe. */
 export function projectCalibration(model: CalibrationModel, groundPt: Pt): Pt | null {
-  const flat = project(model.H, groundPt)
-  if (!flat) return null
-  if (model.kind === 'planar' || !model.focalPx) return flat
-  const pt = wrapPanoramic(flat, model.width / 2, model.cyPx ?? model.height / 2, model.focalPx)
+  if (model.kind === 'planar' || !model.focalPx) return project(model.H, groundPt)
+  // Visée exacte sur le cylindre, y compris à 90° et au-delà (coins proches du mât).
+  const [x, y] = groundPt
+  const H = model.H
+  const [cx, cy, f] = [model.width / 2, model.cyPx ?? model.height / 2, model.focalPx]
+  const w = H[6] * x + H[7] * y + H[8]
+  const rx = (H[0] * x + H[1] * y + H[2] - cx * w) / f
+  const ry = (H[3] * x + H[4] * y + H[5] - cy * w) / f
+  const reach = Math.hypot(rx, w)
+  if (reach < 1e-12) return null
+  const pt: Pt = [cx + f * Math.atan2(rx, w), cy + (f * ry) / reach]
   return Number.isFinite(pt[0]) && Number.isFinite(pt[1]) ? pt : null
 }
 
@@ -244,30 +251,78 @@ export function subdivideSegment(a: Pt, b: Pt, steps = 16): Pt[] {
   return out
 }
 
-function fitPanoramicCandidate(
-  ground: Pt[],
-  image: Pt[],
-  width: number,
-  height: number,
-  focalPx: number,
-  cyPx: number,
+/**
+ * Projection d'une vue courbe de focale et d'horizon donnés (même calcul que panoramic_known
+ * dans worker/src/eav/calibration.py) : on aligne chaque visée avec son point au sol, en
+ * minimisant l'erreur d'angle, donc l'écart en pixels.
+ */
+export function fitKnownPanorama(
+  ground: Pt[], image: Pt[], width: number, height: number, focalPx: number, cyPx: number,
 ): CalibrationModel | null {
-  const focal = Math.max(0.32 * width, Math.min(2.4 * width, focalPx))
+  if (ground.length < 4 || ground.length !== image.length || !(focalPx > 0)) return null
   const cx = width / 2
-  const flatImgs = image.map((p) => unwrapPanoramic(p, cx, cyPx, focal))
-  const H = fitHomography(ground, flatImgs)
-  if (!H) return null
-  const model: CalibrationModel = { kind: 'panoramic', H, width, height, focalPx: focal, cyPx, errorPx: Infinity }
-  const errs = ground
-    .map((g, i) => {
-      const p = projectCalibration(model, g)
-      return p ? Math.hypot(p[0] - image[i][0], p[1] - image[i][1]) : Infinity
+  const rays = image.map(([u, v]) => {
+    const t = (u - cx) / focalPx
+    const r = [Math.sin(t), (v - cyPx) / focalPx, Math.cos(t)]
+    const n = Math.hypot(...r)
+    return r.map((c) => c / n)
+  })
+  const mx = ground.reduce((s, p) => s + p[0], 0) / ground.length
+  const my = ground.reduce((s, p) => s + p[1], 0) / ground.length
+  const size = Math.max(...ground.map((p) => Math.max(Math.abs(p[0] - mx), Math.abs(p[1] - my)))) || 1
+  const pts = ground.map((p) => [(p[0] - mx) / size, (p[1] - my) / size, 1])
+  let g: number[] = []
+  let weight = pts.map(() => 1)
+  for (let round = 0; round < 8; round++) {
+    const M = Array.from({ length: 9 }, () => new Array<number>(9).fill(0))
+    rays.forEach(([a, b, c], i) => {
+      const [p, w] = [pts[i], weight[i]]
+      const rows = [
+        [0, 0, 0, ...p.map((x) => -c * x), ...p.map((x) => b * x)],
+        [...p.map((x) => c * x), 0, 0, 0, ...p.map((x) => -a * x)],
+        [...p.map((x) => -b * x), ...p.map((x) => a * x), 0, 0, 0],
+      ]
+      for (const row of rows) for (let r = 0; r < 9; r++) for (let k = 0; k < 9; k++) M[r][k] += w * w * row[r] * row[k]
     })
-    .sort((a, b) => a - b)
-  if (!errs.length || !Number.isFinite(errs[errs.length - 1])) return null
+    // Plus petit vecteur propre, par itérations inverses.
+    const trace = M.reduce((s, r, k) => s + r[k], 0)
+    for (let k = 0; k < 9; k++) M[k][k] += trace * 1e-11
+    let v = [0.31, -0.22, 0.43, 0.17, 0.52, -0.36, 0.28, 0.19, 0.4]
+    for (let it = 0; it < 30; it++) {
+      const next = solve(M, v)
+      if (!next) return null
+      const n = Math.hypot(...next)
+      v = next.map((x) => x / n)
+    }
+    g = v
+    weight = pts.map((p) => 1 / Math.max(1e-9, Math.hypot(...[0, 3, 6].map((o) => g[o] * p[0] + g[o + 1] * p[1] + g[o + 2]))))
+  }
+  // Signe : les repères sont devant la visée, pas à l'opposé.
+  const facing = rays.reduce((s, r, i) => s + Math.sign([0, 1, 2]
+    .reduce((d, o) => d + r[o] * (g[o * 3] * pts[i][0] + g[o * 3 + 1] * pts[i][1] + g[o * 3 + 2]), 0)), 0)
+  if (facing < 0) g = g.map((x) => -x)
+  // Vers les pixels redressés : K · G · N.
+  const flat = [
+    ...[0, 1, 2].map((k) => focalPx * g[k] + cx * g[6 + k]),
+    ...[0, 1, 2].map((k) => focalPx * g[3 + k] + cyPx * g[6 + k]),
+    ...[0, 1, 2].map((k) => g[6 + k]),
+  ]
+  const H = [0, 3, 6].flatMap((o) => [flat[o] / size, flat[o + 1] / size, flat[o + 2] - (flat[o] * mx + flat[o + 1] * my) / size])
+  const model: CalibrationModel = { kind: 'panoramic', H, width, height, focalPx, cyPx, errorPx: Infinity }
+  const errs = ground.map((q, i) => {
+    const p = projectCalibration(model, q)
+    return p ? Math.hypot(p[0] - image[i][0], p[1] - image[i][1]) : Infinity
+  }).sort((a, b) => a - b)
+  if (!Number.isFinite(errs[errs.length - 1])) return null
   const mid = errs.length >> 1
   model.errorPx = errs.length % 2 ? errs[mid] : (errs[mid - 1] + errs[mid]) / 2
   return model
+}
+
+function fitPanoramicCandidate(
+  ground: Pt[], image: Pt[], width: number, height: number, focalPx: number, cyPx: number,
+): CalibrationModel | null {
+  return fitKnownPanorama(ground, image, width, height, Math.max(0.25 * width, Math.min(2.4 * width, focalPx)), cyPx)
 }
 
 /**
@@ -280,8 +335,11 @@ export function fitCalibrationModel(
   width: number,
   height: number,
   mode: CameraLensMode = 'auto',
+  known: PanoModel | null = null,
 ): CalibrationModel | null {
   if (ground.length < 4 || ground.length !== image.length) return null
+  // Vue réunissant plusieurs téléphones : sa courbure est connue, rien à deviner.
+  if (known) return fitKnownPanorama(ground, image, width, height, known.focal_ratio * width, known.cy_ratio * height)
   const planarH = fitHomography(ground, image)
   const planarModel: CalibrationModel | null = planarH
     ? { kind: 'planar', H: planarH, width, height, errorPx: medianError(planarH, ground, image) }
@@ -358,7 +416,7 @@ export function isFixedWideCamera(params: {
   width?: number
   height?: number
 }): boolean {
-  if (params.captureProfile === 'fixed_wide') return true
+  if (params.captureProfile === 'fixed_wide' || params.captureProfile === 'multi_cam') return true
   if (params.source === 'panoramic' || params.source === 'veo') return true
   if (params.width && params.height && params.height > 0 && params.width >= 2.0 * params.height) return true
   return false
