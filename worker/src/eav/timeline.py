@@ -81,8 +81,17 @@ def join_clips(timeline: Timeline, target: Path, ffmpeg: str) -> None:
     """Réunit les segments d'un seul téléphone, sans réencoder l'image quand c'est possible."""
     listing = target.with_suffix(".txt")
     lines = ["ffconcat version 1.0"]
+    cleaned: list[Path] = []
     for i, clip in enumerate(timeline.clips):
-        lines.append(f"file '{clip.path.resolve()}'")
+        # Chrome écrit tantôt l'image, tantôt le son en premier, et change de base de temps :
+        # sans cette remise en ordre, la réunion mélange les pistes et étire la durée.
+        clean = target.with_name(f"{target.stem}-{i:04d}.mkv")
+        done = subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(clip.path), "-map", "0:v:0", "-map", "0:a:0?",
+                               "-c", "copy", str(clean)], capture_output=True, check=False)
+        if done.returncode == 0:
+            cleaned.append(clean)
+        source = clean if done.returncode == 0 else clip.path
+        lines.append(f"file '{source.resolve()}'")
         lines.append(f"duration {timeline.end_of(i) - clip.start:.3f}")
     listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
     base = [ffmpeg, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing)]
@@ -92,4 +101,5 @@ def join_clips(timeline: Timeline, target: Path, ffmpeg: str) -> None:
         # Codec non accepté en MP4 (VP8) : réencodage H.264, plus lent mais lisible partout.
         subprocess.run([*base, "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-movflags", "+faststart", str(target)], check=True, capture_output=True)
-    listing.unlink(missing_ok=True)
+    for path in (listing, *cleaned):
+        path.unlink(missing_ok=True)

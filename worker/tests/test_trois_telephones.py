@@ -188,9 +188,16 @@ def test_segments_places_a_leur_heure_sans_derive(tmp_path: Path):
     for at in (1.0, 3.0, 5.5):
         assert sound[int((at - 0.05) * 8000):int((at + 0.1) * 8000)].max() > 3000
 
+    # Un segment dont le son est écrit avant l'image, comme le fait parfois Chrome.
+    swapped = tmp_path / "s1-inverse.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(rows[1][0]), "-map", "0:a", "-map", "0:v", "-c", "copy",
+                    str(swapped)], check=True)
+    swapped.replace(rows[1][0])
     joined = tmp_path / "match.mp4"
     join_clips(line, joined, "ffmpeg")
     assert stitch.probe(joined)["duration"] == pytest.approx(6.7, abs=0.2)
+    middle = stitch.grab_frame(joined, 3.5, (320, 180))
+    assert middle is not None and float(middle.mean()) == pytest.approx(120, abs=6)
 
 
 def test_horloge_commune_cale_les_videos_meme_sans_son(monkeypatch):
