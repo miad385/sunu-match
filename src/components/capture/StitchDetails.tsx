@@ -1,5 +1,5 @@
 /**
- * Détails du mode 2 téléphones sur la fiche match (lot 7C) : qualité du calage et
+ * Détails du mode 2 ou 3 téléphones sur la fiche match (lot 7C) : qualité du calage et
  * téléphones qui ont bougé pendant le match (image recalée automatiquement).
  */
 import { CheckCircle2, TriangleAlert } from 'lucide-react'
@@ -31,7 +31,7 @@ export function StitchDetails({ stitch }: { stitch: StitchSummary }) {
       {stitch.motion.length > 0 && stitch.motion.every((m) => m.moves === 0 && m.lost === 0) && (
         <li className="flex items-start gap-2">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ok" aria-hidden />
-          <span>Les deux téléphones sont restés immobiles tout le match.</span>
+          <span>Tous les téléphones sont restés immobiles tout le match.</span>
         </li>
       )}
     </ul>

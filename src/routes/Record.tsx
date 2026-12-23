@@ -1,14 +1,19 @@
 import { FramingAssistant, FramingOverlay } from '../components/capture/FramingAssistant'
 import { SyncSignal } from '../components/capture/SyncSignal'
-import { DuoLink } from '../components/capture/DuoLink'
+import { PhoneLink } from '../components/capture/PhoneLink'
+import { LensPicker } from '../components/capture/LensPicker'
+import { ReadyCheck } from '../components/capture/ReadyCheck'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { CaptureProfileQuestion } from '../components/CaptureProfileQuestion'
 import { PageHeader } from '../components/PageHeader'
 import { SegmentedRecorder, detectPlatform, type RecorderState } from '../lib/capture'
+import { openCamera, saveCamera, type OpenedCamera } from '../lib/cameraLens'
+import { slotLabel, slotName, slotsOf, type PhoneCount } from '../lib/captureSlots'
 import { captureSensors } from '../lib/captureSensors'
 import { readDraft, syncQueuedMatch } from '../lib/fieldDraft'
 import { currentCapture, saveCapture, type LocalCapture } from '../lib/localCapture'
+import { startDelay, type ClockSample } from '../lib/phoneClock'
 import type { CaptureProfile } from '../lib/pitchPolygon'
 import { supabase } from '../lib/supabase'
 import { enqueueEnd, enqueueSegment, listQueue, processQueue, type QueueItem } from '../lib/upload'
@@ -37,6 +42,20 @@ const modeLabels: Record<UploadMode, string> = {
   manual: 'Envoi manuel',
 }
 
+/** Nombre de téléphones posés sur le mât. */
+function PhoneCountChoice({ value, onChange }: { value: PhoneCount; onChange: (n: PhoneCount) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Nombre de téléphones" className="grid grid-cols-3 gap-2">
+      {([1, 2, 3] as const).map((n) => (
+        <button key={n} type="button" role="radio" aria-checked={value === n} onClick={() => onChange(n)}
+          className={`min-h-[44px] rounded-xl border text-sm font-semibold ${value === n ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/75'}`}>
+          {n} téléphone{n > 1 ? 's' : ''}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** Filme ou importe sur l'appareil et reprend les segments après une fermeture. */
 export default function Record() {
   const { id: matchId = '' } = useParams<{ id: string }>()
@@ -62,13 +81,17 @@ export default function Record() {
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [progress, setProgress] = useState<number | null>(null)
   const [pickedFile, setPickedFile] = useState<PickedVideoState | null>(null)
-  // Mode 2 téléphones : deux imports, chacun marqué duo:1 / duo:2.
-  const [duoMode, setDuoMode] = useState(false)
-  // Lot 7B : captation en direct à 2 téléphones (moitié gauche / droite) et aperçu de cadrage.
-  const [duoSlot, setDuoSlot] = useState<'duo:1' | 'duo:2' | null>(null)
+  // Nombre de téléphones sur le mât et place de celui-ci (1 = gauche) : direct et import.
+  const [phones, setPhones] = useState<PhoneCount>(1)
+  const [slot, setSlot] = useState(1) // 0 = place à choisir
+  const clock = useRef<ClockSample | null>(null)
+  const [camera, setCamera] = useState<OpenedCamera | null>(null)
+  const cameraId = useRef<string | null>(null)
+  const [aboutToStart, setAboutToStart] = useState(false)
+  const [iosTrial, setIosTrial] = useState(false)
   const previewStream = useRef<MediaStream | null>(null)
   const [previewing, setPreviewing] = useState(false)
-  const [duoFiles, setDuoFiles] = useState<Partial<Record<'duo:1' | 'duo:2', string>>>({})
+  const [viewFiles, setViewFiles] = useState<Record<string, string>>({})
   const [online, setOnline] = useState(navigator.onLine)
   const [sharing, setSharing] = useState<{ code: string; url: string; qr: string } | null>(null)
   const [viewMode, setViewMode] = useState<'import' | 'live'>(() =>
@@ -126,11 +149,20 @@ export default function Record() {
     setCapture(value)
   }
 
+  /** Heure du téléphone 1 ; il est lui-même la référence. */
+  function sharedClock(): ClockSample | null {
+    return phones > 1 && slot === 1 ? { offset: 0, rtt: 0 } : clock.current
+  }
+
   function blank(source: LocalCapture['source']): LocalCapture {
     return {
       id: crypto.randomUUID(), ownerId: owner, matchId, source, position: draft?.position ?? 'unknown',
       camera: draft?.camera ?? 'unknown', createdAt: Date.now(), nextIdx: 0, durationMs: 0, finished: false,
-      ...(source === 'phone_app' && duoSlot ? { deviceLabel: duoSlot } : {}),
+      // Plusieurs téléphones : la vidéo porte sa place, et l'heure du téléphone 1 si elle est connue.
+      ...(source === 'phone_app' && phones > 1 ? {
+        deviceLabel: slotLabel(phones, slot, sharedClock() !== null), camera: 'fixed_wide' as const,
+        clockOffset: sharedClock()?.offset,
+      } : {}),
     }
   }
 
@@ -138,12 +170,12 @@ export default function Record() {
   async function startPreview() {
     setError('')
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
-      })
-      previewStream.current = stream
+      previewStream.current?.getTracks().forEach((t) => t.stop())
+      const opened = await openCamera({ audio: false, wide: phones > 1, cameraId: cameraId.current })
+      setCamera(opened)
+      previewStream.current = opened.stream
       if (videoRef.current) {
-        videoRef.current.srcObject = stream
+        videoRef.current.srcObject = opened.stream
         await videoRef.current.play().catch(() => undefined)
       }
       setPreviewing(true)
@@ -173,7 +205,15 @@ export default function Record() {
     void refresh()
   }
 
-  async function start() {
+  /** Change d'objectif pendant le cadrage. */
+  async function chooseCamera(id: string) {
+    cameraId.current = id
+    saveCamera(id)
+    await startPreview()
+  }
+
+  /** Démarre ; avec `at`, tous les téléphones du mât partent au même instant. */
+  async function start(at?: number) {
     if (!owner || working) return
     setWorking(true)
     setError('')
@@ -192,6 +232,8 @@ export default function Record() {
       remember({ ...details, nextIdx: next })
       setElapsed(Math.floor(details.durationMs / 1000))
       const recorder = new SegmentedRecorder({
+        camera: { wide: phones > 1, cameraId: cameraId.current },
+        videoBitsPerSecond: phones > 1 ? 6_000_000 : undefined,
         onStateChange: (nextState) => {
           setState(nextState)
           if (nextState === 'recording') sensors.current?.start()
@@ -203,16 +245,28 @@ export default function Record() {
         onSegment: async (part) => {
           const ext = part.mimeType.startsWith('video/mp4') ? 'mp4' : 'webm'
           const active = current.current
-          if (active?.id === details.id) await saveVideoPart(active, part.blob, part.startedAt, part.durationMs, ext)
+          // Heure du téléphone 1 : la mesure la plus récente, sinon celle du départ.
+          const shift = active?.deviceLabel?.endsWith(':sync') ? sharedClock()?.offset ?? active.clockOffset ?? 0 : 0
+          if (active?.id === details.id) await saveVideoPart(active, part.blob, Math.round(part.startedAt + shift), part.durationMs, ext)
         },
       })
       recorderRef.current = recorder
-      const stream = await recorder.start()
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        await videoRef.current.play().catch(() => undefined)
-      }
+      await recorder.start({
+        onReady: (stream) => {
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream
+            void videoRef.current.play().catch(() => undefined)
+          }
+        },
+        delayMs: () => {
+          const wait = at === undefined ? 0 : startDelay(at, sharedClock())
+          if (wait > 0) setAboutToStart(true)
+          return wait
+        },
+      })
+      setAboutToStart(false)
     } catch (err) {
+      setAboutToStart(false)
       await recorderRef.current?.stop(false)
       setError((err as Error).message)
     } finally {
@@ -260,10 +314,10 @@ export default function Record() {
     finally { setWorking(false) }
   }
 
-  async function importVideo(event: React.ChangeEvent<HTMLInputElement>, duoLabel?: 'duo:1' | 'duo:2') {
+  async function importVideo(event: React.ChangeEvent<HTMLInputElement>, viewLabel?: string) {
     const file = event.target.files?.[0]
     if (!file || working) return
-    if (duoLabel) setDuoFiles((cur) => ({ ...cur, [duoLabel]: file.name }))
+    if (viewLabel) setViewFiles((cur) => ({ ...cur, [viewLabel]: file.name }))
     const sizeText = formatBytesFr(file.size)
     // Affiche immédiatement le fichier sélectionné avant la lecture des métadonnées ou l'envoi.
     setPickedFile({
@@ -302,9 +356,9 @@ export default function Record() {
         return
       }
       const details = blank(draft?.source ?? 'phone_upload')
-      if (duoLabel) {
-        // Chaque téléphone filme une moitié fixe du terrain : le worker les assemblera.
-        details.deviceLabel = duoLabel
+      if (viewLabel) {
+        // Chaque téléphone filme une partie fixe du terrain : l'analyse les réunira.
+        details.deviceLabel = viewLabel
         details.camera = 'fixed_wide'
       } else if (meta.width > 0 && meta.height > 0 && meta.width >= 2.15 * meta.height) {
         details.camera = 'multi_cam'
@@ -372,6 +426,8 @@ export default function Record() {
   }
 
   const capturing = state === 'recording' || state === 'rotating'
+  // iPhone : filmer dans l'app est possible mais encore à l'essai ; l'app Caméra reste la voie sûre.
+  const canFilm = platform.recommendedMode === 'segmented' || iosTrial
   const paused = !capturing && capture && !capture.finished && capture.nextIdx > 0
   const queued = queue.filter((item) => !item.kind)
   const activeUpload = queue.some((q) => q.status === 'uploading') || progress !== null
@@ -439,17 +495,8 @@ export default function Record() {
           <p className="text-xs text-ink/65">
             Compatible téléphone, caméra 180°/panoramique, grand angle, drone, action cam ou fichier PC (MP4, MOV, WebM). Le ratio panoramique est détecté automatiquement.
           </p>
-          <div role="group" aria-label="Nombre de téléphones" className="grid grid-cols-2 gap-2">
-            <button type="button" aria-pressed={!duoMode} onClick={() => setDuoMode(false)}
-              className={`min-h-[44px] rounded-xl border text-sm font-semibold ${!duoMode ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/75'}`}>
-              1 vidéo
-            </button>
-            <button type="button" aria-pressed={duoMode} onClick={() => setDuoMode(true)}
-              className={`min-h-[44px] rounded-xl border text-sm font-semibold ${duoMode ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/75'}`}>
-              2 téléphones · panoramique
-            </button>
-          </div>
-          {!duoMode ? (
+          <PhoneCountChoice value={phones} onChange={(n) => { setPhones(n); setSlot(n === 1 ? 1 : 0) }} />
+          {phones === 1 ? (
             <>
               <label className="label">Choisir le fichier vidéo
                 <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e)} className="input mt-1" />
@@ -463,22 +510,25 @@ export default function Record() {
               <div className="rounded-xl border border-line bg-night/60 p-3 text-sm text-ink/80">
                 <p className="font-semibold text-ink">Comment filmer</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5">
-                  <li>Deux téléphones fixes, en hauteur, au niveau de la ligne médiane.</li>
-                  <li>L’un filme la moitié gauche, l’autre la moitié droite, avec une petite zone commune au milieu.</li>
-                  <li>Pas besoin de démarrer en même temps : on synchronise avec le son.</li>
+                  <li>{phones === 3 ? 'Trois' : 'Deux'} téléphones fixes sur le même mât, à la ligne médiane, objectifs côte à côte.</li>
+                  <li>{phones === 3 ? 'Un vers la gauche, un en face, un vers la droite' : 'L’un vers la moitié gauche, l’autre vers la moitié droite'}, avec une bande de terrain commune entre voisins.</li>
+                  <li>Pas besoin de démarrer en même temps : le calage est automatique.</li>
                 </ul>
               </div>
-              {(['duo:1', 'duo:2'] as const).map((slot, i) => (
-                <label key={slot} className="label">
-                  Vidéo du téléphone {i + 1}
-                  {duoFiles[slot] && <span className="ml-2 text-ok">✓ {duoFiles[slot]}</span>}
-                  <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e, slot)} className="input mt-1" />
-                </label>
-              ))}
+              {slotsOf(phones).map((n) => {
+                const label = slotLabel(phones, n)!
+                return (
+                  <label key={label} className="label">
+                    Vidéo du téléphone {n}
+                    {viewFiles[label] && <span className="ml-2 text-ok">✓ {viewFiles[label]}</span>}
+                    <input type="file" accept="video/*" disabled={working} onChange={(e) => void importVideo(e, label)} className="input mt-1" />
+                  </label>
+                )
+              })}
               <p className="text-sm text-ink/70">
-                {duoFiles['duo:1'] && duoFiles['duo:2']
-                  ? 'Les deux vidéos sont en file d’envoi. Lance ensuite l’analyse depuis la fiche du match : SUNU MATCH les assemble en une seule vidéo panoramique, puis analyse le match.'
-                  : 'Ajoute les deux vidéos, dans n’importe quel ordre : la gauche et la droite sont trouvées automatiquement.'}
+                {slotsOf(phones).every((n) => viewFiles[slotLabel(phones, n)!])
+                  ? 'Toutes les vidéos sont en file d’envoi. Ensuite, sur la fiche du match, touche « Préparer la vue du terrain ».'
+                  : `Ajoute les ${phones} vidéos, dans n’importe quel ordre : la gauche et la droite sont trouvées automatiquement.`}
               </p>
             </div>
           )}
@@ -517,43 +567,50 @@ export default function Record() {
       {(viewMode === 'live' || capturing || paused) && (
         <section className="card space-y-3">
           <p className="text-xs text-ink/65">{platform.reason}</p>
-          {!capturing && platform.recommendedMode === 'segmented' && <label className="flex items-center gap-2 text-xs text-ink/75">
+          {!capturing && canFilm && <label className="flex items-center gap-2 text-xs text-ink/75">
             <input type="checkbox" checked={useSensors} onChange={(e) => setUseSensors(e.target.checked)} />
             Aider le recalage avec les capteurs du téléphone
           </label>}
-          {platform.recommendedMode === 'segmented' ? (
+          {canFilm ? (
             <>
               {!capturing && !paused && (
-                <div role="radiogroup" aria-label="Ce téléphone filme" className="grid grid-cols-3 gap-2">
-                  {([[null, 'Seul'], ['duo:1', 'Moitié gauche'], ['duo:2', 'Moitié droite']] as const).map(([v, label]) => (
-                    <button key={label} type="button" role="radio" aria-checked={duoSlot === v} onClick={() => setDuoSlot(v)}
-                      className={`min-h-[44px] rounded-xl border text-xs font-semibold sm:text-sm ${duoSlot === v ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/70'}`}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {duoSlot && !capturing && !paused && (
-                <p className="text-xs text-ink/65">Mode 2 téléphones : ouvre ce match sur l’autre téléphone (code du match ci-dessous) et choisis l’autre moitié. Les deux vidéos seront assemblées en une seule vue.</p>
+                <>
+                  <PhoneCountChoice value={phones} onChange={(n) => { if (n !== phones) { clock.current = null; setPhones(n); setSlot(n === 1 ? 1 : 0) } }} />
+                  {phones > 1 && (
+                    <div role="radiogroup" aria-label="Place de ce téléphone" className={`grid gap-2 ${phones === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                      {slotsOf(phones).map((n) => (
+                        <button key={n} type="button" role="radio" aria-checked={slot === n} onClick={() => { if (n !== slot) { clock.current = null; setSlot(n) } }}
+                          className={`min-h-[44px] rounded-xl border text-sm font-semibold ${slot === n ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/70'}`}>
+                          {slotName(phones, n)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
               <div className="relative overflow-hidden rounded-xl border border-line bg-black">
                 <video ref={videoRef} muted playsInline className="aspect-video w-full" />
-                {(previewing || capturing) && <FramingOverlay duo={Boolean(duoSlot)} />}
-                {!previewing && !capturing && !paused && (
+                {(previewing || capturing) && <FramingOverlay phones={phones} slot={slot || 1} />}
+                {aboutToStart && (
+                  <p role="status" className="absolute inset-0 flex items-center justify-center bg-black/60 text-lg font-bold text-white">Départ commun dans un instant…</p>
+                )}
+                {!previewing && !capturing && !paused && !working && (
                   <button type="button" onClick={() => void startPreview()} className="absolute inset-0 flex items-center justify-center text-sm font-semibold text-white/90">
                     Préparer le cadrage
                   </button>
                 )}
               </div>
-              {duoSlot && (
-                <DuoLink matchId={matchId} slot={duoSlot} videoRef={videoRef} active={previewing || capturing} recording={capturing}
-                  onRemote={(action) => {
-                    if (action === 'start' && !capturing) void start()
-                    if (action === 'stop' && capturing) void stop()
-                  }} />
+              {previewing && !capturing && <LensPicker camera={camera} wanted={phones > 1} onChoose={(id) => void chooseCamera(id)} />}
+              {phones !== 1 && slot === 0 && <p className="text-sm font-medium text-warn">Choisis la place de ce téléphone, vu de derrière le mât.</p>}
+              {phones !== 1 && slot > 0 && (
+                <PhoneLink matchId={matchId} phones={phones} slot={slot} videoRef={videoRef} active={previewing || capturing} recording={capturing}
+                  onStart={(at) => { if (!capturing) void start(at) }}
+                  onStop={() => { if (recorderRef.current) void stop() }}
+                  onClock={(value) => { clock.current = value }} />
               )}
-              {!capturing && !paused && <FramingAssistant duo={Boolean(duoSlot)} />}
-              {capturing && duoSlot && <SyncSignal />}
+              {!capturing && !paused && <ReadyCheck phones={phones} />}
+              {!capturing && !paused && <FramingAssistant key={phones} phones={phones} slot={slot || 1} wide={camera?.wide ?? true} />}
+              {capturing && phones > 1 && <SyncSignal />}
               <div className="flex items-center justify-between">
                 <p className="text-3xl font-semibold tabular-nums">{timer}</p>
                 <button onClick={() => setHalf((v) => v % (draft?.halves ?? 2) + 1)} className="btn-ghost text-xs">Période {half}</button>
@@ -566,10 +623,10 @@ export default function Record() {
                 {online && <button className="btn-ghost w-full" onClick={() => void undo()}>Annuler la dernière saisie</button>}
                 <div className="grid grid-cols-2 gap-2">
                   <button className="btn-ghost" disabled={working} onClick={() => void pause()}>Mettre en pause</button>
-                  <button className="btn-danger" disabled={working} onClick={() => void stop()}>Terminer</button>
+                  <button className="btn-danger" disabled={working} onClick={() => void stop()}>{phones > 1 ? 'Terminer celui-ci' : 'Terminer'}</button>
                 </div>
-              </> : <button className="btn-primary w-full" disabled={working} onClick={() => void start()}>
-                {paused ? 'Reprendre l’enregistrement' : 'Démarrer l’enregistrement'}
+              </> : <button className={`${phones > 1 && !paused ? 'btn-ghost' : 'btn-primary'} w-full`} disabled={working || (!paused && slot === 0)} onClick={() => void start()}>
+                {paused ? 'Reprendre l’enregistrement' : phones > 1 ? 'Démarrer ce téléphone seul' : 'Démarrer l’enregistrement'}
               </button>}
             </>
           ) : (
@@ -578,6 +635,11 @@ export default function Record() {
               <button type="button" onClick={() => setViewMode('import')} className="btn-primary w-full">
                 Passer à l’import vidéo →
               </button>
+              {platform.isIOS && platform.supportsMediaRecorder && (
+                <button type="button" onClick={() => setIosTrial(true)} className="btn-ghost w-full">
+                  Essayer de filmer dans l’app (iPhone, à l’essai)
+                </button>
+              )}
             </div>
           )}
         </section>
@@ -588,7 +650,7 @@ export default function Record() {
         <button className="btn-ghost w-full" disabled={working} onClick={() => void stop()}>Terminer la vidéo sauvegardée</button>
       </section>}
 
-      {capture && <CaptureProfileQuestion onChoose={chooseProfile} />}
+      {capture && !capture.deviceLabel && <CaptureProfileQuestion onChoose={chooseProfile} />}
       <section className="card space-y-2.5 text-sm">
         <label className="label">Mode d’envoi
           <select className="input mt-1" value={mode} onChange={(e) => {

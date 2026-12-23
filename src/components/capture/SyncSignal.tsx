@@ -50,7 +50,7 @@ export function SyncSignal() {
       <button type="button" onClick={() => void emit()} disabled={busy} className="btn-ghost min-h-[48px] w-full text-sm">
         <Radio className="h-4 w-4" aria-hidden /> {busy ? 'Signal en cours…' : 'Signal de synchro'}
       </button>
-      <p className="text-xs text-ink/60">Les deux téléphones filment déjà ? Touche ce bouton sur l’un d’eux, écran tourné vers l’autre, volume au maximum.</p>
+      <p className="text-xs text-ink/60">Tous les téléphones filment déjà ? Touche ce bouton sur l’un d’eux, volume au maximum : le son aide à caler les vidéos.</p>
       {flash && <div aria-hidden className="fixed inset-0 z-[200] bg-white" />}
     </>
   )
