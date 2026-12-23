@@ -123,7 +123,7 @@ def test_compose_rapide_identique_au_melange_de_reference():
     assert st.estimateTransform([left, right]) == cv2.Stitcher_OK
     cams = st.cameras()
     sizes = [[800, 400], [800, 400]]
-    rig = stitch.Rig(order=[0, 1], offset_s=0.0, sync_confidence=1.0, work_size=sizes,
+    rig = stitch.Rig(order=[0, 1], offsets_s=[0.0, 0.0], sync_confidence=1.0, work_size=sizes,
                      focal=[float(c.focal) for c in cams], K=[c.K().astype(np.float32).tolist() for c in cams],
                      R=[c.R.astype(np.float32).tolist() for c in cams], scale=float(np.median([c.focal for c in cams])),
                      canvas=[0, 0, 0, 0], crop=[0, 0, 0, 0], gains=[[1.1, 1.0, 0.95], [0.9, 1.0, 1.05]])
@@ -133,12 +133,12 @@ def test_compose_rapide_identique_au_melange_de_reference():
     rig.canvas = [x0, y0, max(r[0] + r[2] for r in rois) - x0, max(r[1] + r[3] for r in rois) - y0]
     comp = stitch.Compositor(rig)
     warped, masks = comp.warp_all([left, right])
-    rig.seam_x = stitch._seam(warped, masks, rig.gains)
+    rig.seams = [stitch._seam(warped, masks, rig.gains)]
     rig.crop = stitch._valid_crop(masks)
     comp = stitch.Compositor(rig)
     fast = comp.compose(left, right).astype(np.float32)
     wa, wb = [w[comp.crop].astype(np.float32) for w in comp.warp_all([left, right])[0]]
-    ref = wa * np.float32(rig.gains[0]) + (wb * np.float32(rig.gains[1]) - wa * np.float32(rig.gains[0])) * comp.weight[comp.crop]
+    ref = wa * np.float32(rig.gains[0]) + (wb * np.float32(rig.gains[1]) - wa * np.float32(rig.gains[0])) * comp.weights[0][comp.crop][..., None]
     assert np.abs(fast - np.clip(ref, 0, 255)).mean() < 2.0
 
 

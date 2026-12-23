@@ -12,7 +12,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from eav.calibration import VenueMap
+from eav.calibration import VenueMap, panoramic_known
 from eav.detect import (
     Detection,
     Detector,
@@ -26,6 +26,7 @@ from eav.detect_worker import PitchSpec, landmarks_to_frames, run_detect
 from eav.geometry import project_to_pitch
 from eav.ingest import probe
 from eav.motion import MotionWatch
+from eav.stitch import read_assembly
 from eav.track import bytetrack_available, tracks_to_table
 
 
@@ -71,6 +72,7 @@ class BatchedDetector(Detector):
         self.enable_tiles = options.get("tiles", False)
         self.tiles_require_roi = options.get("tiles_require_roi", False)
         self.use_roi = options.get("roi", True)
+        self.assembled = bool(options.get("pano_model"))  # vue réunissant 2 ou 3 téléphones
         self.corners = normalized_corners(options)
         self.polygon = normalized_polygon(options.get("polygon", options.get("corners")))
         self.crop_hull = cv2.convexHull(self.polygon).reshape(-1, 2) if self.polygon is not None else None
@@ -250,10 +252,10 @@ class BatchedDetector(Detector):
             (x0, y0, x1, y1), polygon = self._region(frame, index)
             crop = frame[y0:y1, x0:x1]
             ch, cw = crop.shape[:2]
-            is_pano = cw >= 2.1 * max(1, ch)
+            is_pano = self.assembled or cw >= 2.1 * max(1, ch)
             crops_meta[index] = (crop, x0, y0, polygon, is_pano)
             if is_pano:
-                for left, top, right, bottom in panoramic_strips(cw, ch):
+                for left, top, right, bottom in panoramic_strips(cw, ch, dense=self.assembled):
                     first_pass.append(((index, x0 + left, y0 + top), crop[top:bottom, left:right]))
             else:
                 first_pass.append(((index, x0, y0), crop))
@@ -310,7 +312,7 @@ class BatchedDetector(Detector):
                 top = max(0, min(ch - min(ch, th), round(cy - th / 2)))
                 ball_recovery.append(((index, x0 + left, y0 + top), crop[top:min(ch, top + th), left:min(cw, left + tw)]))
             elif index not in scheduled_tiles and self._missed_ball_streak % 2 == 0:
-                for left, top, right, bottom in (panoramic_strips(cw, ch) if is_pano else overlapping_quadrants(cw, ch)):
+                for left, top, right, bottom in (panoramic_strips(cw, ch, dense=self.assembled) if is_pano else overlapping_quadrants(cw, ch)):
                     ball_recovery.append(((index, x0 + left, y0 + top), crop[top:bottom, left:right]))
         if ball_recovery:
             ball_conf = min(float(self.conf), 0.18)
@@ -390,13 +392,20 @@ def project_fixed(result, detector, options, info):
     corners = (detector.corners * [info.width, info.height]).astype(np.float32)
     ground = np.float32([(0, 0), (length, 0), (length, width), (0, width)])
     matrix = cv2.getPerspectiveTransform(corners, ground)
+    curved = None
+    if options.get("pano_model"):  # vue assemblée : les lignes droites y sont courbes
+        model = options["pano_model"]
+        curved = panoramic_known([{"image": c.tolist(), "ground": g.tolist()} for c, g in zip(corners, ground)],
+                                 info.width, info.height, model["focal_ratio"] * info.width,
+                                 model["cy_ratio"] * info.height)
     positions, confidences, sources = {}, {}, {}
     for track in result.tracks:
         points = np.asarray([((x1 + x2) / 2, y2) for x1, _, x2, y2 in track.boxes])
         valid = np.array([frame in detector.anchored_frames for frame in track.frames], dtype=bool)
         anchors = [detector.anchored_frames.get(frame, (0, 0)) for frame in track.frames]
         reference = np.vstack([to_reference(p, a) for p, a in zip(points, anchors)]) if len(points) else points
-        projected = project_to_pitch(matrix, reference)
+        projected = (curved.image_to_ground(reference) if curved is not None and len(reference)
+                     else project_to_pitch(matrix, reference))
         projected[~valid] = np.nan
         positions[track.track_id] = projected
         confidences[track.track_id] = [0.6 if ok else 0.0 for ok in valid]
@@ -421,6 +430,9 @@ def analyze(source: Path, output: Path, options: dict, *, deadline: float | None
     torch.backends.cudnn.allow_tf32 = False
     info = probe(source)
     fps = float(info.fps or 25)
+    assembly = read_assembly(source)
+    if assembly and assembly.get("pano_model"):
+        options = {**options, "pano_model": assembly["pano_model"], "camera": "fixed"}
     detector = BatchedDetector(options, source, fps)
     track_started = time.monotonic()
     polygon = detector.polygon.tolist() if detector.polygon is not None else None
@@ -436,7 +448,10 @@ def analyze(source: Path, output: Path, options: dict, *, deadline: float | None
                         match_format=options.get("match_format"),
                         deadline=deadline, on_checkpoint=on_checkpoint,
                         require_checkpoint=options.get("resume_required") is True,
-                        checkpoint_every_s=float(options.get("checkpoint_every_s", 600)))
+                        checkpoint_every_s=float(options.get("checkpoint_every_s", 600)),
+                        pano_model=options.get("pano_model"))
+    if assembly:
+        result.summary["stitch"] = assembly
     project_fixed(result, detector, options, info)
     if options.get("web_results"):
         from zipfile import ZIP_DEFLATED, ZipFile

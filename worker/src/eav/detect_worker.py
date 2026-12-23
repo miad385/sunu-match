@@ -436,6 +436,7 @@ def run_detect(
     checkpoint_every_s: float = 600.0,
     on_checkpoint: Callable[[Path], None] | None = None,
     require_checkpoint: bool = False,
+    pano_model: dict | None = None,
 ) -> DetectResult:
     """Détecte joueurs et ballon sur un proxy local, puis suit les joueurs.
 
@@ -458,6 +459,8 @@ def run_detect(
     Matchs longs : `deadline` (horloge time.monotonic) arrête la détection
     proprement avec DetectionPaused ; le point de reprise est écrit toutes les
     `checkpoint_every_s` secondes et confié à `on_checkpoint` (envoi sur R2).
+
+    `pano_model` : courbure de la vue assemblée (2 ou 3 téléphones), voir Rig.pano_model.
     """
     if not proxy.is_file():
         raise DetectionJobError(f"Proxy introuvable : {proxy}")
@@ -501,7 +504,7 @@ def run_detect(
         calibrator = Calibrator(
             venue_map, width=width, height=height, fps=fps,
             landmarks=landmarks, sensors=sensors,
-            capture_profile=declared_profile,
+            capture_profile=declared_profile, pano_model=pano_model,
         )
     vram_probe = None
     try:

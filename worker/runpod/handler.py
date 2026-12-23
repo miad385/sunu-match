@@ -1,9 +1,11 @@
 """Entrée RunPod Serverless et transfert des artefacts R2 privés."""
 from __future__ import annotations
 
+import errno
 import gzip
 import os
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -13,7 +15,7 @@ import httpx
 from engine import analyze
 
 ARTIFACTS = ("summary.json", "tracks.parquet", "detections.parquet", "predictions.json", "web-results.zip",
-             "panorama.mp4")
+             "panorama.mp4", "match.mp4")
 CHECKPOINT = "checkpoint.json.gz"   # point de reprise des matchs longs (hors ARTIFACTS : jamais exigé)
 CHECKPOINT_FILE = "detect_checkpoint.json"
 
@@ -48,23 +50,78 @@ def _download(client: httpx.Client, url: str, target: Path, limit: int) -> int:
     return received
 
 
-def _stitch(source_a: Path, source_b: Path, root: Path, options: dict) -> tuple[Path, dict]:
-    """Mode 2 téléphones : synchro audio, calibration puis panoramique (vidéo caméra fixe)."""
+def _stitch(videos: list, root: Path, options: dict) -> tuple[Path, dict]:
+    """Réunit les vidéos de 2 ou 3 téléphones en une seule vue du terrain (caméra fixe)."""
     from eav import stitch
 
-    infos = [stitch.probe(source_a), stitch.probe(source_b)]
-    work_h = int(min(1080, max(360, min(i["height"] or 720 for i in infos))))
-    rig = stitch.calibrate(source_a, source_b, work_h=work_h, samples=int(options.get("stitch_samples", 6)))
+    work_h = int(min(1080, max(360, min(stitch.probe(v)["height"] or 720 for v in videos))))
     panorama = root / "panorama.mp4"
-    pano = stitch.render_panorama(source_a, source_b, rig, panorama, fps=float(options.get("stitch_fps", 25)),
-                                  max_width=int(options.get("stitch_max_width", 3840)))
-    report = {
-        "mode": "two_phones",
-        "panorama": pano,
-        "sync": {"offset_s": round(rig.offset_s, 3), "confidence": round(rig.sync_confidence, 2), "source": "auto"},
-        "rig": {"order": rig.order, "inliers": rig.inliers, "confidence": round(rig.confidence, 2)},
-    }
+    report = stitch.stitch_views(videos, panorama, fps=float(options.get("stitch_fps", 25)), work_h=work_h,
+                                 max_width=int(options.get("stitch_max_width", 3840)),
+                                 samples=int(options.get("stitch_samples", 6)), discard=True)
     return panorama, report
+
+
+def _load_views(client: httpx.Client, views: list[dict], root: Path, limit: int) -> tuple[list, int]:
+    """Télécharge les segments de chaque téléphone et les place sur leur ligne de temps."""
+    from eav.stitch import probe
+    from eav.timeline import build_timeline
+
+    timelines, received = [], 0
+    for v, view in enumerate(views):
+        rows = []
+        for i, segment in enumerate(view["segments"]):
+            path = root / f"vue{v}-{i:04d}"
+            received += _download(client, segment["url"], path, limit)
+            rows.append((path, segment.get("start_ms"), segment.get("duration_ms")))
+        timeline = build_timeline(rows, lambda p: probe(p)["duration"])
+        if not view.get("clock"):  # heure du téléphone non partagée : calage par le son seul
+            timeline = replace(timeline, epoch_ms=None)
+        timelines.append(timeline)
+    return timelines, received
+
+
+def _join(client: httpx.Client, timeline, root: Path, urls: dict) -> Path:
+    """Réunit les segments d'un seul téléphone et dépose la vidéo complète du match sur R2."""
+    from eav.stitch import _ffmpeg
+    from eav.timeline import join_clips
+
+    source = root / "source"  # nom stable : il identifie le point de reprise
+    if len(timeline.clips) == 1:
+        timeline.clips[0].path.replace(source)
+    else:
+        joined = root / "match.mp4"
+        join_clips(timeline, joined, _ffmpeg())
+        joined.replace(source)
+        for clip in timeline.clips:
+            clip.path.unlink(missing_ok=True)
+        if "match.mp4" in urls and source.stat().st_size < 4.9e9:  # limite d'un envoi unique R2
+            _put_file(client, urls["match.mp4"], source)
+    return source
+
+
+def _put_file(client: httpx.Client, url: str, path: Path) -> None:
+    """Envoie un fichier sur R2 par blocs, sans le charger en mémoire."""
+    with path.open("rb") as stream:
+        client.put(url, content=iter(lambda: stream.read(1024 * 1024), b""),
+                   headers={"Content-Length": str(path.stat().st_size)}).raise_for_status()
+
+
+def allowed_views(value: object) -> list[dict]:
+    """Contrôle la liste des téléphones : 1 à 3 vues, segments signés, instants numériques."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 3:
+        raise ValueError("Liste de vues invalide")
+    views = []
+    for view in value:
+        segments = view["segments"]
+        if not isinstance(segments, list) or not 1 <= len(segments) <= 600:
+            raise ValueError("Segments invalides")
+        views.append({"clock": bool(view.get("clock")), "segments": [{
+            "url": allowed_source_url(s["url"]),
+            "start_ms": float(s["start_ms"]) if s.get("start_ms") is not None else None,
+            "duration_ms": float(s["duration_ms"]) if s.get("duration_ms") is not None else None,
+        } for s in segments]})
+    return views
 
 
 def signed_r2_url(value: str) -> str:
@@ -102,7 +159,8 @@ def handler(job: dict) -> dict:
     if payload.get("version") != 1:
         return {"error": "Version du contrat inconnue"}
     try:
-        source_url = allowed_source_url(payload["source_url"])
+        views = allowed_views(payload["views"]) if payload.get("views") else []
+        source_url = None if views else allowed_source_url(payload["source_url"])
         source_url_b = allowed_source_url(payload["source_url_b"]) if payload.get("source_url_b") else None
         urls = {name: signed_r2_url(url) for name, url in payload["put_urls"].items()
                 if name in ARTIFACTS or name == CHECKPOINT}
@@ -111,10 +169,13 @@ def handler(job: dict) -> dict:
         benchmark = options.get("annotated_frames") or options.get("precision") == "fp32"
         if benchmark and os.getenv("SUNU_BENCHMARK") != "1":
             return {"error": "Benchmark désactivé sur cet endpoint"}
-        required = set(ARTIFACTS[:3])
+        # Plusieurs téléphones : cette tâche ne fait que réunir les vidéos. Le terrain se repère
+        # ensuite sur la vue obtenue, puis l'analyse part dans une seconde tâche.
+        prepare = len(views) > 1
+        required = {"panorama.mp4"} if prepare else set(ARTIFACTS[:3])
         if options.get("annotated_frames"):
             required.add("predictions.json")
-        if options.get("web_results"):
+        if options.get("web_results") and not prepare:
             required.add("web-results.zip")
         if source_url_b:
             required.add("panorama.mp4")
@@ -137,19 +198,32 @@ def handler(job: dict) -> dict:
                 return {"error": "Le point de reprise est indisponible ou illisible. Aucun nouveau calcul lancé."}
             limit = int(os.getenv("SUNU_MAX_SOURCE_BYTES", str(18 * 1024**3)))
             try:
-                received = _download(client, source_url, source, limit)
+                if views:
+                    timelines, received = _load_views(client, views, root, limit)
+                else:
+                    received = _download(client, source_url, source, limit)
                 if source_url_b:
                     received += _download(client, source_url_b, root / "source_b", limit)
             except OverflowError as error:
                 return {"error": str(error)}
+            except ValueError as error:  # vidéo vide ou illisible
+                return {"error": str(error)}
             downloaded = monotonic()
             stitch_report = None
-            if source_url_b:
+            if views and not prepare:
+                source = _join(client, timelines[0], root, urls)
+            elif prepare or source_url_b:
                 try:
-                    source, stitch_report = _stitch(source, root / "source_b", root, options)
+                    source, stitch_report = _stitch(timelines if prepare else [source, root / "source_b"], root, options)
                 except ValueError as error:
                     # Messages rédigés pour l'utilisateur, sans URL ni secret.
-                    return {"error": f"Assemblage 2 téléphones : {error}"}
+                    return {"error": f"Réunion des téléphones : {error}"}
+                if prepare:
+                    assembled = monotonic()
+                    _put_file(client, urls["panorama.mp4"], source)
+                    return {"prepared": True, "artifacts": ["panorama.mp4"], "stitch": stitch_report, "transfer": {
+                        "source_bytes": received, "download_s": downloaded - start,
+                        "assembly_s": assembled - downloaded, "upload_s": monotonic() - assembled}}
                 options = {**options, "camera": "fixed"}
             # Budget de détection : au-delà, pause propre et reprise par une nouvelle tâche,
             # plutôt qu'un arrêt brutal par RunPod qui perd tout (#634, 09/12/2026).
@@ -188,16 +262,17 @@ def handler(job: dict) -> dict:
             for name in ARTIFACTS:
                 if name not in required:
                     continue
-                with (output / name).open("rb") as stream:
-                    response = client.put(urls[name], content=iter(lambda: stream.read(1024 * 1024), b""),
-                                          headers={"Content-Length": str((output / name).stat().st_size)})
-                    response.raise_for_status()
+                _put_file(client, urls[name], output / name)
                 uploaded.append(name)
             return {"artifacts": uploaded, "summary": result, "resumed": resumed, "transfer": {
                 "source_bytes": received, "download_s": downloaded - start,
                 "upload_s": monotonic() - analyzed,
             }}
-    except (httpx.HTTPError, OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
+    except OSError as error:
+        if error.errno == errno.ENOSPC:
+            return {"error": "Le serveur de calcul manque de place pour ces vidéos : réduis la durée ou la qualité."}
+        return {"error": type(error).__name__}
+    except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError) as error:
         # Les erreurs HTTP peuvent contenir une URL porteuse de droits.
         return {"error": type(error).__name__}
 

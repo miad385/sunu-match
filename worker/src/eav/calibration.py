@@ -306,46 +306,47 @@ class PanoramicProjection:
 
     def __init__(self, image_to_ground: np.ndarray, width: int, height: int,
                  focal_px: float, cy_px: float | None = None) -> None:
-        self.h_ig = np.asarray(image_to_ground, dtype=np.float64)
-        self.h_gi = np.linalg.inv(self.h_ig)
+        h_ig = np.asarray(image_to_ground, dtype=np.float64)
         self.width = int(width)
         self.height = int(height)
         self.focal_px = max(100.0, float(focal_px))
         self.cx_px = self.width / 2.0
         self.cy_px = self.height / 2.0 if cy_px is None else float(cy_px)
+        # Signe de la matrice : le bas de l'image montre le sol, donc une profondeur positive.
+        # Sans cela, un point situé derrière le mât serait confondu avec son symétrique.
+        depth = float(self._rays(np.array([[self.cx_px, self.height]]))[0] @ h_ig[2])
+        self.h_ig = -h_ig if depth < 0 else h_ig
+        self.h_gi = np.linalg.inv(self.h_ig)
 
-    def unwrap_points(self, px: np.ndarray) -> np.ndarray:
-        """Passe d'un pixel panoramique courbe à son équivalent sténopé plat."""
+    def _rays(self, px: np.ndarray) -> np.ndarray:
+        """Direction de visée de chaque pixel, en coordonnées homogènes de la vue redressée.
+
+        Contrairement à une division par cos(angle), reste exact à 90° et au-delà : trois
+        téléphones en éventail voient toute la ligne de touche au pied du mât.
+        """
         px = np.asarray(px, dtype=np.float64).reshape(-1, 2)
-        theta = np.clip((px[:, 0] - self.cx_px) / self.focal_px, -1.48, 1.48)
-        u = self.cx_px + self.focal_px * np.tan(theta)
-        v = self.cy_px + (px[:, 1] - self.cy_px) / np.cos(theta)
-        return np.column_stack([u, v])
-
-    def wrap_points(self, flat_px: np.ndarray) -> np.ndarray:
-        """Projette un pixel sténopé plat vers l'image panoramique courbe."""
-        pts = np.asarray(flat_px, dtype=np.float64).reshape(-1, 2)
-        theta = np.arctan((pts[:, 0] - self.cx_px) / self.focal_px)
-        u = self.cx_px + self.focal_px * theta
-        v = self.cy_px + (pts[:, 1] - self.cy_px) * np.cos(theta)
-        out = np.column_stack([u, v])
-        out[~np.isfinite(pts).all(axis=1)] = np.nan
-        return out
+        theta = (px[:, 0] - self.cx_px) / self.focal_px
+        c, s = np.cos(theta), np.sin(theta)
+        return np.column_stack([self.cx_px * c + self.focal_px * s,
+                                self.cy_px * c + (px[:, 1] - self.cy_px), c])
 
     def ground_to_image(self, pts_m: np.ndarray) -> np.ndarray:
         pts = np.asarray(pts_m, dtype=np.float64).reshape(-1, 2)
         hom = np.column_stack([pts, np.ones(len(pts))]) @ self.h_gi.T
+        x = (hom[:, 0] - self.cx_px * hom[:, 2]) / self.focal_px
+        y = (hom[:, 1] - self.cy_px * hom[:, 2]) / self.focal_px
+        reach = np.hypot(x, hom[:, 2])
         with np.errstate(divide="ignore", invalid="ignore"):
-            flat = hom[:, :2] / hom[:, 2:3]
-        flat[np.abs(hom[:, 2]) < 1e-9] = np.nan
-        return self.wrap_points(flat)
+            out = np.column_stack([self.cx_px + self.focal_px * np.arctan2(x, hom[:, 2]),
+                                   self.cy_px + self.focal_px * y / reach])
+        out[reach < 1e-12] = np.nan
+        return out
 
     def image_to_ground(self, px: np.ndarray) -> np.ndarray:
-        flat = self.unwrap_points(px)
-        hom = np.column_stack([flat, np.ones(len(flat))]) @ self.h_ig.T
+        hom = self._rays(px) @ self.h_ig.T
         with np.errstate(divide="ignore", invalid="ignore"):
             out = hom[:, :2] / hom[:, 2:3]
-        out[np.abs(hom[:, 2]) < 1e-9] = np.nan
+        out[hom[:, 2] < 1e-9] = np.nan  # au-dessus de l'horizon : pas de sol
         return out
 
 
@@ -639,43 +640,77 @@ def landmark_reproj_error_px(proj: Projection, landmarks: Sequence[dict]) -> flo
     return float(np.median(np.hypot(*(est - image).T)))
 
 
+def panoramic_known(
+    landmarks: Sequence[dict],
+    width: int,
+    height: int,
+    focal_px: float,
+    cy_px: float,
+) -> PanoramicProjection | None:
+    """Projection d'un panoramique dont la courbure est connue (4+ repères).
+
+    La courbure vient de l'assemblage lui-même : il ne reste qu'à situer le terrain. On cherche
+    la matrice qui aligne chaque visée avec son point au sol, en pondérant pour minimiser
+    l'erreur angulaire (donc en pixels) et non une erreur au sol qui favoriserait le premier plan.
+    """
+    if len(landmarks) < 4 or width <= 0 or height <= 0 or focal_px <= 0:
+        return None
+    image = np.array([lm["image"][:2] for lm in landmarks], dtype=np.float64)
+    ground = np.array([lm["ground"][:2] for lm in landmarks], dtype=np.float64)
+    theta = (image[:, 0] - width / 2.0) / focal_px
+    rays = np.column_stack([np.sin(theta), (image[:, 1] - cy_px) / focal_px, np.cos(theta)])
+    rays /= np.linalg.norm(rays, axis=1, keepdims=True)
+    centre = ground.mean(axis=0)
+    size = float(np.abs(ground - centre).max()) or 1.0
+    norm = np.array([[1 / size, 0, -centre[0] / size], [0, 1 / size, -centre[1] / size], [0, 0, 1]])
+    pts = np.column_stack([ground, np.ones(len(ground))]) @ norm.T
+    weight = np.ones(len(pts))
+    g = np.eye(3)
+    for _ in range(8):
+        rows = []
+        for (a, b, c), p, w in zip(rays, pts, weight):
+            z = np.zeros(3)
+            rows += [w * np.r_[z, -c * p, b * p], w * np.r_[c * p, z, -a * p], w * np.r_[-b * p, a * p, z]]
+        _, sv, vt = np.linalg.svd(np.asarray(rows))
+        if len(sv) < 8 or sv[7] < 1e-9 * sv[0]:
+            return None  # repères alignés : position du terrain indéterminée
+        g = vt[-1].reshape(3, 3)
+        weight = 1.0 / np.maximum(np.linalg.norm(pts @ g.T, axis=1), 1e-9)
+    k = np.array([[focal_px, 0, width / 2.0], [0, focal_px, cy_px], [0, 0, 1.0]])
+    try:
+        projection = PanoramicProjection(np.linalg.inv(k @ g @ norm), width, height, focal_px, cy_px)
+    except np.linalg.LinAlgError:
+        return None
+    return projection if np.isfinite(projection.h_gi).all() else None
+
+
 def panoramic_from_landmarks(
     landmarks: Sequence[dict],
     width: int,
     height: int,
 ) -> PanoramicProjection | None:
-    """Ajuste une projection panoramique cylindrique + homographie (4+ repères)."""
-    import cv2
-
+    """Ajuste une projection panoramique dont la courbure est inconnue (4+ repères)."""
     if len(landmarks) < 4 or width <= 0 or height <= 0:
         return None
-    image = np.array([[lm["image"][0], lm["image"][1]] for lm in landmarks], dtype=np.float64)
-    ground = np.array([[lm["ground"][0], lm["ground"][1]] for lm in landmarks], dtype=np.float64)
-    cx = width / 2.0
+    ground = np.array([lm["ground"][:2] for lm in landmarks], dtype=np.float64)
+    image = np.array([lm["image"][:2] for lm in landmarks], dtype=np.float64)
 
     def build_candidate(focal_px: float, cy_px: float) -> tuple[PanoramicProjection, float] | None:
-        focal = max(0.35 * width, min(2.0 * width, float(focal_px)))
-        theta = np.clip((image[:, 0] - cx) / focal, -1.48, 1.48)
-        flat = np.column_stack([cx + focal * np.tan(theta), cy_px + (image[:, 1] - cy_px) / np.cos(theta)])
-        h_mat, _ = cv2.findHomography(flat.reshape(-1, 1, 2), ground.reshape(-1, 1, 2), 0)
-        if h_mat is None or not np.all(np.isfinite(h_mat)):
-            return None
-        try:
-            proj = PanoramicProjection(h_mat, width, height, focal, cy_px)
-        except np.linalg.LinAlgError:
+        focal = max(0.25 * width, min(2.0 * width, float(focal_px)))
+        proj = panoramic_known(landmarks, width, height, focal, cy_px)
+        if proj is None:
             return None
         est = proj.ground_to_image(ground)
         if not np.isfinite(est).all():
             return None
-        err = float(np.sqrt(np.mean(np.sum((est - image) ** 2, axis=1))))
-        return proj, err
+        return proj, float(np.sqrt(np.mean(np.sum((est - image) ** 2, axis=1))))
 
     best_proj: PanoramicProjection | None = None
     best_err = float("inf")
     if len(landmarks) == 4:
         return (built[0] if (built := build_candidate(0.58 * width, height / 2.0)) is not None else None)
-    for alpha in (0.42, 0.50, 0.58, 0.70, 0.85, 1.10, 1.40):
-        for cy_r in (0.35, 0.50, 0.65):
+    for alpha in (0.30, 0.42, 0.50, 0.58, 0.70, 0.85, 1.10, 1.40):
+        for cy_r in (0.0, 0.35, 0.50, 0.65):
             cand = build_candidate(alpha * width, cy_r * height)
             if cand is not None and cand[1] < best_err:
                 best_proj, best_err = cand
@@ -698,10 +733,17 @@ def prefer_projection_for_landmarks(
     width: int,
     height: int,
     capture_profile: str | None = None,
+    pano_model: dict | None = None,
 ) -> tuple[Projection | None, bool]:
     """Choisit la projection la plus fidèle : panoramique (si profil panoramic ou
     très grand angle >= 2,2:1), sténopé si le poste explique les repères (< 12 px),
-    sinon repli homographie dès 4 repères."""
+    sinon repli homographie dès 4 repères. `pano_model` : courbure exacte connue par
+    l'assemblage de plusieurs téléphones, toujours prioritaire."""
+    if pano_model and len(landmarks) >= 4:
+        known = panoramic_known(landmarks, width, height, float(pano_model["focal_ratio"]) * width,
+                                float(pano_model["cy_ratio"]) * height)
+        if known is not None:
+            return known, True
     is_pano = capture_profile == "panoramic" or (width > 0 and height > 0 and width >= 2.2 * height)
     if is_pano and len(landmarks) >= 4:
         pano = panoramic_from_landmarks(landmarks, width, height)
@@ -825,8 +867,10 @@ class Calibrator:
         landmarks: Sequence[dict] | None = None,
         sensors: dict | None = None,
         capture_profile: str | None = None,
+        pano_model: dict | None = None,
     ) -> None:
         self.vm = vm
+        self.pano_model = pano_model
         self.width, self.height = width, height
         self.fps = max(1e-6, fps)
         self.capture_profile = capture_profile
@@ -839,7 +883,7 @@ class Calibrator:
         groups: dict[int, list[dict]] = {}
         for lm in self.landmarks:
             groups.setdefault(int(lm.get("frame", 0) or 0), []).append(lm)
-        is_fixed_wide = capture_profile in ("panoramic", "fixed_wide") or (
+        is_fixed_wide = bool(pano_model) or capture_profile in ("panoramic", "fixed_wide") or (
             height > 0 and width >= 2.05 * height
         )
         single_manual = (
@@ -919,7 +963,7 @@ class Calibrator:
 
         proj, used_homography = prefer_projection_for_landmarks(
             lms, spot=self.vm.spot, width=self.width, height=self.height,
-            capture_profile=self.capture_profile,
+            capture_profile=self.capture_profile, pano_model=self.pano_model,
         )
         if proj is None:
             return False

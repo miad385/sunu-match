@@ -192,9 +192,15 @@ def suppress_overlaps(detections: list[Detection], threshold: float = 0.45) -> l
     return kept
 
 
-def panoramic_strips(width: int, height: int) -> list[tuple[int, int, int, int]]:
-    """Découpe une vue panoramique large en 3 fenêtres chevauchantes (~16:9)."""
+def panoramic_strips(width: int, height: int, *, dense: bool = False) -> list[tuple[int, int, int, int]]:
+    """Découpe une vue panoramique large en 3 fenêtres chevauchantes (~16:9).
+
+    `dense` : vue assemblée de plusieurs téléphones, haute autant que large ; trois fenêtres
+    étroites gardent une taille lisible aux joueurs éloignés, pour le même coût de calcul.
+    """
     strip_w = max(1, min(width, round(height * 1.85)))
+    if dense:
+        strip_w = min(strip_w, round(width * 0.42))
     if strip_w >= width:
         return [(0, 0, width, height)]
     xs = [0, max(0, (width - strip_w) // 2), max(0, width - strip_w)]
