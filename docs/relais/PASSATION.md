@@ -1,5 +1,16 @@
 # PASSATION — le bâton du relais
 
+## 23/12/2026 — Alpha 2 ou 3 téléphones, prête à tester sur le terrain (Claude)
+
+- **#634** : déjà terminée et publiée (100 tranches, `meta.json`, `summary.json`) grâce au correctif v17. Rien relancé.
+- **Supabase était en pause** (offre gratuite, une semaine sans activité) : restauré. À surveiller avant chaque test.
+- **Décision** : ADR 011. Protocole : `docs/alpha/TEST-TERRAIN-3-TELEPHONES.md`. Calculs : `docs/etudes/placement_3_telephones.py`.
+- **App** : `Record.tsx`, `PhoneLink` (remplace `DuoLink`), `LensPicker`, `ReadyCheck`, `phoneClock`, `cameraLens`, `captureSlots`. `/materiel` : 3 téléphones et recul imposé.
+- **Serveur** : `dispatch-runpod` envoie `views` (tous les segments avec leur heure) ; tâche de préparation puis analyse. Déployer avec `recovery.ts` **et** `views.ts`.
+- **Moteur** : `timeline.py`, `rig_geometry.py`, `stitch.py` (2 ou 3 vues), projection exacte à 180°. L'image RunPod doit être reconstruite avant la première préparation.
+- **Vérifié** : 3 navigateurs simulés aux horloges faussées de +2,3 s et −4,1 s, départ à moins de 100 ms ; segments réels de Chrome relus par le moteur ; tests web 207 verts, moteur 207 verts (6 échecs déjà connus : QA-05 et paquets absents ici).
+- **Pas encore prouvé** : vrai match à 3 téléphones, capture longue sur iPhone, analyse GPU d'une vue à 3 téléphones.
+
 ## 10/12/2026 — Récupération RunPod #634 sans nouveau calcul
 
 - Le statut du job RunPod avait expiré (404). Le worker L4 avait fini le 09/12 à 22 h 40 UTC et R2 avait accepté `summary.json`, `tracks.parquet`, `detections.parquet` et `web-results.zip` sous `netlify/jobs/634/1/`. Un point de reprise avait aussi été sauvegardé. Aucun job n’était en cours. La tâche Supabase #634 affichait encore « En cours ».
