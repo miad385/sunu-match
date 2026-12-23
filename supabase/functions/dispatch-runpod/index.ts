@@ -3,6 +3,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { unzipSync } from 'https://esm.sh/fflate@0.8.2'
 import { inspectRunpodRecovery, RUN_TTL_MS, webResultMemberLimit } from './recovery.ts'
+import { captureGroup, missingViews, parseSlot, type CaptureRow } from './views.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -184,36 +185,48 @@ async function publishRunpodOutput(opts: {
   if (sumErr) throw new Error(`Publication summary.json impossible: ${sumErr.message}`)
 }
 
+/** Nom du fichier complet que le worker dépose pour cette capture, ou null si elle l'est déjà. */
+function joinedName(label: string, raw: string): 'panorama.mp4' | 'match.mp4' | null {
+  if (raw.endsWith('/panorama.mp4') || raw.endsWith('/match.mp4')) return null
+  if (parseSlot(label)) return 'panorama.mp4'
+  return /\/0000\.[a-z0-9]+$/i.test(raw) ? 'match.mp4' : null
+}
+
 /**
- * Mode 2 téléphones : si le worker a déposé panorama.mp4, il devient la vidéo du match
- * (l'analyse a été calculée dessus). La vidéo d'origine reste dans master_uri.
+ * Vidéo réunie par le worker (plusieurs téléphones, ou segments d'un seul) : elle devient la
+ * vidéo du match. La première vidéo d'origine reste dans master_uri. Renvoie vrai si adoptée.
  */
-async function adoptPanorama(
+async function adoptJoinedVideo(
   // deno-lint-ignore no-explicit-any
   serviceClient: any,
   r2: ReturnType<typeof getR2Config>,
   matchId: string,
   recordingId: string,
-) {
+): Promise<boolean> {
   const { data: rec } = await serviceClient.from('recordings')
     .select('raw_uri, master_uri, device_label').eq('id', recordingId).maybeSingle()
-  const label = String(rec?.device_label ?? '')
   const raw = String(rec?.raw_uri ?? '')
-  if (!label.startsWith('duo:') || raw.endsWith('/panorama.mp4')) return
-  const key = `matches/${matchId}/${recordingId}/panorama.mp4`
+  const name = joinedName(String(rec?.device_label ?? ''), raw)
+  if (!name) return raw.endsWith('/panorama.mp4')
+  const key = `matches/${matchId}/${recordingId}/${name}`
   const head = await presignR2({
     method: 'GET', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
     bucket: r2.inputBucket, key, expiresSec: 300,
   })
   const probe = await fetch(head, { headers: { Range: 'bytes=0-0' } })
   await probe.body?.cancel()
-  if (!probe.ok) return
-  await serviceClient.from('recordings').update({
+  if (!probe.ok) return false
+  const { error } = await serviceClient.from('recordings').update({
     raw_uri: `r2://${key}`,
     master_uri: rec?.master_uri ?? raw,
-    capture_profile: 'multi_cam',
+    ...(name === 'panorama.mp4' ? { capture_profile: 'multi_cam' } : {}),
   }).eq('id', recordingId)
+  if (error) throw new Error(error.message)
+  return true
 }
+
+/** Message affiché quand la vue du terrain est prête et attend les repères. */
+const PREPARED = 'Vue du terrain prête : place les repères, puis lance l’analyse.'
 
 async function signWebhook(secret: string, jobId: number): Promise<string> {
   return toHex(await hmac(new TextEncoder().encode(secret), `runpod-webhook:${jobId}`))
@@ -435,7 +448,7 @@ Deno.serve(async (req) => {
 
       const { data: rec, error: recErr } = await serviceClient
         .from('recordings')
-        .select('id, match_id, status, proxy_uri, raw_uri, capture_profile, device_label')
+        .select('id, match_id, status, proxy_uri, raw_uri, capture_profile, device_label, started_at, created_at')
         .eq('id', recordingId)
         .maybeSingle()
       if (recErr || !rec) {
@@ -469,31 +482,47 @@ Deno.serve(async (req) => {
         return json({ error: 'Aucune vidéo R2 ou proxy disponible pour cette tâche.' }, 400)
       }
 
-      // Mode 2 téléphones : l'autre moitié du terrain est la capture « duo » sœur du même match.
-      // Le worker les synchronise, les assemble en panoramique puis analyse ce panoramique.
-      let sourceUrlB: string | null = null
-      let panoramaKey: string | null = null
-      const isDuo = String((rec as { device_label?: string | null }).device_label ?? '').startsWith('duo:')
-      if (isDuo && !rawUri.endsWith('/panorama.mp4')) {
-        const { data: sibs } = await serviceClient
-          .from('recordings')
-          .select('id, raw_uri, device_label, created_at')
-          .eq('match_id', matchId)
-          .neq('id', recordingId)
-          .like('device_label', 'duo:%')
-          .order('created_at', { ascending: false })
-          .limit(1)
-        const sib = (sibs ?? [])[0] as { raw_uri?: string | null } | undefined
-        const sibRaw = String(sib?.raw_uri ?? '')
-        if (!sibRaw.startsWith('r2://')) {
-          await releaseLock()
-          return json({ error: 'Mode 2 téléphones : la vidéo du second téléphone n’est pas encore envoyée.' }, 409)
+      // Plusieurs téléphones, ou un téléphone filmé en segments : le worker reçoit toutes les
+      // vidéos avec leur heure. À plusieurs téléphones, cette tâche ne fait que préparer la vue
+      // du terrain ; les repères se placent dessus, puis l'analyse part dans un second temps.
+      let views: Array<{ clock: boolean; segments: Array<Record<string, unknown>> }> = []
+      let joinedKey: string | null = null
+      const label = String(rec.device_label ?? '')
+      const joined = rawUri.startsWith('r2://') ? joinedName(label, rawUri) : null
+      const prepare = joined === 'panorama.mp4'
+      if (joined) {
+        let group: (CaptureRow | null)[] = [rec as CaptureRow]
+        if (prepare) {
+          const { data: rows, error: rowsErr } = await serviceClient.from('recordings')
+            .select('id, raw_uri, device_label, status, started_at, created_at')
+            .eq('match_id', matchId).neq('status', 'failed')
+          if (rowsErr) { await releaseLock(); return json({ error: rowsErr.message }, 500) }
+          group = captureGroup((rows ?? []) as CaptureRow[], rec as CaptureRow)
+          const missing = missingViews(group)
+          if (missing) { await releaseLock(); return json({ error: missing }, 409) }
         }
-        sourceUrlB = await presignR2({
+        const { data: parts, error: partsErr } = await serviceClient.from('recording_segments')
+          .select('recording_id, idx, uri, started_at, duration_ms')
+          .in('recording_id', group.map((r) => r!.id)).eq('uploaded', true).like('uri', 'r2/%')
+          .order('idx', { ascending: true }).limit(2000)
+        if (partsErr) { await releaseLock(); return json({ error: partsErr.message }, 500) }
+        const sign = (key: string) => presignR2({
           method: 'GET', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
-          bucket: r2.inputBucket, key: sibRaw.slice(5),
+          bucket: r2.inputBucket, key, expiresSec: URL_TTL_S,
         })
-        panoramaKey = `matches/${matchId}/${recordingId}/panorama.mp4`
+        views = await Promise.all(group.map(async (view) => {
+          const own = ((parts ?? []) as Array<{ recording_id: string; uri: string; started_at: string | null; duration_ms: number | null }>)
+            .filter((p) => p.recording_id === view!.id)
+          const files = own.length
+            ? own.map((p) => ({ key: p.uri.slice(3), start: p.started_at ? Date.parse(p.started_at) : null, duration: p.duration_ms }))
+            : [{ key: String(view!.raw_uri).slice(5), start: null, duration: null }]
+          return {
+            clock: parseSlot(view!.device_label)?.clock ?? false,
+            segments: await Promise.all(files.map(async (f) => ({ url: await sign(f.key), start_ms: f.start, duration_ms: f.duration }))),
+          }
+        }))
+        if (!prepare && views[0].segments.length < 2) views = []
+        else joinedKey = `matches/${matchId}/${recordingId}/${joined}`
       }
 
       const [{ data: match }, { data: cal }, { data: recCal }] = await Promise.all([
@@ -514,7 +543,13 @@ Deno.serve(async (req) => {
           .maybeSingle(),
       ])
 
-      const landmarks = Array.isArray(recCal?.landmarks) ? recCal.landmarks : []
+      // Repères posés avant la réunion des téléphones : ils visent l'image d'un seul téléphone,
+      // on les reconnaît à l'empreinte notée au moment où la vue du terrain a été adoptée.
+      const { data: before } = await serviceClient.from('jobs').select('payload').eq('id', jobId).maybeSingle()
+      const kept = (before?.payload ?? {}) as { stale?: string[]; view?: unknown }
+      const stale = (kept.stale ?? []).map(String)
+      const usable = async (value: unknown) => !prepare && !stale.includes(await sha256Hex(JSON.stringify(value ?? null)))
+      const landmarks = Array.isArray(recCal?.landmarks) && await usable(recCal.landmarks) ? recCal.landmarks : []
       let venueMap: Record<string, unknown> | null = null
       const venuePitchId = (match as { venue_pitch_id?: string | null } | null)?.venue_pitch_id
       if (venuePitchId) {
@@ -552,8 +587,8 @@ Deno.serve(async (req) => {
         }
       }
 
-      const fixed = rec.capture_profile === 'fixed_wide' || Boolean(sourceUrlB)
-      const polygon = cal?.strategy === 'polygon' ? cal.polygon : null
+      const fixed = rec.capture_profile === 'fixed_wide' || Boolean(parseSlot(label))
+      const polygon = cal?.strategy === 'polygon' && await usable(cal.polygon) ? cal.polygon : null
       const highPrecision = requestedSampleFps === 10
       const options = {
         precision: 'fp16',
@@ -602,11 +637,11 @@ Deno.serve(async (req) => {
         bucket: r2.outputBucket, key: checkpointKey, expiresSec: URL_TTL_S,
       })
 
-      if (sourceUrlB && panoramaKey) {
-        // Le panoramique rejoint les vidéos du match (lisible via presign-r2-upload « get »).
-        putUrls['panorama.mp4'] = await presignR2({
+      if (joinedKey && joined) {
+        // La vidéo réunie rejoint les vidéos du match (lisible via presign-r2-upload « get »).
+        putUrls[joined] = await presignR2({
           method: 'PUT', accountId: r2.accountId, accessKey: r2.accessKey, secretKey: r2.secretKey,
-          bucket: r2.inputBucket, key: panoramaKey, expiresSec: URL_TTL_S,
+          bucket: r2.inputBucket, key: joinedKey, expiresSec: URL_TTL_S,
         })
       }
 
@@ -621,8 +656,8 @@ Deno.serve(async (req) => {
         },
         body: JSON.stringify({
           input: {
-            version: 1, source_url: sourceUrl, options, put_urls: putUrls, checkpoint_url: checkpointUrl,
-            ...(sourceUrlB ? { source_url_b: sourceUrlB } : {}),
+            version: 1, options, put_urls: putUrls, checkpoint_url: checkpointUrl,
+            ...(views.length ? { views } : { source_url: sourceUrl }),
           },
           webhook: webhookUrl,
           // 5 h au plus par tâche (détection bornée à 3 h 30 + suivi, statistiques, envois).
@@ -659,7 +694,8 @@ Deno.serve(async (req) => {
           started_at: new Date().toISOString(),
           finished_at: null,
           locked_until: new Date(Date.now() + RUN_TTL_MS).toISOString(),
-          payload: { sample_fps: requestedSampleFps, tiles_require_roi: tilesRequireRoi, continuation },
+          payload: { sample_fps: requestedSampleFps, tiles_require_roi: tilesRequireRoi, continuation, prepare,
+                     ...(stale.length ? { stale } : {}), ...(kept.view ? { view: kept.view } : {}) },
         })
         .eq('id', jobId)
 
@@ -747,14 +783,17 @@ Deno.serve(async (req) => {
         }
         if (current.status === 'running') {
           await publishRunpodOutput({ serviceClient, r2, matchId: job.match_id, recordingId: job.recording_id, attemptPrefix })
-          await adoptPanorama(serviceClient, r2, job.match_id, job.recording_id)
+          await adoptJoinedVideo(serviceClient, r2, job.match_id, job.recording_id)
           const { error: recordingError } = await serviceClient.from('recordings').update({ status: 'ready' })
             .eq('id', job.recording_id)
           if (recordingError) throw new Error(recordingError.message)
           const { data: latest, error: latestError } = await serviceClient.from('recordings').select('id')
             .eq('match_id', job.match_id).order('created_at', { ascending: false }).limit(1).maybeSingle()
           if (latestError) throw new Error(latestError.message)
-          if (latest?.id === job.recording_id) {
+          const { data: own } = await serviceClient.from('recordings').select('device_label')
+            .eq('id', job.recording_id).maybeSingle()
+          // À plusieurs téléphones, la vue du terrain n'est pas forcément la vidéo la plus récente.
+          if (latest?.id === job.recording_id || parseSlot(own?.device_label)) {
             const { error: matchError } = await serviceClient.from('matches').update({ status: 'ready' })
               .eq('id', job.match_id).in('status', ['uploaded', 'processing'])
             if (matchError) throw new Error(matchError.message)
@@ -772,6 +811,23 @@ Deno.serve(async (req) => {
       }
     }
 
+    /** La vue du terrain est sur R2 : elle devient la vidéo du match et attend ses repères. */
+    const finishPrepare = async (executionTime?: number, view?: unknown) => {
+      if (!await adoptJoinedVideo(serviceClient, r2, job.match_id, job.recording_id)) return null
+      const [{ data: marks }, { data: outline }] = await Promise.all([
+        serviceClient.from('recording_calibrations').select('landmarks').eq('recording_id', job.recording_id).maybeSingle(),
+        serviceClient.from('pitch_calibrations').select('polygon').eq('recording_id', job.recording_id).maybeSingle(),
+      ])
+      const stale = await Promise.all([marks?.landmarks, outline?.polygon].filter(Boolean).map((v) => sha256Hex(JSON.stringify(v))))
+      const payload = { ...(job.payload ?? {}), prepare: false, ...(stale.length ? { stale } : {}), ...(view ? { view } : {}) }
+      const { error } = await serviceClient.from('jobs')
+        .update({ status: 'cancelled', error: PREPARED, finished_at: new Date().toISOString(), locked_until: null,
+                  payload, ...addUsage(executionTime) })
+        .eq('id', job.id).eq('attempts', job.attempts).eq('status', 'running')
+      if (error) throw new Error(error.message)
+      return json({ ok: true, jobId: job.id, remoteId, runpodStatus: 'PREPARED', jobStatus: 'cancelled', prepared: true })
+    }
+
     // Le webhook est signé et n’est utilisable que pour la tentative distante actuelle.
     const callback = webhookEvent?.id === remoteId &&
       ['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'].includes(String(webhookEvent?.status))
@@ -780,6 +836,18 @@ Deno.serve(async (req) => {
       headers: { Authorization: `Bearer ${apiKey}` },
     })
     if (stRes?.status === 404 && job.status === 'running' && job.provider === 'runpod') {
+      if (job.payload?.prepare) {
+        const finished = await finishPrepare()
+        if (finished) return finished
+        if (Date.now() < Date.parse(job.locked_until ?? job.started_at ?? '')) {
+          return json({ ok: true, jobId, remoteId, runpodStatus: 'STATUS_PENDING', jobStatus: 'running' })
+        }
+        const error = 'La préparation de la vue s’est arrêtée. Les vidéos sont conservées : relance-la.'
+        await serviceClient.from('jobs')
+          .update({ status: 'failed', error, finished_at: new Date().toISOString(), locked_until: null })
+          .eq('id', jobId).eq('attempts', job.attempts).eq('status', 'running')
+        return json({ ok: false, jobId, remoteId, runpodStatus: 'EXPIRED', jobStatus: 'failed', error })
+      }
       const recovery = await inspectRunpodRecovery({jobId, attempt: Number(job.attempts || 0),
         startedAt: job.started_at, lockedUntil: job.locked_until, now: Date.now(),
         exists: (key) => r2OutputExists(r2, key)})
@@ -805,6 +873,9 @@ Deno.serve(async (req) => {
       delayTime?: number
       output?: {
         partial?: boolean
+        prepared?: boolean
+        /** Rapport de réunion des téléphones : courbure de la vue, calage, mouvements. */
+        stitch?: unknown
         error?: string
         progress?: { ratio?: number; last_frame?: number; total_frames?: number }
       }
@@ -815,14 +886,23 @@ Deno.serve(async (req) => {
 
     if (stJson.status === 'COMPLETED' && stJson.output?.error && job.status !== 'done') {
       // Le worker a refusé proprement (source trop lourde, URL invalide…) : échec lisible.
-      const errMsg = `Analyse refusée par le worker : ${String(stJson.output.error).slice(0, 160)}`
+      const errMsg = `Analyse refusée par le worker : ${String(stJson.output.error).slice(0, 220)}`
       await serviceClient.from('jobs')
         .update({ status: 'failed', error: errMsg, finished_at: new Date().toISOString(), ...addUsage(stJson.executionTime) })
         .eq('id', job.id).eq('status', 'running')
       return json({ ok: false, jobId: job.id, remoteId, runpodStatus: 'COMPLETED', jobStatus: 'failed', error: errMsg })
     }
 
+    if (stJson.status === 'COMPLETED' && stJson.output?.prepared) {
+      if (job.status !== 'running') return json({ ok: true, jobId: job.id, remoteId, runpodStatus: 'PREPARED', jobStatus: job.status })
+      const finished = await finishPrepare(stJson.executionTime, stJson.output.stitch)
+      if (finished) return finished
+      throw new Error('La vue du terrain préparée est introuvable sur R2.')
+    }
+
     if (stJson.status === 'COMPLETED' && stJson.output?.partial) {
+      // Segments d'un seul téléphone déjà réunis : la suite repart de la vidéo complète.
+      await adoptJoinedVideo(serviceClient, r2, job.match_id, job.recording_id)
       // Match long : le worker a fait une pause au budget de temps et déposé son point
       // de reprise sur R2. On relance aussitôt la suite, sans repartir de zéro.
       const payload = (job.payload ?? {}) as { sample_fps?: number; tiles_require_roi?: boolean; continuation?: number }
