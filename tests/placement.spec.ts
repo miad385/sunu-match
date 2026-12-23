@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LENSES, PITCHES, minSetback, recommendHeight, verdict } from '../src/lib/placement'
+import { LENSES, PITCHES, minSetback, recommendHeight, verdict , coverPlan, coverVerdict } from '../src/lib/placement'
 
 const pitch = (id: string) => PITCHES.find((p) => p.id === id)!
 const uw4k = LENSES.find((l) => l.id === 'uw4k')!
@@ -38,5 +38,29 @@ describe('calculateur de placement (référence : docs/etudes/placement_2_teleph
   it('l’objectif 1× ne couvre pas un 11 contre 11 sans recul énorme', () => {
     const pl = minSetback(pitch('11'), 4, w4k)
     expect(pl === null || pl.setback > 15).toBe(true)
+  })
+})
+
+describe('recul imposé par un grillage (mini-terrain)', () => {
+  const lens = (id: string) => LENSES.find((l) => l.id === id)!
+  const five = PITCHES.find((p) => p.id === '5')!
+
+  it('à l’objectif 1×, deux téléphones ne suffisent pas et trois couvrent presque tout', () => {
+    const two = coverPlan(five, 1, 3, lens('w1080'), 2)!
+    const three = coverPlan(five, 1, 3, lens('w1080'), 3)!
+    expect(two.share).toBeLessThan(0.8)
+    expect(coverVerdict(two)).toBe('insuffisant')
+    expect(three.share).toBeGreaterThan(0.9)
+    expect(three.common).toBeGreaterThanOrEqual(0.12)
+    expect(Math.abs(three.yaw)).toBeGreaterThan(40)
+    expect(three.tiltCentre).not.toBeNull()
+  })
+
+  it('à l’objectif 0,5×, deux téléphones couvrent le terrain et trois ajoutent de la marge', () => {
+    const two = coverPlan(five, 1, 3, lens('uw1080'), 2)!
+    const three = coverPlan(five, 1, 3, lens('uw1080'), 3)!
+    expect(two.share).toBeGreaterThan(0.95)
+    expect(three.share).toBeGreaterThan(0.98)
+    expect(three.common).toBeGreaterThan(two.common)
   })
 })

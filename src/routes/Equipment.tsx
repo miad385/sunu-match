@@ -7,11 +7,13 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, Ruler, Smartphone, TriangleAlert, Video } from 'lucide-react'
 import { usePageTitle } from '../hooks/usePageTitle'
+import type { PhoneCount } from '../lib/captureSlots'
 import {
-  LENSES, PITCHES, VERDICT_LABEL, minSetback, recommendHeight, verdict, type Pitch, type Placement,
+  LENSES, PITCHES, VERDICT_LABEL, coverPlan, coverVerdict, minSetback, recommendHeight, verdict,
+  type CoverPlan, type Pitch, type Placement,
 } from '../lib/placement'
 
-const HEIGHTS = [2.6, 3, 4, 5, 6, 7, 8]
+const HEIGHTS = [2.1, 2.6, 3, 4, 5, 6, 7, 8]
 
 const VERDICT_TONE = {
   excellent: 'border-ok/30 bg-ok/10 text-ok',
@@ -25,7 +27,7 @@ function fmt(n: number, d = 1) {
 }
 
 /** Schéma vu du dessus : terrain, mât à la médiane, cônes de vision des téléphones. */
-function TopView({ pitch, pl, phones }: { pitch: Pitch; pl: Placement | null; phones: 1 | 2 }) {
+function TopView({ pitch, pl, phones, hfov }: { pitch: Pitch; pl: Placement | null; phones: PhoneCount; hfov: number }) {
   const pad = 4
   const setback = pl?.setback ?? 0
   const W = pitch.length + pad * 2
@@ -39,8 +41,9 @@ function TopView({ pitch, pl, phones }: { pitch: Pitch; pl: Placement | null; ph
     return `${mastX + Math.sin(a) * len},${mastY - Math.cos(a) * len}`
   }
   const len = Math.hypot(pitch.length / 2, pitch.width + setback) * 1.05
-  const half = 50 // demi-champ horizontal de l'ultra grand-angle (100°)
-  const cones = pl ? (phones === 2 ? [pl.yaw, -pl.yaw] : [0]) : []
+  const half = hfov / 2
+  const cones = pl ? (phones === 1 ? [0] : phones === 2 ? [pl.yaw, -pl.yaw] : [pl.yaw, 0, -pl.yaw]) : []
+  const text = Math.min(2.6, pitch.length / 18)
   return (
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Schéma vu du dessus : mât à ${fmt(setback)} m de la ligne de touche, à la ligne médiane`} className="h-auto w-full">
       <defs>
@@ -52,19 +55,20 @@ function TopView({ pitch, pl, phones }: { pitch: Pitch; pl: Placement | null; ph
       <g clipPath="url(#pitch-clip)">
         {cones.map((yaw, i) => (
           <polygon key={i} points={`${mastX},${mastY} ${ray(yaw - half, len)} ${ray(yaw + half, len)}`}
-            className={i === 0 ? 'fill-info/20' : 'fill-teranga/20'} />
+            className={['fill-info/25', phones === 3 ? 'fill-pitch/25' : 'fill-teranga/25', 'fill-teranga/25'][i]} />
         ))}
       </g>
       <rect x={x0} y={y0} width={pitch.length} height={pitch.width} rx={0.6} className="fill-none stroke-pitch" strokeWidth={0.35} />
-      {phones === 2 && (
-        <g fontSize={2.6} className="fill-ink/70">
-          <text x={x0 + 2} y={y0 + 4}>Téléphone 1</text>
-          <text x={x0 + pitch.length - 2} y={y0 + 4} textAnchor="end">Téléphone 2</text>
+      {phones > 1 && (
+        <g fontSize={text} className="fill-ink/70">
+          <text x={x0 + 1} y={y0 + text * 1.4}>Gauche</text>
+          {phones === 3 && <text x={mastX + 0.6} y={y0 + text * 1.4}>Centre</text>}
+          <text x={x0 + pitch.length - 1} y={y0 + text * 1.4} textAnchor="end">Droite</text>
         </g>
       )}
       <line x1={mastX} y1={y0 + pitch.width} x2={mastX} y2={mastY} className="stroke-ink/40" strokeWidth={0.25} strokeDasharray="1 1" />
-      <circle cx={mastX} cy={mastY} r={1.4} className="fill-ink" />
-      <text x={mastX + 2.2} y={mastY - 0.4} className="fill-ink/70" fontSize={2.6}>mât</text>
+      <circle cx={mastX} cy={mastY} r={text * 0.45} className="fill-ink" />
+      <text x={mastX + text * 0.8} y={mastY + text * 0.4} className="fill-ink/70" fontSize={text}>mât</text>
     </svg>
   )
 }
@@ -74,7 +78,8 @@ export default function Equipment() {
   const [pitchId, setPitchId] = useState('11s')
   const [custom, setCustom] = useState({ length: 90, width: 55 })
   const [lensId, setLensId] = useState('uw4k')
-  const [phones, setPhones] = useState<1 | 2>(2)
+  const [phones, setPhones] = useState<PhoneCount>(2)
+  const [fence, setFence] = useState(0) // recul imposé en mètres, 0 = libre
   const [height, setHeight] = useState<number | null>(null)
 
   const pitch: Pitch = pitchId === 'custom'
@@ -82,10 +87,23 @@ export default function Equipment() {
     : PITCHES.find((p) => p.id === pitchId) ?? PITCHES[0]
   const lens = LENSES.find((l) => l.id === lensId) ?? LENSES[0]
 
-  const rec = useMemo(() => recommendHeight(pitch, lens, phones), [pitch.length, pitch.width, lens.id, phones])
-  const h = height ?? rec?.height ?? 6
-  const pl = useMemo(() => minSetback(pitch, h, lens, phones), [pitch.length, pitch.width, lens.id, phones, h])
-  const v = verdict(pl)
+  // Trois téléphones, ou un grillage derrière la touche : on calcule la part du terrain couverte.
+  const imposed = phones === 3 || fence > 0
+  const rec = useMemo(() => {
+    if (!imposed) return recommendHeight(pitch, lens, phones as 1 | 2)
+    for (const height of [3, 4, 5, 6]) {
+      const placement = coverPlan(pitch, fence || 1, height, lens, phones)
+      if (['excellent', 'bon'].includes(coverVerdict(placement))) return { height, placement: placement as Placement }
+    }
+    return null
+  }, [pitch.length, pitch.width, lens.id, phones, fence, imposed])
+  const h = height ?? rec?.height ?? (imposed ? 3 : 6)
+  const pl = useMemo<Placement | null>(
+    () => (imposed ? coverPlan(pitch, fence || 1, h, lens, phones) : minSetback(pitch, h, lens, phones as 1 | 2)),
+    [pitch.length, pitch.width, lens.id, phones, fence, imposed, h],
+  )
+  const cover = imposed ? pl as CoverPlan | null : null
+  const v = imposed ? coverVerdict(cover) : verdict(pl)
 
   return (
     <div className="space-y-8">
@@ -135,15 +153,22 @@ export default function Equipment() {
           </div>
           <fieldset>
             <legend className="label">Nombre de téléphones</legend>
-            <div className="grid grid-cols-2 gap-2" role="radiogroup">
-              {([2, 1] as const).map((n) => (
+            <div className="grid grid-cols-3 gap-2" role="radiogroup">
+              {([1, 2, 3] as const).map((n) => (
                 <button key={n} type="button" role="radio" aria-checked={phones === n} onClick={() => { setPhones(n); setHeight(null) }}
                   className={`min-h-[48px] rounded-xl border text-sm font-medium transition ${phones === n ? 'border-pitch bg-pitch/10 text-ink' : 'border-line text-ink/70 hover:bg-ink/5'}`}>
-                  {n === 2 ? '2 téléphones' : '1 téléphone'}
+                  {n} téléphone{n > 1 ? 's' : ''}
                 </button>
               ))}
             </div>
           </fieldset>
+          <div>
+            <label htmlFor="fence" className="label">Place derrière la ligne de touche</label>
+            <select id="fence" value={fence} onChange={(e) => { setFence(Number(e.target.value)); setHeight(null) }} className="input">
+              <option value={0}>Libre, je peux reculer</option>
+              {[0.5, 1, 2, 3, 5].map((d) => <option key={d} value={d}>Grillage ou mur à {fmt(d)} m</option>)}
+            </select>
+          </div>
           <div>
             <label htmlFor="h" className="label">Hauteur de l’objectif : <span className="font-semibold text-ink tabular-nums">{fmt(h)} m</span>
               {rec && height === null && <span className="ml-1 text-ok">(conseillée)</span>}
@@ -159,19 +184,21 @@ export default function Equipment() {
           <div className={`flex items-start gap-3 rounded-2xl border px-4 py-3 ${VERDICT_TONE[v]}`} role="status">
             {v === 'insuffisant' || v === 'limite' ? <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden /> : <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />}
             <div className="text-sm">
-              <p className="font-semibold">{VERDICT_LABEL[v]}</p>
-              {!pl && <p className="mt-0.5 text-ink/75">Ce téléphone ne peut pas cadrer tout le terrain depuis ce point, même avec 40 m de recul.</p>}
+              <p className="font-semibold">{cover && cover.share < 0.95 ? `${Math.round(cover.share * 100)} % du terrain filmé : ${phones < 3 ? 'ajoute un téléphone' : 'monte plus haut'} ou passe au grand angle` : VERDICT_LABEL[v]}</p>
+              {!pl && !imposed && <p className="mt-0.5 text-ink/75">Ce téléphone ne peut pas cadrer tout le terrain depuis ce point, même avec 40 m de recul.</p>}
               {pl && rec && h < rec.height && <p className="mt-0.5 text-ink/75">À {fmt(rec.height)} m, la qualité devient « bonne ».</p>}
-              {!rec && <p className="mt-0.5 text-ink/75">Aucune hauteur jusqu’à 8 m ne suffit avec cet objectif{phones === 1 ? ' : passe à 2 téléphones' : ''}.</p>}
+              {!rec && !imposed && <p className="mt-0.5 text-ink/75">Aucune hauteur jusqu’à 8 m ne suffit avec cet objectif{phones === 1 ? ' : passe à 2 téléphones' : ''}.</p>}
             </div>
           </div>
 
           {pl && (
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[
-                { k: 'Recul minimal', v: `${fmt(pl.setback)} m`, hint: 'derrière la touche' },
-                { k: 'Orientation', v: phones === 2 ? `${fmt(Math.abs(pl.yaw), 0)}°` : 'Face', hint: phones === 2 ? 'chacun vers sa moitié' : 'au centre' },
-                { k: 'Inclinaison', v: `${fmt(pl.tilt, 0)}°`, hint: 'vers le bas' },
+                cover
+                  ? { k: 'Terrain filmé', v: `${Math.round(cover.share * 100)} %`, hint: `mât à ${fmt(pl.setback)} m de la touche` }
+                  : { k: 'Recul minimal', v: `${fmt(pl.setback)} m`, hint: 'derrière la touche' },
+                { k: 'Orientation', v: phones === 1 ? 'Face' : `${fmt(Math.abs(pl.yaw), 0)}°`, hint: phones === 1 ? 'au centre' : phones === 2 ? 'chacun vers sa moitié' : 'gauche et droite, le 3e en face' },
+                { k: 'Inclinaison', v: `${fmt(pl.tilt, 0)}°`, hint: cover?.tiltCentre != null && cover.tiltCentre !== pl.tilt ? `vers le bas (centre : ${cover.tiltCentre}°)` : 'vers le bas' },
                 { k: 'Précision au fond', v: `${fmt(pl.depthFarCorner, 2)} m`, hint: `ballon ≈ ${fmt(pl.ballFarCorner)} px` },
               ].map((x) => (
                 <div key={x.k} className="card">
@@ -184,7 +211,7 @@ export default function Equipment() {
           )}
 
           <figure className="card">
-            <TopView pitch={pitch} pl={pl} phones={phones} />
+            <TopView pitch={pitch} pl={pl} phones={phones} hfov={lens.hfov} />
             <figcaption className="mt-2 text-xs text-ink/60">
               Vue du dessus. Le mât se place à la ligne médiane{pl ? `, à ${fmt(pl.setback)} m de la touche` : ''}. Plus le recul est grand, plus il faut monter pour garder la précision.
             </figcaption>
@@ -193,12 +220,12 @@ export default function Equipment() {
       </section>
 
       <section className="sm-enter space-y-3">
-        <h2 className="text-lg font-semibold text-ink">Matériel conseillé (mode 2 téléphones)</h2>
+        <h2 className="text-lg font-semibold text-ink">Matériel conseillé (2 ou 3 téléphones)</h2>
         <ul className="grid gap-3 sm:grid-cols-3">
           {[
-            { icon: Ruler, t: 'Un mât ou pied lumière stable', d: 'Au moins 2,6 m, idéalement 4 à 6 m pour un grand terrain. Lesté au sol (sac de sable).' },
-            { icon: Smartphone, t: 'Deux bras articulés', d: 'Pour orienter chaque téléphone vers sa moitié de terrain, au même point.' },
-            { icon: Video, t: 'Deux pinces téléphone', d: 'Serrage ferme : un téléphone qui bouge pendant le match oblige à recaler l’image.' },
+            { icon: Ruler, t: 'Un mât ou pied lumière stable', d: 'Au moins 2,6 m, idéalement 4 à 6 m pour un grand terrain. Avec un grillage : pince solide en haut du grillage, objectifs devant une maille.' },
+            { icon: Smartphone, t: 'Un support par téléphone', d: 'Barre courte ou bras rigides : objectifs collés les uns aux autres (moins de 12 cm), chacun vers sa partie du terrain.' },
+            { icon: Video, t: 'Des pinces fermes', d: 'Un téléphone qui bouge pendant le match oblige à recaler l’image.' },
           ].map(({ icon: Icon, t, d }) => (
             <li key={t} className="card space-y-1.5">
               <Icon className="h-5 w-5 text-pitch" aria-hidden />
@@ -213,10 +240,10 @@ export default function Equipment() {
         <h2 className="text-lg font-semibold text-ink">Le jour du match</h2>
         <ol className="space-y-2">
           {[
-            'Batterie au-delà de 80 %, mode avion, luminosité réduite, au moins 20 Go libres par téléphone.',
+            'Batterie au-delà de 80 %, notifications coupées, luminosité réduite, au moins 10 Go libres par téléphone.',
             'Objectif 0,5×, format paysage, 30 images/s, stabilisation désactivée.',
-            'Cadre avec l’assistant de l’écran « Filmer » : niveau à plat, lignes visibles, rond central dans les deux images.',
-            'Démarre les deux téléphones, puis touche « Signal de synchro » sur l’un d’eux, face à l’autre.',
+            'Cadre avec l’assistant de l’écran « Filmer » : niveau à plat, lignes visibles, bande de terrain commune entre voisins.',
+            'Démarre tous les téléphones ensemble depuis celui de gauche. Sans réseau, démarre-les un par un puis touche « Signal de synchro ».',
             'Ne touche plus au mât pendant le match : si un téléphone bouge, l’analyse le détecte et recale l’image.',
           ].map((t, i) => (
             <li key={t} className="flex gap-3 text-sm text-ink/80">

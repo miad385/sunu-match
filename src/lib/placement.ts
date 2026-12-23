@@ -22,6 +22,7 @@ export const PITCHES: Pitch[] = [
   { id: '8', label: '8 c. 8 (65 × 45 m)', length: 65, width: 45, circle: 6 },
   { id: '7', label: '7 c. 7 (55 × 35 m)', length: 55, width: 35, circle: 6 },
   { id: '5', label: '5 c. 5 / futsal (40 × 20 m)', length: 40, width: 20, circle: 3 },
+  { id: 'mini', label: 'Mini-terrain (30 × 15 m)', length: 30, width: 15, circle: 2 },
 ]
 
 export interface Lens {
@@ -36,6 +37,7 @@ export const LENSES: Lens[] = [
   { id: 'uw1080', label: 'Ultra grand-angle 0,5× · 1080p', hfov: 100, widthPx: 1920 },
   { id: 'uw108', label: 'Ultra grand-angle 108° · 4K', hfov: 108, widthPx: 3840 },
   { id: 'w4k', label: 'Objectif principal 1× · 4K', hfov: 65, widthPx: 3840 },
+  { id: 'w1080', label: 'Objectif principal 1× · 1080p', hfov: 65, widthPx: 1920 },
 ]
 
 export interface Placement {
@@ -176,4 +178,134 @@ export function recommendHeight(p: Pitch, lens: Lens, phones: 1 | 2 = 2, heights
     if (pl && (verdict(pl) === 'bon' || verdict(pl) === 'excellent')) return { height: h, placement: pl }
   }
   return null
+}
+
+/** Cadrage quand le recul est imposé (grillage, mur) : la part du terrain vue compte, pas le tout ou rien. */
+export interface CoverPlan extends Placement {
+  /** Part du terrain où un joueur est vu des pieds à la tête (0..1). */
+  share: number
+  /** Inclinaison du téléphone du centre (mode 3 téléphones), sinon null. */
+  tiltCentre: number | null
+  /** Part de l'image commune entre deux voisins (0..1). */
+  common: number
+}
+
+/** Perte d'angle prudente : la stabilisation vidéo recadre l'image de quelques degrés. */
+const STABILISATION_DEG = 4
+/** Zone commune minimale entre voisins, en part d'image. */
+const MIN_COMMON = 0.12
+
+/**
+ * Meilleure orientation de 1, 2 ou 3 téléphones pour un recul et une hauteur donnés
+ * (portage de docs/etudes/placement_3_telephones.py). Null si les voisins n'ont pas
+ * assez de zone commune, quelle que soit l'orientation.
+ */
+export function coverPlan(p: Pitch, setback: number, height: number, lens: Lens, phones: 1 | 2 | 3): CoverPlan | null {
+  const w = lens.widthPx
+  const h = (w * 9) / 16
+  const f = w / 2 / Math.tan(((lens.hfov - STABILISATION_DEG) * Math.PI) / 360)
+  const C: Vec3 = [0, -setback, height]
+  const cols = 2 * Math.round(Math.min(44, p.length) / 2)
+  const rows = Math.min(24, Math.max(12, Math.round(p.width)))
+  const n = cols * rows
+  const inside = (P: Vec3, R: [Vec3, Vec3, Vec3]) => {
+    const q = project(P, C, R, f, w, h)
+    return q !== null && q[0] > 0.01 * w && q[0] < 0.99 * w && q[1] > 0.01 * h && q[1] < 0.99 * h
+  }
+  const seenBy = (yaw: number, tilt: number) => {
+    const R = rot(yaw, tilt)
+    const out = new Uint8Array(n)
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = ((c + 0.5) / cols - 0.5) * p.length
+        const y = ((r + 0.5) / rows) * p.width
+        if (inside([x, y, 0], R) && inside([x, y, 1.8], R)) out[r * cols + c] = 1
+      }
+    }
+    return out
+  }
+  /** Les deux téléphones latéraux sont symétriques : on complète par le miroir. */
+  const mirrored = (m: Uint8Array) => {
+    const out = new Uint8Array(m)
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (m[r * cols + (cols - 1 - c)]) out[r * cols + c] = 1
+    return out
+  }
+  const count = (m: Uint8Array) => { let s = 0; for (let i = 0; i < n; i++) s += m[i]; return s / n }
+  const common = (yawA: number, tiltA: number, yawB: number, tiltB: number) => {
+    const A = rot(yawA, tiltA)
+    const B = rot(yawB, tiltB)
+    let hit = 0
+    const steps = 21
+    for (let i = 0; i < steps; i++) {
+      for (let j = 0; j < steps; j++) {
+        const u = (i / (steps - 1) - 0.5) * w
+        const v = (j / (steps - 1) - 0.5) * h
+        const ray = [0, 1, 2].map((k) => u * A[0][k] + v * A[1][k] + f * A[2][k]) as Vec3
+        const z = dot(B[2], ray)
+        if (z > 0 && Math.abs((f * dot(B[0], ray)) / z) < w / 2 && Math.abs((f * dot(B[1], ray)) / z) < h / 2) hit++
+      }
+    }
+    return hit / (steps * steps)
+  }
+
+  let best: { share: number; yaw: number; tilt: number; tiltCentre: number | null; common: number } | null = null
+  if (phones === 1) {
+    for (let tilt = 0; tilt <= 60; tilt += 2) {
+      const share = count(seenBy(0, tilt))
+      if (!best || share > best.share) best = { share, yaw: 0, tilt, tiltCentre: null, common: 1 }
+    }
+  } else {
+    const mids = phones === 3 ? Array.from({ length: 16 }, (_, i) => ({ tilt: i * 4, seen: seenBy(0, i * 4) })) : []
+    const options: { share: number; yaw: number; tilt: number; tiltCentre: number | null }[] = []
+    for (let yaw = 12; yaw <= 80; yaw += 2) {
+      for (let tilt = 0; tilt <= 60; tilt += 2) {
+        const pair = mirrored(seenBy(-yaw, tilt))
+        if (phones === 2) options.push({ share: count(pair), yaw, tilt, tiltCentre: null })
+        for (const mid of mids) {
+          let s = 0
+          for (let i = 0; i < n; i++) s += pair[i] | mid.seen[i]
+          options.push({ share: s / n, yaw, tilt, tiltCentre: mid.tilt })
+        }
+      }
+    }
+    options.sort((a, b) => b.share - a.share)
+    let top: number | null = null
+    let tried = 0
+    for (const o of options) {
+      // À couverture égale (0,4 % près), la plus grande zone commune gagne : la réunion est plus sûre.
+      if ((top !== null && o.share < top - 0.004) || tried > 4000) break
+      tried++
+      const shared = o.tiltCentre === null ? common(-o.yaw, o.tilt, o.yaw, o.tilt) : common(-o.yaw, o.tilt, 0, o.tiltCentre)
+      if (shared < MIN_COMMON) continue
+      top ??= o.share
+      if (!best || shared > best.common) best = { ...o, common: shared }
+    }
+  }
+  if (!best) return null
+  const R = rot(-best.yaw, best.tilt)
+  const corner: Vec3 = [-p.length / 2, p.width, 0]
+  const reach = Math.hypot(corner[0] - C[0], corner[1] - C[1])
+  const further: Vec3 = [corner[0] + ((corner[0] - C[0]) / reach) * 0.5, corner[1] + ((corner[1] - C[1]) / reach) * 0.5, 0]
+  const at = (P: Vec3) => {
+    const d: Vec3 = [P[0] - C[0], P[1] - C[1], P[2] - C[2]]
+    const z = dot(R[2], d)
+    return [(f * dot(R[0], d)) / z, (f * dot(R[1], d)) / z]
+  }
+  const gap = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  const r2 = (x: number) => Math.round(x * 100) / 100
+  return {
+    setback, yaw: -best.yaw, tilt: best.tilt, tiltCentre: best.tiltCentre, slack: 0,
+    share: r2(best.share), common: r2(best.common),
+    depthFarCorner: r2(0.5 / gap(at(corner), at(further))),
+    depthFarMid: r2(0.5 / gap(at([0, p.width, 0]), at([0, p.width + 0.5, 0]))),
+    ballFarCorner: Math.round(gap(at([corner[0], corner[1], 0.11]), at([corner[0], corner[1], 0.33])) * 10) / 10,
+  }
+}
+
+/** Qualité d'un cadrage à recul imposé : couverture d'abord, précision ensuite. */
+export function coverVerdict(plan: CoverPlan | null): Verdict {
+  if (!plan || plan.share < 0.85) return 'insuffisant'
+  const precision = verdict(plan)
+  if (plan.share < 0.95) return precision === 'insuffisant' ? 'insuffisant' : 'limite'
+  return precision
 }
