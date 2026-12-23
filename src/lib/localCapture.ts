@@ -12,8 +12,10 @@ export interface LocalCapture {
   nextIdx: number
   durationMs: number
   finished: boolean
-  /** Mode 2 téléphones : « duo:1 » ou « duo:2 » (enregistré dans recordings.device_label). */
+  /** Place du téléphone : « duo:1 », « trio:3:sync »… (recordings.device_label). */
   deviceLabel?: string
+  /** Écart avec l'heure du téléphone 1 (ms), quand l'heure est partagée (« :sync »). */
+  clockOffset?: number
 }
 
 const key = (id: string) => 'sunu.capture.' + id

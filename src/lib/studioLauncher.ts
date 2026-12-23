@@ -95,6 +95,9 @@ export async function pollRunpodJob(jobId: number): Promise<RunpodLaunchResult> 
       message: `Match long : ${res.progress ?? '—'} % analysés, la suite repart automatiquement (reprise ${res.continuation ?? ''}).`,
     }
   }
+  if (res.runpodStatus === 'PREPARED') {
+    return { ok: true, jobId, remoteId: res.remoteId, runpodStatus: 'PREPARED', message: 'Vue du terrain prête : place les repères, puis lance l’analyse.' }
+  }
   if (res.jobStatus === 'done') {
     return { ok: true, jobId, remoteId: res.remoteId, runpodStatus: 'COMPLETED', message: 'Analyse RunPod terminée et publiée ✓' }
   }

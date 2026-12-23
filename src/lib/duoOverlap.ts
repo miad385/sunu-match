@@ -62,14 +62,14 @@ export interface OverlapEstimate {
   dy: number
 }
 
-/** Meilleure largeur de recouvrement entre 4 % et 45 % de la largeur. */
-export function estimateOverlap(left: Gray, right: Gray): OverlapEstimate {
+/** Meilleure largeur de recouvrement entre 4 % et `max` (45 %) de la largeur. */
+export function estimateOverlap(left: Gray, right: Gray, max = 0.45): OverlapEstimate {
   const L = gradient(left)
   const R = gradient(right)
   const w = Math.min(L.w, R.w)
   let best: OverlapEstimate = { overlap: 0, score: 0, dy: 0 }
   const maxDy = Math.round(Math.min(L.h, R.h) * 0.12)
-  for (let ov = Math.round(w * 0.04); ov <= Math.round(w * 0.45); ov++) {
+  for (let ov = Math.round(w * 0.04); ov <= Math.round(w * max); ov++) {
     for (let dy = -maxDy; dy <= maxDy; dy += 1) {
       const s = ncc(L, L.w - ov, R, 0, ov, dy)
       // Légère préférence pour les petits décalages verticaux (évite les faux pics).
@@ -82,10 +82,10 @@ export function estimateOverlap(left: Gray, right: Gray): OverlapEstimate {
 
 export type OverlapAdvice = 'ok' | 'more' | 'less' | 'unknown'
 
-/** Conseil de cadrage : 10 à 30 % de zone commune, c'est l'idéal. */
-export function overlapAdvice(e: OverlapEstimate | null): OverlapAdvice {
+/** Conseil de cadrage : 10 à 30 % de zone commune à deux téléphones, jusqu'à 60 % à trois. */
+export function overlapAdvice(e: OverlapEstimate | null, most = 0.35): OverlapAdvice {
   if (!e || e.score < 0.35) return 'unknown'
   if (e.overlap < 0.1) return 'more'
-  if (e.overlap > 0.35) return 'less'
+  if (e.overlap > most) return 'less'
   return 'ok'
 }
