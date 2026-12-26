@@ -18,7 +18,7 @@ import type { CaptureProfile } from '../lib/pitchPolygon'
 import { supabase } from '../lib/supabase'
 import { enqueueEnd, enqueueSegment, listQueue, processQueue, type QueueItem } from '../lib/upload'
 import { r2UploadEnabled } from '../lib/upload-limit'
-import { canUpload, readUploadMode, setUploadMode, type UploadMode } from '../lib/uploadPolicy'
+import { canUpload, connection, isCameraApk, readUploadMode, setUploadMode, type UploadMode } from '../lib/uploadPolicy'
 import { useApp } from '../store'
 
 /** Formate une taille de fichier en octets en chaîne lisible en français. */
@@ -81,9 +81,16 @@ export default function Record() {
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [progress, setProgress] = useState<number | null>(null)
   const [pickedFile, setPickedFile] = useState<PickedVideoState | null>(null)
-  // Nombre de téléphones sur le mât et place de celui-ci (1 = gauche) : direct et import.
-  const [phones, setPhones] = useState<PhoneCount>(1)
-  const [slot, setSlot] = useState(1) // 0 = place à choisir
+  // Nombre de téléphones sur le mât et place de celui-ci (1 = gauche) : reprend le choix du match.
+  const initialPhones: PhoneCount = (() => {
+    const q = Number(params.get('phones'))
+    if (q === 2 || q === 3) return q
+    if (draft?.phones === 2 || draft?.phones === 3) return draft.phones
+    if (draft?.camera === 'multi_cam' || draft?.source === 'panoramic') return 2
+    return 1
+  })()
+  const [phones, setPhones] = useState<PhoneCount>(initialPhones)
+  const [slot, setSlot] = useState(initialPhones > 1 ? 0 : 1) // 0 = place à choisir avant toute capture
   const clock = useRef<ClockSample | null>(null)
   const [camera, setCamera] = useState<OpenedCamera | null>(null)
   const cameraId = useRef<string | null>(null)
@@ -94,13 +101,11 @@ export default function Record() {
   const [viewFiles, setViewFiles] = useState<Record<string, string>>({})
   const [online, setOnline] = useState(navigator.onLine)
   const [sharing, setSharing] = useState<{ code: string; url: string; qr: string } | null>(null)
-  const [viewMode, setViewMode] = useState<'import' | 'live'>(() =>
-    draft?.source && draft.source !== 'phone_upload'
-      ? 'import'
-      : platform.recommendedMode === 'segmented'
-        ? 'live'
-        : 'import',
-  )
+  const [viewMode, setViewMode] = useState<'import' | 'live'>(() => {
+    if (isCameraApk()) return 'live'
+    const wantsLive = !draft?.source || draft.source === 'phone_upload' || draft.source === 'panoramic' || draft.camera === 'multi_cam' || initialPhones > 1
+    return wantsLive && platform.recommendedMode === 'segmented' ? 'live' : 'import'
+  })
 
   const refresh = useCallback(async () => {
     try {
@@ -135,6 +140,50 @@ export default function Record() {
     }, 1000)
     return () => window.clearInterval(timer)
   }, [refresh, state])
+
+  // Empêche la mise en veille pendant le cadrage, la captation ou l’envoi Wi-Fi.
+  useEffect(() => {
+    const needWakeLock = previewing || state === 'recording' || state === 'rotating' || queue.some((q) => q.status === 'uploading')
+    if (!needWakeLock) return
+    const navWake = (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock
+    if (!navWake) return
+    let sentinel: { release: () => Promise<void> } | null = null
+    let cancelled = false
+    const acquire = () => {
+      void navWake.request('screen').then((s) => {
+        if (cancelled) void s.release().catch(() => undefined)
+        else sentinel = s
+      }).catch(() => undefined)
+    }
+    acquire()
+    const onVis = () => { if (document.visibilityState === 'visible') acquire() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', onVis)
+      void sentinel?.release().catch(() => undefined)
+    }
+  }, [previewing, state, queue])
+
+  // Déclenche automatiquement l’envoi dès que le téléphone retrouve le Wi-Fi après le match.
+  useEffect(() => {
+    const maybeFlush = () => {
+      setOnline(navigator.onLine)
+      if (canUpload() && owner) {
+        void syncQueuedMatch(matchId, owner).catch(() => undefined)
+        void processQueue({ matchId, onProgress: ({ percent }) => setProgress(percent) })
+          .catch(() => undefined)
+          .finally(() => { setProgress(null); void refresh() })
+      }
+    }
+    window.addEventListener('online', maybeFlush)
+    const conn = connection()
+    conn?.addEventListener?.('change', maybeFlush)
+    return () => {
+      window.removeEventListener('online', maybeFlush)
+      conn?.removeEventListener?.('change', maybeFlush)
+    }
+  }, [matchId, owner, refresh])
 
   useEffect(() => {
     return () => {
@@ -588,6 +637,14 @@ export default function Record() {
                   )}
                 </>
               )}
+              {!capturing && !paused && phones > 1 && (
+                <ol className="grid gap-1.5 rounded-xl border border-pitch/35 bg-pitch/10 p-3 text-xs text-ink/90 sm:grid-cols-4">
+                  <li className={slot > 0 ? 'font-semibold text-ok' : 'font-semibold text-pitch'}>1. Choisir sa place ({slot > 0 ? slotName(phones, slot) : 'à choisir'})</li>
+                  <li className={previewing ? 'font-semibold text-ok' : 'text-ink/75'}>2. Ouvrir le cadrage</li>
+                  <li className="text-ink/75">3. Vérifier l’appairage & horloge</li>
+                  <li className="text-ink/75">4. Démarrer ensemble depuis Gauche</li>
+                </ol>
+              )}
               <div className="relative overflow-hidden rounded-xl border border-line bg-black">
                 <video ref={videoRef} muted playsInline className="aspect-video w-full" />
                 {(previewing || capturing) && <FramingOverlay phones={phones} slot={slot || 1} />}
@@ -625,9 +682,25 @@ export default function Record() {
                   <button className="btn-ghost" disabled={working} onClick={() => void pause()}>Mettre en pause</button>
                   <button className="btn-danger" disabled={working} onClick={() => void stop()}>{phones > 1 ? 'Terminer celui-ci' : 'Terminer'}</button>
                 </div>
-              </> : <button className={`${phones > 1 && !paused ? 'btn-ghost' : 'btn-primary'} w-full`} disabled={working || (!paused && slot === 0)} onClick={() => void start()}>
-                {paused ? 'Reprendre l’enregistrement' : phones > 1 ? 'Démarrer ce téléphone seul' : 'Démarrer l’enregistrement'}
-              </button>}
+              </> : paused ? (
+                <button className="btn-primary w-full" disabled={working} onClick={() => void start()}>
+                  Reprendre l’enregistrement
+                </button>
+              ) : phones > 1 ? (
+                <details className="rounded-xl border border-line bg-night/50 p-2.5 text-xs text-ink/75">
+                  <summary className="cursor-pointer font-medium text-ink">Secours sans réseau (démarrer ce téléphone seul)</summary>
+                  <p className="mt-1.5 text-ink/65">
+                    En mode normal, démarre les {phones} téléphones ensemble depuis le bloc d’appairage ci-dessus. Utilise ce bouton uniquement s’il n’y a pas de connexion entre les téléphones.
+                  </p>
+                  <button className="btn-ghost mt-2 w-full" disabled={working || slot === 0} onClick={() => void start()}>
+                    Démarrer ce téléphone seul (secours)
+                  </button>
+                </details>
+              ) : (
+                <button className="btn-primary w-full" disabled={working} onClick={() => void start()}>
+                  Démarrer l’enregistrement
+                </button>
+              )}
             </>
           ) : (
             <div className="space-y-2 text-sm text-ink/70">

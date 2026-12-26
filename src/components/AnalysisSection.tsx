@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
+import { FEATURES } from '../lib/features'
 import { downloadFresh } from '../lib/freshStorage'
 import {
   calibLabel, fmtPercent, fmtTime, frameAt, interpolateTimelineRow, matchPossession, metaCoverage, parseSlice, possessionNote, sliceFile, statsAt, teamColor,
@@ -1042,12 +1043,17 @@ export function AnalysisSection({
             stretch
             ariaLabel="Données du match"
             panelPrefix="analysis-panel"
-            items={[
-              { id: 'stats', label: 'Statistiques' },
-              { id: '2d', label: 'Vue 2D' },
-              { id: 'actions', label: 'Actions', badge: actionCount },
-            ]}
-            value={tab}
+            items={FEATURES.pitch2dHeatmap
+              ? [
+                  { id: 'stats', label: 'Statistiques' },
+                  { id: '2d', label: 'Vue 2D' },
+                  { id: 'actions', label: 'Actions', badge: actionCount },
+                ]
+              : [
+                  { id: 'stats', label: 'Statistiques' },
+                  { id: 'actions', label: 'Actions', badge: actionCount },
+                ]}
+            value={!FEATURES.pitch2dHeatmap && tab === '2d' ? 'stats' : tab}
             onChange={(t) => setTab(t as DataTab)}
           />
 
@@ -1066,7 +1072,8 @@ export function AnalysisSection({
             />
           </div>
 
-          {/* Le canvas 2D reste monté (masqué) : la boucle de rendu y dessine en continu. */}
+          {/* Vue 2D & Heatmap masquées en alpha (FEATURES.pitch2dHeatmap = false) ; la ROI terrain reste active. */}
+          {FEATURES.pitch2dHeatmap && (
           <div id="analysis-panel-2d" role="tabpanel" aria-labelledby="analysis-panel-tab-2d" hidden={tab !== '2d'} className="card space-y-3">
             {cov.groundMetrics ? (
               <>
@@ -1112,6 +1119,7 @@ export function AnalysisSection({
               </div>
             )}
           </div>
+          )}
 
           <div id="analysis-panel-actions" role="tabpanel" aria-labelledby="analysis-panel-tab-actions" hidden={tab !== 'actions'} className="card">
             <ActionsList items={actions} nowMs={tNowMs} teamLabelA={teamLabelA} teamLabelB={teamLabelB} onSeek={seek} />

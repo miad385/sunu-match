@@ -19,6 +19,8 @@ export interface FeatureFlags {
   billingMomo: boolean
   /** Envoi Cloudflare R2 résilient en morceaux multipart. */
   r2Multipart: boolean
+  /** Affichage de la Vue 2D et des cartes de chaleur (masqué en alpha, ROI conservée). */
+  pitch2dHeatmap: boolean
 }
 
 /** Lecture pure des flags depuis un dictionnaire d'environnement (testable hors Vite). */
@@ -30,6 +32,7 @@ export function resolveFeatureFlags(env: Record<string, string | boolean | undef
     supportersLive: env.VITE_ENABLE_SUPPORTERS_LIVE === 'true',
     billingMomo: env.VITE_ENABLE_BILLING_MOMO === 'true',
     r2Multipart: env.VITE_ENABLE_R2_MULTIPART !== 'false',
+    pitch2dHeatmap: env.VITE_ENABLE_2D_HEATMAP === 'true',
   }
 }
 

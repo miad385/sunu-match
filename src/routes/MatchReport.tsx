@@ -7,6 +7,7 @@ import {
 } from '../lib/analysis'
 import { reliabilityOf } from '../components/analysis/reliability'
 import { useAnalysis } from '../lib/useAnalysis'
+import { FEATURES } from '../lib/features'
 import { drawHeat, drawPitch2D, observedHeatmaps } from '../lib/pitchDraw'
 import {
   DERIVED_EVENT_NAMES, buildRefinedTimeline, countableEvents, extraStatsAt, workerHasRestarts,
@@ -131,26 +132,28 @@ function Report({ matchId, meta, title, refined, official, heatmaps, heatStatus 
           : official.length ? 'Décisions d’arbitrage enregistrées.' : 'Arbitrage non renseigné.'}</p>
       </section>
 
-      <section className="card space-y-2">
-        <h2 className="font-semibold">3. Cartes de chaleur</h2>
-        {heatmaps && (heatmaps.A || heatmaps.B) ? (
-          <div className="grid grid-cols-2 gap-2">
-            {(['A', 'B'] as const).map((side) => (
-              <div key={side}>
-                <p className="text-sm">Équipe {side}</p>
-                {heatmaps[side] ? <Heat meta={meta} side={side} grid={heatmaps[side]} />
-                  : <p className="text-xs text-ink/70">Aucune position observée exploitable.</p>}
-              </div>
-            ))}
-          </div>
-        ) : <p className="text-sm text-ink/70">{heatStatus}</p>}
-        {heatmaps && (heatmaps.A || heatmaps.B) && (
-          <p className="text-xs text-ink/70">Positions observées sur terrain recalé. Les équipes sont estimées.</p>
-        )}
-      </section>
+      {FEATURES.pitch2dHeatmap && (
+        <section className="card space-y-2">
+          <h2 className="font-semibold">3. Cartes de chaleur</h2>
+          {heatmaps && (heatmaps.A || heatmaps.B) ? (
+            <div className="grid grid-cols-2 gap-2">
+              {(['A', 'B'] as const).map((side) => (
+                <div key={side}>
+                  <p className="text-sm">Équipe {side}</p>
+                  {heatmaps[side] ? <Heat meta={meta} side={side} grid={heatmaps[side]} />
+                    : <p className="text-xs text-ink/70">Aucune position observée exploitable.</p>}
+                </div>
+              ))}
+            </div>
+          ) : <p className="text-sm text-ink/70">{heatStatus}</p>}
+          {heatmaps && (heatmaps.A || heatmaps.B) && (
+            <p className="text-xs text-ink/70">Positions observées sur terrain recalé. Les équipes sont estimées.</p>
+          )}
+        </section>
+      )}
 
       <section className="card space-y-2">
-        <h2 className="font-semibold">4. Joueurs (pistes suivies au moins 10 s)</h2>
+        <h2 className="font-semibold">{FEATURES.pitch2dHeatmap ? '4.' : '3.'} Joueurs (pistes suivies au moins 10 s)</h2>
         <p className="text-xs text-ink/55">Sans reconnaissance faciale : un joueur = une piste de suivi, le temps du match.</p>
         <div className="overflow-auto">
           <table className="w-full text-sm">

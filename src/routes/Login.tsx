@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
 
 const BENEFITS = [
-  { title: 'Vidéo et stats de ton match', text: 'Score, tirs, passes, vue 2D et temps forts, sans matériel spécial.' },
+  { title: 'Vidéo et stats de ton match', text: 'Score, tirs, passes, xG et temps forts, sans matériel spécial.' },
   { title: 'Gratuit pour commencer', text: '2 matchs analysés par mois, sans carte bancaire.' },
   { title: 'Tes données restent à toi', text: 'Rien n’est publié sans ta validation. Aucune reconnaissance faciale.' },
 ]
@@ -18,6 +18,7 @@ type Method = 'google' | 'email'
 export default function Login() {
   const [method, setMethod] = useState<Method>('google')
   const [email, setEmail] = useState('')
+  const [otp, setOtp] = useState('')
   const [linkSent, setLinkSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -52,6 +53,21 @@ export default function Login() {
     setBusy(false)
     if (error) setError(error.message)
     else setLinkSent(true)
+  }
+
+  /** Permet de valider le code reçu par e-mail (pratique sur un téléphone caméra sans Gmail). */
+  async function verifyCode() {
+    const clean = otp.trim()
+    if (!clean) return
+    setBusy(true)
+    setError(null)
+    const { error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: clean,
+      type: 'email',
+    })
+    setBusy(false)
+    if (error) setError(error.message)
   }
 
   // Onglet choisi : fond clair + soulignement vert ; le vert plein reste au bouton d'action.
@@ -111,10 +127,37 @@ export default function Login() {
       {method === 'email' && (
         <div className="card space-y-3">
           {linkSent ? (
-            <p className="text-sm text-ink/70">
-              Lien envoyé à <strong>{email}</strong>. Ouvre-le sur ce téléphone : tu seras
-              connecté·e directement.
-            </p>
+            <div className="space-y-3">
+              <p className="text-sm text-ink/70">
+                Lien et code envoyés à <strong>{email}</strong>. Ouvre le lien sur ce téléphone,
+                ou saisis le code reçu ci-dessous (pratique sur un téléphone caméra).
+              </p>
+              <label className="label" htmlFor="otp-code">Code à 6 chiffres (si affiché dans l’e-mail)</label>
+              <input
+                id="otp-code"
+                className="input min-h-[44px] tracking-widest"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                placeholder="123456"
+              />
+              <button
+                type="button"
+                className="btn-primary w-full"
+                disabled={busy || otp.trim().length < 6}
+                onClick={() => void verifyCode()}
+              >
+                {busy ? 'Vérification…' : 'Valider le code'}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost w-full text-xs"
+                onClick={() => { setLinkSent(false); setOtp(''); setError(null) }}
+              >
+                Renvoyer ou changer d’adresse
+              </button>
+            </div>
           ) : (
             <>
               <label className="label" htmlFor="email">Adresse e-mail</label>

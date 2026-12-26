@@ -25,6 +25,8 @@ export interface FieldDraft {
   source: RecSource
   position: RecPosition
   camera: CaptureProfile
+  /** Nombre de téléphones prévu pour la captation (1, 2 ou 3). */
+  phones?: 1 | 2 | 3
   ownerOrgId?: string | null
   competitionId?: string | null
   homeTeamId?: string | null

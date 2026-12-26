@@ -16,11 +16,12 @@ const HARDWARE_PRESETS: {
   source: FieldDraft['source']
   position: FieldDraft['position']
   camera: FieldDraft['camera']
+  phones: 1 | 2 | 3
 }[] = [
-  { id: 'phone', label: '1 Téléphone', detail: 'Caméra directe ou fichier (R2 5 Go)', source: 'phone_upload', position: 'elevated', camera: 'fixed_wide' },
-  { id: 'pano', label: '2–3 Téléphones · Panoramique', detail: 'SUNU Sync / 180° · Follow-Cam 100 %', source: 'panoramic', position: 'sideline_center', camera: 'multi_cam' },
-  { id: 'tactique', label: 'Caméra tactique / 180°', detail: 'Caméra grand angle ou double optique (5 Go)', source: 'veo', position: 'elevated', camera: 'fixed_wide' },
-  { id: 'drone', label: 'Drone / Caméra PC', detail: 'Action cam, drone ou fichier exporté', source: 'drone', position: 'elevated', camera: 'fixed_wide' },
+  { id: 'duo', label: '2 Téléphones (SUNU Sync)', detail: 'Appairage avant départ · grand angle / recul 8–10 m', source: 'panoramic', position: 'sideline_center', camera: 'multi_cam', phones: 2 },
+  { id: 'trio', label: '3 Téléphones (SUNU Sync · 180°)', detail: 'Couverture ~100 % même à 2 m (idéal objectif 1×)', source: 'panoramic', position: 'sideline_center', camera: 'multi_cam', phones: 3 },
+  { id: 'phone', label: '1 Téléphone', detail: 'Caméra directe ou fichier (R2 5 Go)', source: 'phone_upload', position: 'elevated', camera: 'fixed_wide', phones: 1 },
+  { id: 'drone', label: 'Caméra tactique / Drone / Fichier', detail: 'Caméra 180°, action cam, drone ou fichier exporté', source: 'drone', position: 'elevated', camera: 'fixed_wide', phones: 1 },
 ]
 
 /** Guide la création terrain et garde le brouillon sur l’appareil à chaque étape. */
@@ -75,7 +76,7 @@ export default function NewMatch() {
     })
   }
 
-  async function create() {
+  async function create(destination: 'hub' | 'camera' = 'hub') {
     const error = draftError(draft)
     if (error) { setMessage(error); return }
     setBusy(true)
@@ -97,8 +98,17 @@ export default function NewMatch() {
       }
     }
     const demoParam = params.get('demo')
-    const suffix = demoParam === '5m' || demoParam === '60s' ? '?demo=5m' : ''
-    nav(`/match/${ready.id}/filmer${suffix}`)
+    const query = new URLSearchParams()
+    if (demoParam === '5m' || demoParam === '60s') query.set('demo', '5m')
+    const wantedPhones = ready.phones ?? (ready.camera === 'multi_cam' || ready.source === 'panoramic' ? 2 : 1)
+    if (wantedPhones > 1) query.set('phones', String(wantedPhones))
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    if (!online || destination === 'camera' || demoParam === '5m' || demoParam === '60s') {
+      nav(`/match/${ready.id}/filmer${suffix}`)
+    } else {
+      // Ne démarre jamais la captation automatiquement : ouvre d’abord la fiche de préparation.
+      nav(`/match/${ready.id}`)
+    }
   }
   const demoMode = params.get('demo') === '5m' || params.get('demo') === '60s'
 
@@ -135,12 +145,13 @@ export default function NewMatch() {
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {HARDWARE_PRESETS.map((preset) => {
-              const active = draft.source === preset.source && draft.camera === preset.camera
+              const currentPhones = draft.phones ?? (draft.camera === 'multi_cam' || draft.source === 'panoramic' ? 2 : 1)
+              const active = draft.source === preset.source && draft.camera === preset.camera && currentPhones === preset.phones
               return (
                 <button
                   key={preset.id}
                   type="button"
-                  onClick={() => patch({ source: preset.source, position: preset.position, camera: preset.camera })}
+                  onClick={() => patch({ source: preset.source, position: preset.position, camera: preset.camera, phones: preset.phones })}
                   className={`rounded-xl border p-3 text-left transition ${
                     active ? 'border-pitch bg-pitch/15 text-ink' : 'border-line bg-night/50 text-ink/75 hover:border-ink/30'
                   }`}
@@ -381,7 +392,16 @@ export default function NewMatch() {
         {step > 0 && <button className="btn-ghost flex-1" onClick={() => { patch({step: step - 1}); setMessage('') }}>Précédent</button>}
         {step < 2
           ? <button className="btn-primary flex-1" onClick={() => { patch({step: step + 1}); setMessage('') }}>Suivant</button>
-          : <button className="btn-primary flex-1" disabled={busy} onClick={() => void create()}>Créer et préparer la vidéo</button>}
+          : <>
+              <button className="btn-primary flex-1" disabled={busy} onClick={() => void create('hub')}>
+                {online ? 'Créer le match (fiche & préparation)' : 'Créer et préparer la vidéo'}
+              </button>
+              {online && (
+                <button className="btn-ghost flex-1" disabled={busy} onClick={() => void create('camera')}>
+                  Créer et ouvrir la caméra
+                </button>
+              )}
+            </>}
       </div>
       <Link to="/" className="btn-ghost w-full">Quitter et garder le brouillon</Link>
     </div>

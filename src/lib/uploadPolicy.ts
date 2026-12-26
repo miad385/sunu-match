@@ -2,13 +2,21 @@ export type UploadMode = 'wifi' | 'mobile' | 'manual'
 type Connection = EventTarget & { type?: string; saveData?: boolean }
 const key = 'sunu.upload.mode'
 
-/** Lit le choix persistant d’envoi. Sans API type réseau (PC/Safari), évite de bloquer en Wi-Fi seul. */
+/** Indique si l’application tourne dans l’enveloppe APK Android Caméra. */
+export function isCameraApk(): boolean {
+  if (typeof window === 'undefined') return false
+  const win = window as Window & { Capacitor?: unknown; SunuCameraApp?: unknown }
+  return Boolean(win.Capacitor || win.SunuCameraApp) || /SunuMatchCamera/i.test(navigator.userAgent ?? '')
+}
+
+/** Lit le choix persistant d’envoi. En APK Caméra ou si l’API réseau est disponible, Wi-Fi seul par défaut. */
 export function readUploadMode(): UploadMode {
   const value = localStorage.getItem(key)
   if (value === 'wifi' || value === 'mobile' || value === 'manual') return value
   if (localStorage.getItem('wifiOnly') !== null) {
     return localStorage.getItem('wifiOnly') === '0' ? 'mobile' : 'wifi'
   }
+  if (isCameraApk()) return 'wifi'
   return connection()?.type ? 'wifi' : 'mobile'
 }
 

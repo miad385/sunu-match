@@ -1,5 +1,14 @@
 # PASSATION — le bâton du relais
 
+## 26/12/2026 — Lot 1 Terrain SN Boys / DSC & APK Caméra Tecno KL4 (Antigravity)
+
+- **Sync & Base** : dépôt local synchronisé `cd81ef5` → `a4bc426`, migration `0040_birth_year_figee.sql` appliquée en production (`vxhxqqcsumbnazxourqe`) et verrouillée dans `migrations.lock.json` (`40` migrations).
+- **Nettoyage & données réelles** : anciens tests purgés (`rls-access-*`, `SN Boys Club Test`, `SN Boys A/Loisir`, `Dbg mx3vpqm7`, `Coupe SN Boys 2026`, `Ligue Test SN Boys`, `DSC terrain ver 3`, job `#635`). Créés proprement : **Groupe SN Boys** (`adhoc`, code `750BA6`, `momojuve@gmail.com` en `manager`/`captain`/`camera`) et **Complexe DSC (Dakar Sacré-Cœur)** (`14.713307, -17.462186`, 3 champs / 7 zones : Terrain Vert Nord/Sud/Complet, Terrain Bleu Nord/Sud/Complet, Mini-foot Bleu).
+- **Parcours captation multi-téléphones** : `NewMatch.tsx` sépare les presets `2 Téléphones` / `3 Téléphones` et ouvre par défaut la fiche match de préparation (`/match/:id`) au lieu de démarrer la capture. `Record.tsx` reprend le nombre de téléphones, impose le choix de place + appairage (bouton solo rangé en secours `<details>`), active `Screen Wake Lock` et relance l’envoi R2 automatiquement au retour du Wi-Fi (`uploadPolicy.ts`, défaut Wi-Fi seul dans l’APK). `Login.tsx` ajoute la saisie du code OTP e-mail à 6 chiffres pour connecter facilement les téléphones caméras sans Gmail.
+- **Alpha sans 2D / Heatmap** : flag `FEATURES.pitch2dHeatmap` (`VITE_ENABLE_2D_HEATMAP === 'true'`, `false` par défaut) masque l’onglet Vue 2D dans `AnalysisSection.tsx` et la section Cartes de chaleur dans `MatchReport.tsx`, tout en conservant la ROI/calibration terrain contre les matchs voisins à DSC.
+- **APK Android Caméra** : projet léger `android-camera/` (`sn.sunumatch.camera`, `minSdk 24`, `targetSdk 34`, `CameraKeepAliveService` + `WAKE_LOCK` + `WifiLock` + exemption batterie + auto-permissions caméra/micro/GPS), compilé et signé v2/v3 dans `SUNU-MATCH-Camera-alpha.apk` (prêt pour les 2 Tecno KL4 Spark Go 1).
+- **Reste (Lot 2)** : réorganisation Groupes vs Équipes fixes + logos + adversaires externes + invitations mail avec rôle/poste/numéro + convocations + check-in visuel tenue/ballons (sans reconnaissance faciale).
+
 ## 23/12/2026 — Alpha 2 ou 3 téléphones, prête à tester sur le terrain (Claude)
 
 - **#634** : déjà terminée et publiée (100 tranches, `meta.json`, `summary.json`) grâce au correctif v17. Rien relancé.
