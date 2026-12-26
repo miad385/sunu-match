@@ -14,6 +14,8 @@
  *           qui ne sont pas des fichiers valides pris isolément).
  */
 
+import { openCamera } from './cameraLens'
+
 export type CaptureMode = 'segmented' | 'native'
 
 export interface PlatformInfo {
@@ -78,6 +80,8 @@ export interface SegmentedRecorderOptions {
   /** Durée d'un segment. La valeur par défaut vise le plafond de l'offre Free. */
   segmentMs?: number
   videoBitsPerSecond?: number
+  /** Objectif : le plus large du téléphone, ou une caméra précise. */
+  camera?: { wide: boolean; cameraId?: string | null }
   onSegment: (s: SegmentPayload) => void | Promise<void>
   onError?: (e: Error) => void
   onStateChange?: (state: RecorderState) => void
@@ -94,6 +98,7 @@ export class SegmentedRecorder {
   private rotateTimer: number | null = null
   private wakeLock: { release: () => Promise<void> } | null = null
   private stopping = false
+  private final = false
   private pendingStop: Promise<void> = Promise.resolve()
   private pendingSave: Promise<void> = Promise.resolve()
   private readonly segmentMs: number
@@ -103,7 +108,7 @@ export class SegmentedRecorder {
   constructor(opts: SegmentedRecorderOptions) {
     this.opts = opts
     const seconds = Number(import.meta.env.VITE_SEGMENT_SECONDS)
-    this.segmentMs = opts.segmentMs ?? (seconds > 0 && seconds <= 2_147_483 ? seconds * 1000 : 60_000)
+    this.segmentMs = opts.segmentMs ?? (seconds > 0 && seconds <= 2_147_483 ? seconds * 1000 : 30_000)
   }
 
   private setState(s: RecorderState) {
@@ -111,26 +116,28 @@ export class SegmentedRecorder {
     this.opts.onStateChange?.(s)
   }
 
-  async start(): Promise<MediaStream> {
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: 'environment' },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-        frameRate: { ideal: 30, max: 30 },
-      },
-      audio: true, // l'audio sert aussi à détecter les temps forts et à synchroniser plusieurs téléphones
-    })
+  /**
+   * Ouvre la caméra puis enregistre. `delayMs` est lu une fois la caméra prête : plusieurs
+   * téléphones peuvent ainsi partir au même instant malgré des démarrages plus ou moins lents.
+   */
+  async start(opts?: { delayMs?: () => number; onReady?: (stream: MediaStream) => void }): Promise<MediaStream> {
+    // L'audio sert aussi à détecter les temps forts et à synchroniser plusieurs téléphones.
+    const opened = await openCamera({ audio: true, wide: this.opts.camera?.wide ?? false, cameraId: this.opts.camera?.cameraId })
+    this.stream = opened.stream
+    opts?.onReady?.(opened.stream)
     await this.acquireWakeLock()
     document.addEventListener('visibilitychange', this.onVisibility)
-    this.startSegment()
+    const wait = opts?.delayMs?.() ?? 0
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    if (!this.stopping) this.startSegment()
     return this.stream
   }
 
   private onVisibility = () => {
     // L'onglet passe en arrière-plan (appel entrant, écran verrouillé) :
     // on clôture proprement le segment en cours pour ne rien perdre.
-    if (document.hidden && this.state === 'recording') this.rotate()
+    if (!document.hidden) { void this.acquireWakeLock(); return }
+    if ((this.state === 'recording' || this.state === 'rotating')) void this.stop(false)
   }
 
   private startSegment() {
@@ -150,6 +157,8 @@ export class SegmentedRecorder {
     }
     this.chunks = []
     this.segmentStart = Date.now()
+    // Heure de la première image, plus juste que celle de la demande d'enregistrement.
+    this.recorder.onstart = () => { this.segmentStart = Date.now() }
     this.recorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) this.chunks.push(ev.data)
     }
@@ -170,7 +179,7 @@ export class SegmentedRecorder {
           startedAt: this.segmentStart,
           durationMs,
           mimeType: blob.type,
-          final: this.stopping,
+          final: this.final,
         }
         this.pendingSave = this.pendingSave
           .then(() => this.opts.onSegment(segment))
@@ -197,8 +206,10 @@ export class SegmentedRecorder {
     }
   }
 
-  async stop() {
+  /** Ferme le fichier en cours et rend la caméra au système. */
+  async stop(final = true) {
     this.stopping = true
+    this.final = this.final || final
     if (this.rotateTimer) clearTimeout(this.rotateTimer)
     document.removeEventListener('visibilitychange', this.onVisibility)
     if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop()

@@ -133,3 +133,13 @@ def test_gabarit_terrain_reste_plausible_sur_petit_camp(length, width):
     assert t["corner_tr"] == (length, 0.0)
     assert 0 < t["box_left_top"][0] < length / 2
     assert 0 <= t["box_left_top"][1] < width
+
+
+def test_vitesse_lisse_les_pics_de_jitter_sur_une_image():
+    """Un décalage ponctuel sur 1 image est lissé sur ~0,6 s au lieu de produire 35+ km/h."""
+    dt = 0.2
+    pts = np.array([[float(i), 34.0] for i in range(15)], dtype=np.float64)
+    # Pic ponctuel de 1,8 m sur une seule image (sinon vitesse constante 5 m/s = 18 km/h).
+    pts[7, 0] += 1.6
+    st = movement_stats(pts, dt=dt)
+    assert st.top_speed_kmh < 27.0

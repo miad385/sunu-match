@@ -41,9 +41,9 @@ function first<T>(j: T | T[] | null | undefined): T | null {
   return j ?? null
 }
 
-type OrgRow = { role: string; organizations: { id: string; name: string }[] | null }
-type StaffRow = { role: string; competitions: { id: string; name: string }[] | null }
-type TeamRow = { roles: string[]; teams: { id: string; name: string }[] | null }
+type OrgRow = { role: string; organizations: { id: string; name: string; deleted_at?: string | null }[] | null }
+type StaffRow = { role: string; competitions: { id: string; name: string; deleted_at?: string | null }[] | null }
+type TeamRow = { roles: string[]; teams: { id: string; name: string; kind?: string | null; deleted_at?: string | null }[] | null }
 
 /** Charge tous les espaces où l'utilisateur connecté a une appartenance. */
 export async function loadMySpaces(): Promise<SpaceOption[]> {
@@ -54,15 +54,15 @@ export async function loadMySpaces(): Promise<SpaceOption[]> {
   if (!session) return spaces
   const profileId = session.user.id
 
-  // Organisations dont je suis membre.
+  // Organisations dont je suis membre (hors supprimées).
   const { data: orgRows } = await supabase
     .from('org_members')
-    .select('role, organizations(id, name)')
+    .select('role, organizations(id, name, deleted_at)')
     .eq('profile_id', profileId)
   for (const r of orgRows ?? []) {
     const row = r as unknown as OrgRow
     const org = first(row.organizations)
-    if (!org) continue
+    if (!org || org.deleted_at) continue
     spaces.push({ key: `org:${org.id}`, type: 'org', id: org.id, label: org.name, detail: row.role })
   }
 
@@ -70,27 +70,31 @@ export async function loadMySpaces(): Promise<SpaceOption[]> {
   // (héritage org → compétition, décision D).
   const { data: staffRows } = await supabase
     .from('competition_staff')
-    .select('role, competitions(id, name)')
+    .select('role, competitions(id, name, deleted_at)')
     .eq('profile_id', profileId)
   const byCompetition = new Map<string, { name: string; roles: string[] }>()
   for (const r of staffRows ?? []) {
     const row = r as unknown as StaffRow
     const c = first(row.competitions)
-    if (!c) continue
+    if (!c || c.deleted_at) continue
     const entry = byCompetition.get(c.id) ?? { name: c.name, roles: [] }
     if (!entry.roles.includes(row.role)) entry.roles.push(row.role)
     byCompetition.set(c.id, entry)
   }
   const adminOrgIds = (orgRows ?? [])
     .filter((r) => ['owner', 'admin'].includes((r as unknown as OrgRow).role))
-    .map((r) => first((r as unknown as OrgRow).organizations)?.id)
+    .map((r) => {
+      const org = first((r as unknown as OrgRow).organizations)
+      return org && !org.deleted_at ? org.id : null
+    })
     .filter((x): x is string => Boolean(x))
   if (adminOrgIds.length) {
     const { data: orgComps } = await supabase
       .from('competitions')
-      .select('id, name')
+      .select('id, name, deleted_at')
       .in('org_id', adminOrgIds)
-    for (const c of orgComps ?? []) {
+    for (const c of (orgComps ?? []) as { id: string; name: string; deleted_at?: string | null }[]) {
+      if (c.deleted_at) continue
       if (!byCompetition.has(c.id)) byCompetition.set(c.id, { name: c.name, roles: ['organizer (hérité)'] })
     }
   }
@@ -98,18 +102,20 @@ export async function loadMySpaces(): Promise<SpaceOption[]> {
     spaces.push({ key: `competition:${id}`, type: 'competition', id, label: c.name, detail: c.roles.join(' · ') })
   }
 
-  // Équipes dont je suis membre (roles[] vide = joueur simple, ADR-004).
+  // Groupes (adhoc) et équipes fixes (fixed) dont je suis membre (hors supprimés).
   const { data: teamRows } = await supabase
     .from('team_members')
-    .select('roles, teams(id, name)')
+    .select('roles, teams(id, name, kind, deleted_at)')
     .eq('profile_id', profileId)
   for (const r of teamRows ?? []) {
     const row = r as unknown as TeamRow
     const t = first(row.teams)
-    if (!t) continue
+    if (!t || t.deleted_at) continue
+    const prefix = t.kind === 'adhoc' ? 'Groupe · ' : t.kind === 'fixed' ? 'Équipe · ' : ''
+    const roleText = row.roles.length ? row.roles.join(' · ') : 'joueur'
     spaces.push({
       key: `team:${t.id}`, type: 'team', id: t.id, label: t.name,
-      detail: row.roles.length ? row.roles.join(' · ') : 'joueur',
+      detail: `${prefix}${roleText}`,
     })
   }
 

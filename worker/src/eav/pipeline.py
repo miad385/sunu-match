@@ -103,8 +103,13 @@ def run_ingest(
         )
 
     def _proxy() -> StageResult:
+        def encoding_progress(fraction: float) -> None:
+            if on_progress is not None:
+                on_progress((1 + fraction) / len(stages), f"Création de l’aperçu · {round(fraction * 100)} % encodé")
+
         proxy = make_proxy(state["master"], out_dir / "proxy.mp4",
-                           height=SETTINGS.proxy_height, fps=25)
+                           height=SETTINGS.proxy_height, fps=25, duration_s=state["info"].duration_s,
+                           on_progress=encoding_progress if on_progress else None)
         state["proxy"] = proxy
         return StageResult(name="ingest.proxy", ok=True, artifacts={"proxy": str(proxy)})
 

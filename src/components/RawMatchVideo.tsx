@@ -80,10 +80,10 @@ export function RawMatchVideo({ matchId, recordingId, profileId, pollSegments }:
     return () => { active = false }
   }, [path, retry])
 
-  if (access === 'loading') return <p className="text-sm text-white/60">Vérification de l’accès à la vidéo…</p>
-  if (access === 'denied') return <p className="text-sm text-white/60">{RESERVED}</p>
-  if (access === 'unavailable') return <p className="text-sm text-white/60">{UNAVAILABLE}</p>
-  if (!current) return <p className="text-sm text-white/60">Les segments apparaîtront ici après leur envoi.</p>
+  if (access === 'loading') return <p className="text-sm text-ink/60">Vérification de l’accès à la vidéo…</p>
+  if (access === 'denied') return <p className="text-sm text-ink/60">{RESERVED}</p>
+  if (access === 'unavailable') return <p className="text-sm text-ink/60">{UNAVAILABLE}</p>
+  if (!current) return <p className="text-sm text-ink/60">Les segments apparaîtront ici après leur envoi.</p>
 
   const next = segments.find((segment) => segment.idx > current.idx)
 
@@ -107,8 +107,8 @@ export function RawMatchVideo({ matchId, recordingId, profileId, pollSegments }:
           <p role="status">{UNAVAILABLE}</p>
           <button type="button" className="underline" onClick={() => setRetry((attempt) => attempt + 1)}>Réessayer</button>
         </div>
-      ) : !source && <p className="text-sm text-white/60">Chargement du segment…</p>}
-      <p className="text-xs text-white/60">Segment {segments.indexOf(current) + 1} sur {segments.length} reçu(s)</p>
+      ) : !source && <p className="text-sm text-ink/60">Chargement du segment…</p>}
+      <p className="text-xs text-ink/60">Segment {segments.indexOf(current) + 1} sur {segments.length} reçu(s)</p>
     </section>
   )
 }

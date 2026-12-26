@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
-  fitHomography, hasCollinearTriple, landmarkLabel, landmarkPoints, markingSegments, medianError, project,
-  validInstants, type Landmark, type Pt, type VenueGeometry,
+  deriveNormalizedPitchPolygon,
+  fitCalibrationModel,
+  fitHomography, hasCollinearTriple, isFixedWideCamera, landmarkLabel, landmarkPoints, markingSegments, medianError, project,
+  projectCalibration, subdivideSegment, validInstants, type Landmark, type Pt, type VenueGeometry,
 } from '../src/lib/landmarks'
 
 const SN_BOYS: VenueGeometry = {
@@ -64,5 +66,58 @@ describe('repères en ligne (C12 J4)', () => {
     expect(problems).toHaveLength(2)
     expect(problems[0]).toContain('30 s')
     expect(problems[1]).toContain('alignés')
+
+    // 5+ points dont 3 alignés sur la ligne médiane + 2 coins doivent passer sans erreur.
+    const multiWithCollinearMidline: Landmark[] = [
+      { name: 'mid_west', image: [600, 100], ground: [0, 52.5], t_ms: 0 },
+      { name: 'center', image: [600, 320], ground: [34, 52.5], t_ms: 0 },
+      { name: 'mid_east', image: [600, 620], ground: [68, 52.5], t_ms: 0 },
+      { name: 'corner_nw', image: [120, 110], ground: [0, 0], t_ms: 0 },
+      { name: 'corner_se', image: [1120, 610], ground: [68, 105], t_ms: 0 },
+    ]
+    const resMulti = validInstants(multiWithCollinearMidline)
+    expect(resMulti.problems).toHaveLength(0)
+    expect(resMulti.valid).toHaveLength(5)
+  })
+
+  it('ajuste une projection panoramique cylindrique courbe sur ratio >= 2.1:1', () => {
+    const H: number[] = [18, 0.8, 300, 0.2, 6.5, 140, 0.0002, 0.001, 1]
+    const w = 3840
+    const h = 960
+    const focal = 0.58 * w
+    const cy = h / 2
+    const cx = w / 2
+    const ground: Pt[] = [
+      [0, 0], [68, 0], [68, 105], [0, 105],
+      [0, 52.5], [68, 52.5], [34, 52.5],
+    ]
+    const curvedImgs: Pt[] = ground.map((g) => {
+      const flat = project(H, g)!
+      const theta = Math.atan((flat[0] - cx) / focal)
+      return [cx + focal * theta, cy + (flat[1] - cy) * Math.cos(theta)] as Pt
+    })
+
+    const model = fitCalibrationModel(ground, curvedImgs, w, h, 'auto')
+    expect(model).not.toBeNull()
+    expect(model?.kind).toBe('panoramic')
+    expect(model?.errorPx).toBeLessThan(2.0)
+
+    const seg = subdivideSegment([0, 0], [0, 105], 8)
+    expect(seg).toHaveLength(9)
+    const pMid = projectCalibration(model!, seg[4])
+    expect(pMid).not.toBeNull()
+
+    const poly = deriveNormalizedPitchPolygon(model!, {
+      length_m: 105,
+      width_m: 68,
+      marking_template: 'full_11',
+      pitch_polygon_m: [[0, 0], [68, 0], [68, 105], [0, 105]],
+    }, w, h)
+    expect(poly).not.toBeNull()
+    expect(poly!.length).toBeGreaterThanOrEqual(4)
+    expect(poly!.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1)).toBe(true)
+    expect(isFixedWideCamera({ width: w, height: h })).toBe(true)
+    expect(isFixedWideCamera({ source: 'panoramic' })).toBe(true)
+    expect(isFixedWideCamera({ captureProfile: 'handheld', source: 'phone_upload', width: 1920, height: 1080 })).toBe(false)
   })
 })

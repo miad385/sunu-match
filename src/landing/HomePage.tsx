@@ -7,6 +7,7 @@ import { FinalCta } from "./FinalCta";
 import { Hero } from "./Hero";
 import { HowItWorks } from "./HowItWorks";
 import { LiveSection } from "./LiveSection";
+import { Platform } from "./Platform";
 import { PricingPreview } from "./PricingPreview";
 import { RealMatch } from "./RealMatch";
 import { RoadmapPreview } from "./RoadmapPreview";
@@ -20,6 +21,7 @@ export function HomePage() {
       <Hero />
       <TrustMarquee />
       <RealMatch />
+      <Platform />
       <HowItWorks />
       <Features />
       <LiveSection />

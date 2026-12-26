@@ -35,7 +35,7 @@ export function TrustMarquee() {
   );
 
   return (
-    <section ref={root} aria-label={t.trust.label} className="overflow-hidden border-y border-border bg-surface/60 py-5">
+    <section ref={root} aria-label={t.trust.label} className="overflow-hidden border-b border-border bg-surface py-4">
       <div data-track className={cn("flex", playing ? "w-max will-change-transform" : "shell justify-center")}>
         {row(false)}
         {playing ? row(true) : null}

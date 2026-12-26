@@ -15,19 +15,36 @@
   <div id="banner" class="banner"></div>
   <div class="grid2">
     <div>
-      <div class="stage"><video id="video" controls playsinline preload="auto"></video><canvas id="over"></canvas></div>
-      <div class="row noprint" style="margin-top:8px">
-        <label><input type="checkbox" id="showOut" checked> Personnes hors du match (gris)</label>
-        <label><input type="checkbox" id="showIds" checked> Numéros de piste</label>
+      <div class="stage player-stage" id="playerStage" style="display:flex;align-items:center;justify-content:center;background:#000">
+        <div id="playerInner" style="position:relative;width:100%"><video id="video" controls controlsList="nofullscreen" disablePictureInPicture playsinline preload="metadata" style="width:100%;height:100%;display:block"></video><canvas id="over" aria-hidden="true"></canvas></div>
+      </div>
+      <div class="player-tools noprint">
+        <div class="row">
+          <button type="button" class="primary" id="play" aria-controls="video">Lire la vidéo</button>
+          <button type="button" id="tracking" aria-pressed="true" aria-controls="over">Suivi des joueurs</button>
+          <button type="button" id="fullscreenBtn">Plein écran</button>
+          <button type="button" id="tvToggle" aria-pressed="false">Diffusion TV 16:9</button>
+          <button type="button" id="exportTv">Exporter TV (.mp4)</button>
+        </div>
+        <span class="muted" id="tvMsg" role="status"></span>
+        <div class="row" id="trackingOptions">
+          <label><input type="checkbox" id="showOut"> Personnes hors du match</label>
+          <label><input type="checkbox" id="showIds" checked> Numéros de piste</label>
+        </div>
         <span class="muted" id="calib"></span>
+        <p class="muted" id="videoStatus" role="status" hidden></p>
       </div>
       <div class="card" style="margin-top:12px"><h2>Vue 2D du terrain loué</h2>
-        <div class="row noprint" style="margin-bottom:8px">Carte de chaleur :
-          <select id="heat"><option value="">aucune</option><option value="A">équipe A</option><option value="B">équipe B</option></select></div>
-        <canvas id="pitch2d" width="900" height="560" style="width:100%;border-radius:8px"></canvas></div>
+        <div class="row noprint" style="margin-bottom:8px">
+          <label>Joueurs 2D : <select id="team2d"><option value="all" selected>Toutes les équipes (A + B)</option><option value="A">Équipe A</option><option value="B">Équipe B</option></select></label>
+          <label>Carte de chaleur :
+            <select id="heat"><option value="AB" selected>Les deux équipes (A + B)</option><option value="A">Équipe A</option><option value="B">Équipe B</option><option value="">Aucune</option></select></label>
+        </div>
+        <canvas id="pitch2d" width="900" height="560" style="width:100%;border-radius:8px"></canvas>
+        <p class="muted" id="heatHint" style="margin:6px 0 0" hidden></p></div>
     </div>
     <div>
-      <div class="card"><h2>En direct <span class="pill" id="clock">00:00</span></h2>
+      <div class="card"><h2>À l’instant lu <span class="pill" id="clock">00:00</span></h2>
         <div class="score"><span><span class="dot" style="background:#22c55e"></span><span id="gA">0</span></span>
           <span class="muted">–</span><span><span id="gB">0</span><span class="dot" style="background:#3b82f6;margin:0 0 0 6px"></span></span></div>
         <table id="live"></table>
@@ -49,59 +66,253 @@ var over = document.getElementById("over"), p2d = document.getElementById("pitch
 function $(id) { return document.getElementById(id); }
 
 $("vname").textContent = D.meta.video_name || "";
-video.src = D.meta.video;
+var tracking = true, animation = 0;
+var path = D.meta.video || "ingest/proxy.mp4";
+video.src = path;
 var q = D.quality;
-$("banner").className = "banner" + (q.indicative ? "" : " ok");
-$("banner").innerHTML = (q.indicative ? "<b>Chiffres indicatifs.</b> " : "<b>Données fiables.</b> ") +
-  "Calibration sur " + Math.round(q.calibrated_rate * 100) + " % des images (" + C.calibLabel(q.calibration_method) +
-  "), pistes de " + q.track_median_frames + " images en médiane. " + q.notes.join(" ");
+var cov = C.coverage(D), indicative = q.indicative || !cov.ballMetrics;
+$("banner").className = "banner" + (indicative ? "" : " ok");
+$("banner").innerHTML = (indicative ? "<b>Chiffres indicatifs.</b> " : "<b>Données fiables.</b> ") +
+  "Terrain recalé sur " + C.fmtPercent(cov.terrain) + " des images. Ballon détecté sur " +
+  C.fmtPercent(cov.ball) + " des images, projeté au sol sur " + C.fmtPercent(cov.ballGround) + ". " + q.notes.join(" ");
+
+function interpolateStudioFrame(t) {
+  var k = C.frameAt(D.timeline, t);
+  if (k < 0) return null;
+  var r0 = D.timeline[k];
+  if (t - r0.t_ms >= 450) return null;
+  var r1 = D.timeline[k + 1];
+  if (!r1 || r1.t_ms <= r0.t_ms || r1.t_ms - r0.t_ms > 1000) return r0;
+  var a = Math.max(0, Math.min(1, (t - r0.t_ms) / (r1.t_ms - r0.t_ms)));
+  var nextBoxes = {};
+  (r1.boxes || []).forEach(function (b) { nextBoxes[b[0]] = b; });
+  var boxes = (r0.boxes || []).map(function (b0) {
+    var b1 = nextBoxes[b0[0]];
+    if (!b1) return b0;
+    return [b0[0], b0[1] + (b1[1] - b0[1]) * a, b0[2] + (b1[2] - b0[2]) * a,
+            b0[3] + (b1[3] - b0[3]) * a, b0[4] + (b1[4] - b0[4]) * a, b0[5]];
+  });
+  var ball = r0.ball && r1.ball
+    ? [r0.ball[0] + (r1.ball[0] - r0.ball[0]) * a, r0.ball[1] + (r1.ball[1] - r0.ball[1]) * a,
+       r0.ball[2] + (r1.ball[2] - r0.ball[2]) * a, r0.ball[3] + (r1.ball[3] - r0.ball[3]) * a]
+    : r0.ball;
+  var xy = {};
+  if (r0.calibrated && r1.calibrated) {
+    Object.keys(r0.xy || {}).forEach(function (tid) {
+      var p0 = r0.xy[tid], p1 = r1.xy && r1.xy[tid];
+      xy[tid] = p1 ? [p0[0] + (p1[0] - p0[0]) * a, p0[1] + (p1[1] - p0[1]) * a] : p0;
+    });
+  } else {
+    xy = r0.xy || {};
+  }
+  var bm = r0.calibrated && r1.calibrated && r0.ball_m && r1.ball_m
+    ? [r0.ball_m[0] + (r1.ball_m[0] - r0.ball_m[0]) * a, r0.ball_m[1] + (r1.ball_m[1] - r0.ball_m[1]) * a]
+    : r0.ball_m;
+  var trail = [];
+  for (var i = Math.max(0, k - 5); i <= k; i++) {
+    if (D.timeline[i] && D.timeline[i].ball_m) trail.push(D.timeline[i].ball_m);
+  }
+  if (bm) trail.push(bm);
+  return Object.assign({}, r0, { boxes: boxes, ball: ball, xy: xy, ball_m: bm, ball_trail: trail });
+}
 
 function draw() {
-  var t = video.currentTime * 1000, k = C.frameAt(D.timeline, t);
-  over.width = video.videoWidth || D.meta.width; over.height = video.videoHeight || D.meta.height;
+  var t = video.currentTime * 1000;
+  var width = video.videoWidth || D.meta.width, height = video.videoHeight || D.meta.height;
+  if (over.width !== width) over.width = width;
+  if (over.height !== height) over.height = height;
   var sx = over.width / D.meta.width, sy = over.height / D.meta.height, ctx = over.getContext("2d");
   ctx.clearRect(0, 0, over.width, over.height);
-  var fr = k >= 0 ? D.timeline[k] : null;
-  if (fr && t - fr.t_ms < 400) {
-    fr.boxes.forEach(function (b) {
+  var fr = interpolateStudioFrame(t);
+  if (tracking && fr) {
+    (fr.boxes || []).forEach(function (b) {
       var lab = b[5]; if (lab === "hors" && !$("showOut").checked) return;
-      ctx.strokeStyle = C.teamColor(lab); ctx.lineWidth = lab === "hors" ? 1 : 2.5;
+      var color = C.teamColor(lab);
+      ctx.save();
+      if (!fr.calibrated) ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = color; ctx.lineWidth = lab === "hors" ? 1 : (fr.calibrated ? 2.5 : 1.75);
       ctx.strokeRect(b[1] * sx, b[2] * sy, (b[3] - b[1]) * sx, (b[4] - b[2]) * sy);
-      if ($("showIds").checked && lab !== "hors") { ctx.fillStyle = C.teamColor(lab); ctx.font = "bold 14px system-ui";
+      ctx.restore();
+      if ($("showIds").checked && lab !== "hors") { ctx.fillStyle = color; ctx.font = "bold 14px system-ui";
         ctx.fillText("#" + b[0], b[1] * sx, b[2] * sy - 4); }
     });
     if (fr.ball) { var b = fr.ball; ctx.strokeStyle = "#f97316"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc((b[0] + b[2]) / 2 * sx, (b[1] + b[3]) / 2 * sy, 9, 0, 7); ctx.stroke(); }
-    $("calib").textContent = fr.calibrated ? "image recalée sur le terrain" : "image non recalée : positions inconnues";
   }
+  $("calib").textContent = fr?.calibrated ? "Image recalée sur le terrain" : "Terrain non recalé à cet instant (couleurs d’équipes indicatives en pointillés).";
   drawPitch(fr);
   live(t);
-  requestAnimationFrame(draw);
 }
+
+function playbackStatus(message) {
+  $("videoStatus").hidden = !message;
+  $("videoStatus").textContent = message;
+}
+function play() {
+  return video.play().catch(function () {
+    playbackStatus("Lecture indisponible. Rouvre cette analyse depuis l’accueil du Studio.");
+  });
+}
+function nextFrame() {
+  draw();
+  if (!video.paused && !video.ended) animation = requestAnimationFrame(nextFrame);
+}
+function updatePlayback() {
+  cancelAnimationFrame(animation);
+  $("play").textContent = video.paused ? "Lire la vidéo" : "Mettre en pause";
+  nextFrame();
+}
+$("play").onclick = function () { if (video.paused) void play(); else video.pause(); };
+$("fullscreenBtn").onclick = function () {
+  var stage = $("playerStage");
+  if (document.fullscreenElement === stage) void document.exitFullscreen();
+  else if (stage.requestFullscreen) void stage.requestFullscreen();
+};
+document.addEventListener("fullscreenchange", function () {
+  var stage = $("playerStage"), inner = $("playerInner");
+  if (document.fullscreenElement === video && stage.requestFullscreen) {
+    void document.exitFullscreen().then(function () { return stage.requestFullscreen(); });
+    return;
+  }
+  var fs = document.fullscreenElement === stage;
+  $("fullscreenBtn").textContent = fs ? "Quitter plein écran" : "Plein écran";
+  inner.style.aspectRatio = fs ? (D.meta.width + " / " + D.meta.height) : "";
+  inner.style.maxHeight = fs ? "100vh" : "";
+  inner.style.width = fs ? "auto" : "100%";
+  draw();
+});
+$("tracking").onclick = function () {
+  tracking = !tracking;
+  $("tracking").setAttribute("aria-pressed", String(tracking));
+  $("trackingOptions").hidden = !tracking;
+  over.hidden = !tracking;
+  draw();
+};
+["loadeddata", "seeked"].forEach(function (name) { video.addEventListener(name, draw); });
+["play", "pause", "ended"].forEach(function (name) { video.addEventListener(name, updatePlayback); });
+video.addEventListener("waiting", function () { playbackStatus("Chargement de la vidéo…"); });
+video.addEventListener("playing", function () { playbackStatus(""); });
+video.addEventListener("error", function () {
+  playbackStatus("Le fichier vidéo est indisponible. Rouvre l’analyse depuis le Studio.");
+});
+["showOut", "showIds", "heat", "team2d"].forEach(function (id) { $(id).addEventListener("change", draw); });
+
+var tvMode = false;
+$("tvToggle").onclick = function () {
+  tvMode = !tvMode;
+  $("tvToggle").setAttribute("aria-pressed", String(tvMode));
+  var stage = video.parentElement;
+  if (!tvMode) {
+    stage.style.transform = "";
+    video.style.transformOrigin = "";
+    video.style.transform = "";
+    over.style.transformOrigin = "";
+    over.style.transform = "";
+    $("tvMsg").textContent = "";
+  } else {
+    $("tvMsg").textContent = "Diffusion TV IA active (cadrage suivi sur l’action).";
+  }
+  draw();
+};
+$("exportTv").onclick = function () {
+  if (location.protocol === "file:") { $("tvMsg").textContent = "Ouvre le lecteur depuis le Studio local pour exporter."; return; }
+  $("exportTv").disabled = true;
+  $("tvMsg").textContent = "Rendu MP4 Diffusion TV Follow-Cam 16:9 en cours…";
+  fetch("/api/export-tv", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+    .then(function (r) { return r.json(); }).then(function (res) {
+      $("exportTv").disabled = false;
+      if (!res.ok) { $("tvMsg").textContent = res.message || "Export impossible."; return; }
+      $("tvMsg").innerHTML = "Vidéo TV prête : <a href='" + res.url + "' download='follow-cam-tv.mp4'>Télécharger (.mp4)</a>";
+    }).catch(function () { $("exportTv").disabled = false; $("tvMsg").textContent = "Erreur export TV."; });
+};
 
 function drawPitch(fr) {
   var ctx = p2d.getContext("2d"), xf = C.drawPitch2D(ctx, D, p2d.width, p2d.height);
-  var h = $("heat").value;
-  if (h && D.team_stats[h]) C.drawHeat(ctx, D.team_stats[h].heatmap, p2d.width, p2d.height, C.teamColor(h));
-  if (!xf || !fr) return;
-  Object.keys(fr.xy).forEach(function (tid) {
+  var h = $("heat").value, tFilter = $("team2d").value;
+  if (h === "AB") {
+    var readyAB = Boolean(cov.groundMetrics && (D.team_stats.A?.heatmap || D.team_stats.B?.heatmap));
+    $("heatHint").hidden = readyAB;
+    if (!readyAB) $("heatHint").textContent = "Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.";
+    if (readyAB) {
+      if (D.team_stats.A?.heatmap) C.drawHeat(ctx, D.team_stats.A.heatmap, p2d.width, p2d.height, C.teamColor("A"), true);
+      if (D.team_stats.B?.heatmap) C.drawHeat(ctx, D.team_stats.B.heatmap, p2d.width, p2d.height, C.teamColor("B"), true);
+    }
+  } else {
+    var heatReady = Boolean(cov.groundMetrics && h && D.team_stats[h] && D.team_stats[h].heatmap);
+    $("heatHint").hidden = !h || heatReady;
+    if (h && !heatReady) {
+      $("heatHint").textContent = cov.groundMetrics ? "Carte de chaleur vide pour cette équipe." : "Carte de chaleur et vue 2D indisponibles : terrain recalé sur moins de 60 % du match.";
+    }
+    if (heatReady) C.drawHeat(ctx, D.team_stats[h].heatmap, p2d.width, p2d.height, C.teamColor(h));
+  }
+  if (!xf || !fr?.calibrated) return;
+  if (fr.ball_trail && fr.ball_trail.length > 1) {
+    for (var i = 0; i < fr.ball_trail.length - 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(xf.tx(fr.ball_trail[i][0]), xf.ty(fr.ball_trail[i][1]));
+      ctx.lineTo(xf.tx(fr.ball_trail[i + 1][0]), xf.ty(fr.ball_trail[i + 1][1]));
+      ctx.strokeStyle = "rgba(249,115,22," + (((i + 1) / fr.ball_trail.length) * 0.65).toFixed(2) + ")";
+      ctx.lineWidth = 2.5; ctx.stroke();
+    }
+  }
+  Object.keys(fr.xy || {}).forEach(function (tid) {
     var p = fr.xy[tid], team = (D.teams[tid] || {}).team;
+    if (tFilter !== "all" && team !== tFilter) return;
     ctx.fillStyle = C.teamColor(team); ctx.beginPath(); ctx.arc(xf.tx(p[0]), xf.ty(p[1]), 7, 0, 7); ctx.fill();
     if (fr.carrier === +tid) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
   });
-  if (fr.ball_m) { ctx.fillStyle = "#f97316"; ctx.beginPath(); ctx.arc(xf.tx(fr.ball_m[0]), xf.ty(fr.ball_m[1]), 5, 0, 7); ctx.fill(); }
+  if (fr.ball_m) {
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(xf.tx(fr.ball_m[0]), xf.ty(fr.ball_m[1]), 5.5, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#f97316"; ctx.lineWidth = 2.5; ctx.stroke();
+  }
 }
 
 var lastSec = -1;
 function live(t) {
+  if (tvMode && frFocus(t)) {
+    var foc = frFocus(t);
+    var origin = foc.x + "% " + foc.y + "%";
+    video.style.transformOrigin = origin; video.style.transform = "scale(" + foc.z + ")";
+    over.style.transformOrigin = origin; over.style.transform = "scale(" + foc.z + ")";
+  }
   var sec = Math.floor(t / 1000); if (sec === lastSec) return; lastSec = sec;
   var s = C.statsAt(D, t); $("clock").textContent = C.fmtTime(t);
-  $("gA").textContent = s.A.goals; $("gB").textContent = s.B.goals;
+  var hasEvents = D.events.some(function (e) { return e.side === "A" || e.side === "B"; });
+  var showBall = cov.ballMetrics || hasEvents || cov.ball > 0;
+  var tag = !cov.ballMetrics && showBall ? " (indicatif)" : "";
+  $("gA").textContent = showBall ? s.A.goals : "—";
+  $("gB").textContent = showBall ? s.B.goals : "—";
+  var dA = D.team_stats.A?.distance_m != null ? Math.round(D.team_stats.A.distance_m / 10) / 100 + " km" : "non mesurable";
+  var dB = D.team_stats.B?.distance_m != null ? Math.round(D.team_stats.B.distance_m / 10) / 100 + " km" : "non mesurable";
+  var topA = D.players.filter(function (p) { return p.team === "A" && p.top_speed_kmh != null; })
+    .reduce(function (m, p) { return Math.max(m, p.top_speed_kmh); }, 0);
+  var topB = D.players.filter(function (p) { return p.team === "B" && p.top_speed_kmh != null; })
+    .reduce(function (m, p) { return Math.max(m, p.top_speed_kmh); }, 0);
   function row(lbl, a, b) { return "<tr><td>" + lbl + "</td><td class='num'>" + a + "</td><td class='num'>" + b + "</td></tr>"; }
   $("live").innerHTML = "<tr><th></th><th class='num'>A</th><th class='num'>B</th></tr>" +
-    row("Possession", C.fmtValue(s.possession.A, "%"), C.fmtValue(s.possession.B, "%")) +
-    row("Passes réussies", s.A.passes, s.B.passes) + row("Passes perdues", s.A.passes_failed, s.B.passes_failed) +
-    row("Tirs", s.A.shots, s.B.shots) + row("xG (estimation)", s.A.xg, s.B.xg);
+    row("Possession" + tag, C.fmtValue(showBall ? s.possession.A : null, "%"), C.fmtValue(showBall ? s.possession.B : null, "%")) +
+    (showBall
+      ? row("Passes réussies" + tag, s.A.passes, s.B.passes) + row("Passes perdues" + tag, s.A.passes_failed, s.B.passes_failed) +
+        row("Tirs" + tag, s.A.shots, s.B.shots) + row("xG (estimation)", s.A.xg, s.B.xg)
+      : row("Passes, tirs et xG", "non mesurable", "non mesurable")) +
+    row("Distance équipe", dA, dB) +
+    row("Vitesse pointe max", topA ? topA.toFixed(1) + " km/h" : "non mesurable", topB ? topB.toFixed(1) + " km/h" : "non mesurable");
+}
+function frFocus(t) {
+  var k = C.frameAt(D.timeline, t), fr = k >= 0 ? D.timeline[k] : null;
+  if (!fr) return null;
+  var cx = D.meta.width / 2, cy = D.meta.height / 2;
+  if (fr.ball) { cx = (fr.ball[0] + fr.ball[2]) / 2; cy = (fr.ball[1] + fr.ball[3]) / 2; }
+  else if (fr.boxes && fr.boxes.length) {
+    var xs = fr.boxes.filter(function (b) { return b[5] !== "hors"; });
+    if (xs.length) {
+      cx = xs.reduce(function (s, b) { return s + (b[1] + b[3]) / 2; }, 0) / xs.length;
+      cy = xs.reduce(function (s, b) { return s + (b[2] + b[4]) / 2; }, 0) / xs.length;
+    }
+  }
+  var z = D.meta.width >= 2 * D.meta.height ? 2.2 : 1.45;
+  return { x: Math.max(15, Math.min(85, cx / D.meta.width * 100)).toFixed(1),
+           y: Math.max(20, Math.min(80, cy / D.meta.height * 100)).toFixed(1), z: z };
 }
 
 $("events").innerHTML = D.events.map(function (e) {
@@ -111,7 +322,7 @@ $("events").innerHTML = D.events.map(function (e) {
     " — " + name + (e.track_id != null ? " (#" + e.track_id + ")" : "") + " <span class='pill'>" + Math.round(e.confidence * 100) + " %</span></div>";
 }).join("") || "<span class='muted'>Aucun événement détecté.</span>";
 $("events").addEventListener("click", function (ev) {
-  var d = ev.target.closest("div[data-t]"); if (d) { video.currentTime = Math.max(0, +d.dataset.t / 1000 - 2); video.play(); }
+  var d = ev.target.closest("div[data-t]"); if (d) { video.currentTime = Math.max(0, +d.dataset.t / 1000 - 2); void play(); }
 });
 
 $("teams").innerHTML = "<tr><th>Piste</th><th>Équipe</th><th class='num'>Temps</th><th class='num'>Confiance</th></tr>" +
@@ -134,7 +345,7 @@ function saveTeams() {
     });
 }
 
-requestAnimationFrame(draw);
+draw();
 </script>
 </body>
 </html>

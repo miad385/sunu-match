@@ -17,6 +17,7 @@ export interface FormatPreset {
 
 export const FORMAT_PRESETS: FormatPreset[] = [
   { format: '11v11', label: '11 contre 11', playersPerSide: 11, length_m: 105, width_m: 68, marking: 'full', halfMinutes: 45 },
+  { format: '10v10', label: '10 contre 10', playersPerSide: 10, length_m: 92,  width_m: 62, marking: 'full', halfMinutes: 40 },
   { format: '9v9',   label: '9 contre 9',   playersPerSide: 9,  length_m: 75,  width_m: 55, marking: 'full', halfMinutes: 35 },
   { format: '8v8',   label: '8 contre 8',   playersPerSide: 8,  length_m: 68,  width_m: 50, marking: 'half', halfMinutes: 30 },
   { format: '7v7',   label: '7 contre 7',   playersPerSide: 7,  length_m: 60,  width_m: 40, marking: 'half', halfMinutes: 30 },

@@ -21,7 +21,17 @@ from .pipeline import PipelineResult, run_ingest
 
 LOGGER = logging.getLogger(__name__)
 MAX_FILE_BYTES = 50_000_000
+R2_MAX_FILE_BYTES = 5_000_000_000
 SEGMENT_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
+
+
+def _r2_active() -> bool:
+    """Indique si Cloudflare R2 est configuré (lève le plafond Supabase 50 Mo)."""
+    return bool(
+        (os.getenv("SUNU_R2_ACCOUNT_ID") or os.getenv("CF_ACCOUNT_ID") or os.getenv("SUNU_R2_HOST"))
+        and (os.getenv("SUNU_R2_ACCESS_KEY_ID") or os.getenv("CF_R2_ACCESS_KEY_ID"))
+        and (os.getenv("SUNU_R2_SECRET_ACCESS_KEY") or os.getenv("CF_R2_SECRET_ACCESS_KEY"))
+    )
 WorkStatus = Literal["idle", "done", "failed"]
 
 
@@ -159,8 +169,11 @@ def _upload_results(storage: IngestStorage, result: PipelineResult, directory: P
     proxy = directory / "proxy.mp4"
     if not proxy.is_file() or not proxy.stat().st_size:
         raise IngestionError("Le worker n’a pas pu produire un aperçu vidéo.")
-    if proxy.stat().st_size > MAX_FILE_BYTES:
+    limit = R2_MAX_FILE_BYTES if _r2_active() else MAX_FILE_BYTES
+    if proxy.stat().st_size > limit:
         size = proxy.stat().st_size / 1_000_000
+        if _r2_active():
+            raise IngestionError(f"Aperçu de {size:.2f} Mo : la limite R2 est de 5 Go par fichier.")
         raise IngestionError(f"Aperçu de {size:.2f} Mo : l’offre actuelle accepte 50 Mo par fichier.")
     if result.status != "done" or any(not stage.ok for stage in result.stages):
         raise IngestionError("L’ingestion de la vidéo a échoué. Les segments restent disponibles.")

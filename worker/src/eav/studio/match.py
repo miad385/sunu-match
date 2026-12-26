@@ -15,6 +15,7 @@ FORMATS = {
 }
 PROFILES = {
     "fixed_wide": "Une série de repères, sur une image nette.",
+    "panoramic": "Vidéo panoramique ou 2–3 téléphones SUNU Sync (redresse la courbure des lignes, génère la TV 100 %).",
     "broadcast": "Pose des repères à plusieurs instants et après chaque changement de plan.",
     "overhead": "Touche les quatre coins du terrain visible.",
     "handheld": "Pose des repères toutes les 20 à 30 secondes, sur des images nettes.",
@@ -27,8 +28,8 @@ def options() -> dict:
 
 
 def required_landmark_count(profile: str, spot_known: bool) -> int:
-    """D-31. La vue du dessus est toujours calée par homographie aux quatre coins."""
-    return 3 if spot_known and profile != "overhead" else 4
+    """D-31. La vue du dessus et le panoramique utilisent 4 repères sans contrainte de poste."""
+    return 3 if spot_known and profile not in {"overhead", "panoramic"} else 4
 
 
 def validate_configuration(body: dict[str, Any], duration_ms: int) -> list[list[dict]]:
@@ -43,8 +44,11 @@ def validate_configuration(body: dict[str, Any], duration_ms: int) -> list[list[
     polygon = venue["pitch_polygon_m"]
     if len(polygon) < 4:
         raise ValueError("Le terrain doit avoir au moins quatre coins.")
-    if profile == "overhead":
+    if profile in {"overhead", "panoramic"}:
         venue.pop("spot", None)
+    if body.get("calibration_mode") == "indicative":
+        body["landmarks"] = []
+        return []
     groups: defaultdict[int, list[dict]] = defaultdict(list)
     for mark in body.get("landmarks", []):
         groups[int(mark["frame"])].append(mark)

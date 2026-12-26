@@ -97,6 +97,33 @@ export function hasCollinearTriple(points: Pt[]): boolean {
   return false
 }
 
+function nonCollinearQuad(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const ok3 = (p1: Pt, p2: Pt, p3: Pt) =>
+    Math.abs((p2[0] - p1[0]) * (p3[1] - p1[1]) - (p3[0] - p1[0]) * (p2[1] - p1[1])) >= 1e-8
+  return ok3(a, b, c) && ok3(a, b, d) && ok3(a, c, d) && ok3(b, c, d)
+}
+
+/** Vrai s'il existe au moins 4 repères non alignés 3 à 3 sur le terrain et sur l'image. */
+export function hasValidNonCollinearQuad(ground: Pt[], image: Pt[]): boolean {
+  const n = Math.min(ground.length, image.length)
+  if (n < 4) return false
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      for (let k = j + 1; k < n; k++) {
+        for (let l = k + 1; l < n; l++) {
+          if (
+            nonCollinearQuad(ground[i], ground[j], ground[k], ground[l]) &&
+            nonCollinearQuad(image[i], image[j], image[k], image[l])
+          ) {
+            return true
+          }
+        }
+      }
+    }
+  }
+  return false
+}
+
 /** Résout A x = b (Gauss avec pivot partiel) ; null si singulier. */
 function solve(A: number[][], b: number[]): number[] | null {
   const n = b.length
@@ -176,6 +203,193 @@ export function medianError(H: Homography, ground: Pt[], image: Pt[]): number {
   return errs.length % 2 ? errs[m] : (errs[m - 1] + errs[m]) / 2
 }
 
+export type CameraLensMode = 'auto' | 'planar' | 'panoramic'
+
+export interface CalibrationModel {
+  kind: 'planar' | 'panoramic'
+  H: Homography
+  width: number
+  height: number
+  focalPx?: number
+  cyPx?: number
+  errorPx: number
+}
+
+/** Courbure d'une vue réunissant plusieurs téléphones, en fractions de sa taille. */
+export interface PanoModel { focal_ratio: number; cy_ratio: number }
+
+/** Lit la courbure transmise avec la vue du terrain ; null si absente ou incohérente. */
+export function parsePanoModel(raw: unknown): PanoModel | null {
+  const m = (typeof raw === 'object' && raw ? raw : {}) as Record<string, unknown>
+  const [f, c] = [Number(m.focal_ratio), Number(m.cy_ratio)]
+  return f > 0.1 && f < 5 && Math.abs(c) < 5 && m.cy_ratio != null ? { focal_ratio: f, cy_ratio: c } : null
+}
+
+/** Projette un point terrain (m) vers l'image (px), en mode plan ou panoramique courbe. */
+export function projectCalibration(model: CalibrationModel, groundPt: Pt): Pt | null {
+  if (model.kind === 'planar' || !model.focalPx) return project(model.H, groundPt)
+  // Visée exacte sur le cylindre, y compris à 90° et au-delà (coins proches du mât).
+  const [x, y] = groundPt
+  const H = model.H
+  const [cx, cy, f] = [model.width / 2, model.cyPx ?? model.height / 2, model.focalPx]
+  const w = H[6] * x + H[7] * y + H[8]
+  const rx = (H[0] * x + H[1] * y + H[2] - cx * w) / f
+  const ry = (H[3] * x + H[4] * y + H[5] - cy * w) / f
+  const reach = Math.hypot(rx, w)
+  if (reach < 1e-12) return null
+  const pt: Pt = [cx + f * Math.atan2(rx, w), cy + (f * ry) / reach]
+  return Number.isFinite(pt[0]) && Number.isFinite(pt[1]) ? pt : null
+}
+
+/** Découpe un segment terrain en `steps` sous-segments pour tracer fidèlement les courbes panoramiques. */
+export function subdivideSegment(a: Pt, b: Pt, steps = 16): Pt[] {
+  const out: Pt[] = []
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+  }
+  return out
+}
+
+/**
+ * Projection d'une vue courbe de focale et d'horizon donnés (même calcul que panoramic_known
+ * dans worker/src/eav/calibration.py) : on aligne chaque visée avec son point au sol, en
+ * minimisant l'erreur d'angle, donc l'écart en pixels.
+ */
+export function fitKnownPanorama(
+  ground: Pt[], image: Pt[], width: number, height: number, focalPx: number, cyPx: number,
+): CalibrationModel | null {
+  if (ground.length < 4 || ground.length !== image.length || !(focalPx > 0)) return null
+  const cx = width / 2
+  const rays = image.map(([u, v]) => {
+    const t = (u - cx) / focalPx
+    const r = [Math.sin(t), (v - cyPx) / focalPx, Math.cos(t)]
+    const n = Math.hypot(...r)
+    return r.map((c) => c / n)
+  })
+  const mx = ground.reduce((s, p) => s + p[0], 0) / ground.length
+  const my = ground.reduce((s, p) => s + p[1], 0) / ground.length
+  const size = Math.max(...ground.map((p) => Math.max(Math.abs(p[0] - mx), Math.abs(p[1] - my)))) || 1
+  const pts = ground.map((p) => [(p[0] - mx) / size, (p[1] - my) / size, 1])
+  let g: number[] = []
+  let weight = pts.map(() => 1)
+  for (let round = 0; round < 8; round++) {
+    const M = Array.from({ length: 9 }, () => new Array<number>(9).fill(0))
+    rays.forEach(([a, b, c], i) => {
+      const [p, w] = [pts[i], weight[i]]
+      const rows = [
+        [0, 0, 0, ...p.map((x) => -c * x), ...p.map((x) => b * x)],
+        [...p.map((x) => c * x), 0, 0, 0, ...p.map((x) => -a * x)],
+        [...p.map((x) => -b * x), ...p.map((x) => a * x), 0, 0, 0],
+      ]
+      for (const row of rows) for (let r = 0; r < 9; r++) for (let k = 0; k < 9; k++) M[r][k] += w * w * row[r] * row[k]
+    })
+    // Plus petit vecteur propre, par itérations inverses.
+    const trace = M.reduce((s, r, k) => s + r[k], 0)
+    for (let k = 0; k < 9; k++) M[k][k] += trace * 1e-11
+    let v = [0.31, -0.22, 0.43, 0.17, 0.52, -0.36, 0.28, 0.19, 0.4]
+    for (let it = 0; it < 30; it++) {
+      const next = solve(M, v)
+      if (!next) return null
+      const n = Math.hypot(...next)
+      v = next.map((x) => x / n)
+    }
+    g = v
+    weight = pts.map((p) => 1 / Math.max(1e-9, Math.hypot(...[0, 3, 6].map((o) => g[o] * p[0] + g[o + 1] * p[1] + g[o + 2]))))
+  }
+  // Signe : les repères sont devant la visée, pas à l'opposé.
+  const facing = rays.reduce((s, r, i) => s + Math.sign([0, 1, 2]
+    .reduce((d, o) => d + r[o] * (g[o * 3] * pts[i][0] + g[o * 3 + 1] * pts[i][1] + g[o * 3 + 2]), 0)), 0)
+  if (facing < 0) g = g.map((x) => -x)
+  // Vers les pixels redressés : K · G · N.
+  const flat = [
+    ...[0, 1, 2].map((k) => focalPx * g[k] + cx * g[6 + k]),
+    ...[0, 1, 2].map((k) => focalPx * g[3 + k] + cyPx * g[6 + k]),
+    ...[0, 1, 2].map((k) => g[6 + k]),
+  ]
+  const H = [0, 3, 6].flatMap((o) => [flat[o] / size, flat[o + 1] / size, flat[o + 2] - (flat[o] * mx + flat[o + 1] * my) / size])
+  const model: CalibrationModel = { kind: 'panoramic', H, width, height, focalPx, cyPx, errorPx: Infinity }
+  const errs = ground.map((q, i) => {
+    const p = projectCalibration(model, q)
+    return p ? Math.hypot(p[0] - image[i][0], p[1] - image[i][1]) : Infinity
+  }).sort((a, b) => a - b)
+  if (!Number.isFinite(errs[errs.length - 1])) return null
+  const mid = errs.length >> 1
+  model.errorPx = errs.length % 2 ? errs[mid] : (errs[mid - 1] + errs[mid]) / 2
+  return model
+}
+
+function fitPanoramicCandidate(
+  ground: Pt[], image: Pt[], width: number, height: number, focalPx: number, cyPx: number,
+): CalibrationModel | null {
+  return fitKnownPanorama(ground, image, width, height, Math.max(0.25 * width, Math.min(2.4 * width, focalPx)), cyPx)
+}
+
+/**
+ * Ajuste automatiquement le modèle géométrique le plus fidèle (homographie plane
+ * ou projection cylindrique panoramique/180°) identique au worker Python (`calibration.py`).
+ */
+export function fitCalibrationModel(
+  ground: Pt[],
+  image: Pt[],
+  width: number,
+  height: number,
+  mode: CameraLensMode = 'auto',
+  known: PanoModel | null = null,
+): CalibrationModel | null {
+  if (ground.length < 4 || ground.length !== image.length) return null
+  // Vue réunissant plusieurs téléphones : sa courbure est connue, rien à deviner.
+  if (known) return fitKnownPanorama(ground, image, width, height, known.focal_ratio * width, known.cy_ratio * height)
+  const planarH = fitHomography(ground, image)
+  const planarModel: CalibrationModel | null = planarH
+    ? { kind: 'planar', H: planarH, width, height, errorPx: medianError(planarH, ground, image) }
+    : null
+
+  if (mode === 'planar' || width <= 0 || height <= 0) return planarModel
+
+  const isWideRatio = width >= 2.05 * height
+  if (mode === 'auto' && !isWideRatio && ground.length < 6) return planarModel
+
+  let bestPano: CalibrationModel | null = null
+  if (ground.length === 4) {
+    bestPano = fitPanoramicCandidate(ground, image, width, height, 0.58 * width, height / 2)
+  } else {
+    for (const alpha of [0.38, 0.46, 0.54, 0.65, 0.80, 1.0, 1.35]) {
+      for (const cyR of [0.35, 0.5, 0.65]) {
+        const cand = fitPanoramicCandidate(ground, image, width, height, alpha * width, cyR * height)
+        if (cand && (!bestPano || cand.errorPx < bestPano.errorPx)) {
+          bestPano = cand
+        }
+      }
+    }
+    if (bestPano && bestPano.focalPx && bestPano.cyPx !== undefined) {
+      let stepF = 0.05 * width
+      let stepY = 0.05 * height
+      for (let round = 0; round < 3; round++) {
+        for (const df of [-stepF, 0, stepF]) {
+          for (const dy of [-stepY, 0, stepY]) {
+            const cand = fitPanoramicCandidate(
+              ground, image, width, height,
+              (bestPano.focalPx ?? 0.58 * width) + df,
+              (bestPano.cyPx ?? height / 2) + dy,
+            )
+            if (cand && cand.errorPx < bestPano.errorPx) bestPano = cand
+          }
+        }
+        stepF *= 0.5
+        stepY *= 0.5
+      }
+    }
+  }
+
+  if (mode === 'panoramic') return bestPano ?? planarModel
+  if (!planarModel) return bestPano
+  if (!bestPano) return planarModel
+  if (isWideRatio && bestPano.errorPx <= planarModel.errorPx * 1.15) return bestPano
+  if (bestPano.errorPx < planarModel.errorPx * 0.85) return bestPano
+  return planarModel
+}
+
 /** Regroupe par instant ; ne garde que les instants valides (≥ 4, jamais 3 alignés). */
 export function validInstants(lms: Landmark[]): { valid: Landmark[]; problems: string[] } {
   const by = new Map<number, Landmark[]>()
@@ -185,7 +399,7 @@ export function validInstants(lms: Landmark[]): { valid: Landmark[]; problems: s
   for (const [t, group] of [...by.entries()].sort((a, b) => a[0] - b[0])) {
     const s = Math.round(t / 1000)
     if (group.length < 4) { problems.push(`${s} s : ${group.length} repère(s), il en faut 4.`); continue }
-    if (hasCollinearTriple(group.map((g) => g.ground)) || hasCollinearTriple(group.map((g) => g.image))) {
+    if (!hasValidNonCollinearQuad(group.map((g) => g.ground), group.map((g) => g.image))) {
       problems.push(`${s} s : trois repères sont alignés, change l’un d’eux.`)
       continue
     }
@@ -193,4 +407,50 @@ export function validInstants(lms: Landmark[]): { valid: Landmark[]; problems: s
   }
   if (valid.length > 64) problems.push('64 repères au plus : retire quelques instants.')
   return { valid: valid.slice(0, 64), problems }
+}
+
+/** Détermine si l'enregistrement vient d'une caméra fixe ou panoramique 180° (1 seule délimitation suffit). */
+export function isFixedWideCamera(params: {
+  captureProfile?: string | null
+  source?: string | null
+  width?: number
+  height?: number
+}): boolean {
+  if (params.captureProfile === 'fixed_wide' || params.captureProfile === 'multi_cam') return true
+  if (params.source === 'panoramic' || params.source === 'veo') return true
+  if (params.width && params.height && params.height > 0 && params.width >= 2.0 * params.height) return true
+  return false
+}
+
+/**
+ * Calcule automatiquement le polygone normalisé `[0, 1]` de l'aire de jeu à partir
+ * du modèle calibré (4+ repères), pour éviter à l'utilisateur de tracer le terrain 2 fois.
+ */
+export function deriveNormalizedPitchPolygon(
+  model: CalibrationModel,
+  venue: VenueGeometry,
+  width: number,
+  height: number,
+): Pt[] | null {
+  if (width <= 0 || height <= 0) return null
+  const basePoly: Pt[] = venue.pitch_polygon_m.length >= 3
+    ? venue.pitch_polygon_m
+    : [[0, 0], [venue.width_m, 0], [venue.width_m, venue.length_m], [0, venue.length_m]]
+  const steps = model.kind === 'panoramic' ? 6 : 1
+  const rawPts: Pt[] = []
+  for (let i = 0; i < basePoly.length; i++) {
+    const a = basePoly[i]
+    const b = basePoly[(i + 1) % basePoly.length]
+    const sub = subdivideSegment(a, b, steps)
+    // On évite de dupliquer le dernier sommet sauf s'il manque un segment.
+    for (let s = 0; s < sub.length - 1; s++) {
+      const px = projectCalibration(model, sub[s])
+      if (!px) continue
+      rawPts.push([
+        Math.round(Math.max(0, Math.min(1, px[0] / width)) * 1000) / 1000,
+        Math.round(Math.max(0, Math.min(1, px[1] / height)) * 1000) / 1000,
+      ])
+    }
+  }
+  return rawPts.length >= 4 ? rawPts : null
 }

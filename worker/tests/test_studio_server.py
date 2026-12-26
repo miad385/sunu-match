@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 import pytest
 
-from eav.studio.server import HOST, STATIC, StudioState, preview_segments, serve
+from eav.studio.server import HOST, STATIC, StudioState, preview_segments, serve, validate_studio_config
 
 VENUE = {"length_m": 105.5, "width_m": 67.5, "marking_template": "full_11",
          "pitch_polygon_m": [[33.75, 52.75], [67.5, 52.75], [67.5, 105.5], [33.75, 105.5]]}
@@ -96,6 +96,34 @@ def test_config_debloque_l_analyse(studio):
     assert err.value.code == 409
 
 
+def test_echec_d_ecriture_ne_bloque_pas_un_nouvel_essai(studio, monkeypatch):
+    state, base = studio
+    body = {"capture_profile": "fixed_wide", "venue": VENUE, "landmarks": []}
+
+    def disk_full(*_args):
+        raise OSError("disque indisponible")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("eav.studio.server.save_json", disk_full)
+        with pytest.raises(urllib.error.HTTPError) as err:
+            _post(base + "/api/config", body)
+        assert err.value.code == 500
+    assert state.phase == "setup" and not state.config_ready.is_set()
+    assert _post(base + "/api/config", body).status == 200
+
+
+def test_brouillon_retrouve_les_reperes_apres_redemarrage(studio):
+    state, base = studio
+    draft = {"step": 3, "landmarks": [{"name": "center", "frame": 0}, {"name": "center", "frame": 8}]}
+    assert _post(base + "/api/draft", draft).status == 200
+    restored = StudioState(state.out_dir, state.proxy, state.info, VENUE)
+    assert restored.draft == draft
+    assert json.loads(_get(base + "/api/setup").read())["draft"] == draft
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _get(base + "/brouillon.json")
+    assert err.value.code == 404
+
+
 def test_equipes_avant_et_apres_analyse(studio):
     state, base = studio
     with pytest.raises(urllib.error.HTTPError):
@@ -122,3 +150,118 @@ def test_apercu_projete_les_lignes():
 def test_fichiers_statiques_presents():
     for name in ("setup.html", "player.html", "rapport.html", "studio.css", "studio-common.js"):
         assert (STATIC / name).is_file(), name
+
+
+def test_preflight_controle_le_recalage_sur_courtes_fenetres(studio):
+    from eav.calibration import VenueMap, landmark_points
+
+    _, base = studio
+    names = landmark_points(VenueMap.from_json(VENUE))
+    pick = ["pitch_corner_1", "pitch_corner_2", "pitch_corner_3", "pitch_corner_4"]
+    lms = [{"frame": 0, "name": k, "image": [names[k][0] * 4, names[k][1] * 3], "ground": list(names[k])}
+           for k in pick]
+    res = json.loads(_post(base + "/api/preflight", {
+        "capture_profile": "fixed_wide", "venue": VENUE,
+        "calibration_mode": "manual", "landmarks": lms,
+    }).read())
+    assert res["anchors"] == 1 and len(res["windows"]) == 1
+    win = res["windows"][0]
+    assert win["frames"] >= 1 and win["calibrated"] <= win["frames"]
+
+    with pytest.raises(urllib.error.HTTPError) as err:
+        _post(base + "/api/preflight", {
+            "capture_profile": "fixed_wide", "venue": VENUE,
+            "calibration_mode": "indicative", "landmarks": [],
+        })
+    assert err.value.code == 400
+
+
+def test_apercu_bascule_en_homographie_si_poste_incompatible(studio):
+    """Un poste de caméra incohérent avec >= 4 repères bascule proprement
+    en homographie et retire le poste obsolète lors de la validation."""
+    from eav.calibration import VenueMap, landmark_points
+
+    state, _ = studio
+    names = landmark_points(VenueMap.from_json(VENUE))
+    pick = ["pitch_corner_1", "pitch_corner_2", "pitch_corner_3", "pitch_corner_4"]
+    lms = [{"frame": 0, "name": k, "image": [names[k][0] * 4, names[k][1] * 3], "ground": list(names[k])}
+           for k in pick]
+    venue_bad_spot = {**VENUE, "spot": {"x_m": 67.5, "y_m": 52.75, "height_m": 20.0}}
+    out = preview_segments(venue_bad_spot, lms, 1280, 720)
+    assert out["ok"] and out["used_homography"] is True and out["error_px"] < 1.0
+
+    state.info = {"width": 1280, "height": 720, "fps": 25.0, "duration_ms": 1000}
+    body = {
+        "capture_profile": "fixed_wide",
+        "venue": dict(venue_bad_spot),
+        "calibration_mode": "manual",
+        "landmarks": lms,
+    }
+    validate_studio_config(state, body)
+    assert "spot" not in body["venue"]
+
+
+def test_page_setup_contient_battement_status(studio):
+    """setup.html en mode bureau maintient la session active via /api/status."""
+    state, base = studio
+    state.desktop = True
+    state.home_url = "http://127.0.0.1:1/home"
+    html = _get(base + "/setup.html").read().decode("utf-8")
+    assert "/api/status" in html
+    assert "recalage par homographie" in html
+    assert 'value="panoramic"' in html
+
+
+def test_apercu_panoramique_subdivise_les_courbes_et_followcam(studio):
+    """Un aperçu panoramique renvoie des segments courbes subdivisés, et followcam lisse le cadre."""
+    from eav.calibration import VenueMap, landmark_points
+    from eav.studio.followcam import smooth_camera_centers
+
+    names = landmark_points(VenueMap.from_json(VENUE))
+    pick = ["pitch_corner_1", "pitch_corner_2", "pitch_corner_3", "pitch_corner_4"]
+    lms = [{"frame": 0, "name": k, "image": [names[k][0] * 12, names[k][1] * 3], "ground": list(names[k])}
+           for k in pick]
+    out = preview_segments(VENUE, lms, 2560, 720, capture_profile="panoramic")
+    assert out["ok"] and out["panoramic"] is True
+    assert len(out["segments"]) > 40  # segments subdivisés en courbes
+
+    tl = [{"f": i * 5, "ball": [200 + i * 20, 300, 210 + i * 20, 310]} for i in range(10)]
+    centers = smooth_camera_centers(tl, total_frames=50, src_w=2560, src_h=720, fps=25.0)
+    assert centers.shape == (50, 2)
+    assert centers[-1, 0] > centers[0, 0]
+
+    # Sur un trou d'occlusion de 1,5 s (frames 0..45) entre x=400 et x=460, le ballon reste ancré à ~400..460
+    gap_tl = [
+        {"f": 0, "ball": [395, 300, 405, 310], "boxes": [[1, 1800, 200, 1840, 300, "A"]]},
+        {"f": 38, "ball": [455, 300, 465, 310], "boxes": [[1, 1800, 200, 1840, 300, "A"]]},
+    ]
+    anchored = smooth_camera_centers(gap_tl, total_frames=50, src_w=2560, src_h=720, fps=25.0)
+    assert anchored[20, 0] < 700.0  # ne saute pas vers x=1800 malgré un joueur loin du ballon
+
+
+
+def test_pause_reprise_et_engine_runpod(studio):
+    """Pause / reprise bascule l'état et le moteur RunPod reste accepté sans lien externe."""
+    state, base = studio
+    state.phase = "analysing"
+
+    res = json.loads(_post(base + "/api/pause", {}).read())
+    assert res["ok"] and res["paused"] is True
+    assert not state.pause_event.is_set()
+    assert json.loads(_get(base + "/api/status").read())["paused"] is True
+
+    res2 = json.loads(_post(base + "/api/resume", {}).read())
+    assert res2["ok"] and res2["paused"] is False
+    assert state.pause_event.is_set()
+    assert json.loads(_get(base + "/api/status").read())["paused"] is False
+
+    body = {
+        "engine": "runpod",
+        "capture_profile": "fixed_wide",
+        "format": "11x11",
+        "venue": VENUE,
+        "calibration_mode": "indicative",
+        "landmarks": [],
+    }
+    validate_studio_config(state, body)
+    assert body["engine"] == "runpod"

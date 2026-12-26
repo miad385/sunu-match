@@ -8,7 +8,10 @@ if (!url || !key) {
   console.error('Configuration manquante : VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY')
 }
 
-export const supabase = createClient(url ?? '', key ?? '', {
+// Sans configuration (tests unitaires, CI), createClient('') lèverait une erreur dès
+// l'import et ferait tomber tout module qui dépend du client. Une adresse invalide
+// garde l'import sûr : les requêtes échouent proprement, l'écran affiche l'erreur.
+export const supabase = createClient(url || 'https://config-manquante.invalid', key || 'cle-absente', {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   global: { headers: { 'x-application-name': 'sunu-match' } },
 })

@@ -22,7 +22,7 @@ export function AfricaSection() {
           {t.africa.points.map((point, index) => {
             const Icon = ICONS[index] ?? MapPin;
             return (
-              <li key={point.title} data-reveal className="glass rounded-2xl p-5">
+              <li key={point.title} data-reveal className="panel-card rounded-2xl p-5">
                 <Icon className="size-5 text-gold" aria-hidden />
                 <h3 className="mt-3 text-base font-bold">{point.title}</h3>
                 <p className="mt-1 text-sm text-muted-foreground">{point.text}</p>
@@ -31,7 +31,7 @@ export function AfricaSection() {
           })}
         </ul>
       </div>
-      <div data-reveal className="overflow-hidden rounded-3xl border border-border lg:order-first">
+      <div data-reveal className="overflow-hidden rounded-3xl border border-border bg-surface lg:order-first">
         <img
           src={communityImg}
           alt={t.africa.alt}

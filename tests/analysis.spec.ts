@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  calibLabel, fmtTime, fmtValue, frameAt, parseMeta, parseSlice, sliceFile, sliceIndexFor, statsAt, teamColor,
+  calibLabel, fmtPercent, fmtTime, fmtValue, frameAt, interpolateTimelineRow, matchPossession, metaCoverage, parseMeta, parseSlice, possessionAt, sliceFile, sliceIndexFor, statsAt, teamColor,
   type AnalysisEvent, type PossessionSegment,
 } from '../src/lib/analysis'
+import { publishedBall2D } from '../src/lib/analysisRefine'
+import { observedHeatmaps } from '../src/lib/pitchDraw'
 
 // PARITÉ (D-38) : la plateforme et le Studio local doivent calculer exactement
 // la même chose. On charge le JS du Studio tel qu'il est servi, et on compare.
@@ -50,10 +52,64 @@ describe('parité plateforme / Studio local', () => {
       expect(teamColor(label)).toBe(studio.teamColor(label))
     }
     for (const m of ['landmarks', 'lines', 'spot', null, 'autre']) expect(calibLabel(m)).toBe(studio.calibLabel(m))
+    for (const v of [0, 0.0003, 0.3129, 1]) expect(fmtPercent(v)).toBe(studio.fmtPercent(v))
+    const meta = parseMeta({
+      schema: 1,
+      meta: { width: 1280, height: 720, fps: 25, length_m: 105, width_m: 68 },
+      quality: { calibrated_rate: 0.75, ball_visibility: 0.5, ball_ground_rate: 0.35, notes: [] },
+      timeline: { slice_ms: 60_000, hz: 5, files: [], first_ms: 0, last_ms: 0 },
+    })
+    expect(meta).not.toBeNull()
+    expect(metaCoverage(meta!)).toMatchObject({ groundMetrics: true, ballMetrics: false })
   })
 })
 
 describe('fichiers web (worker → fiche du match)', () => {
+  it('neutralise une répartition calculée sur 13,6 % du match et partage le seuil de 40 %', () => {
+    const segments: PossessionSegment[] = [
+      { start_ms: 0, end_ms: 386_000, side: 'A' },
+      { start_ms: 400_000, end_ms: 823_800, side: 'B' },
+    ]
+    const result = possessionAt(segments, 0, 5_967_000)
+    expect(result.share).toEqual({ A: null, B: null })
+    expect(result.coverage).toBeCloseTo(0.136, 3)
+    expect(possessionAt([{ start_ms: 0, end_ms: 600, side: 'A' }], 200, 1200))
+      .toEqual({ share: { A: 100, B: 0 }, coverage: 0.4 })
+  })
+
+  it('écarte les anciens pourcentages du résumé et de la carte de partage', () => {
+    const meta = parseMeta({
+      schema: 1, meta: { width: 1920, height: 1080 }, quality: { calibrated_rate: 0.77 },
+      timeline: { slice_ms: 60_000, files: [], first_ms: 0, last_ms: 10_000 },
+      team_stats: { A: { possession: 47.7, possession_confidence: 0.9 }, B: { possession: 52.3 } },
+      possession: [{ start_ms: 0, end_ms: 1400, side: 'A' }],
+    })!
+    expect(matchPossession(meta)).toEqual({ share: { A: null, B: null }, coverage: 0.14 })
+    expect(matchPossession(meta, 2000)).toEqual({ share: { A: 100, B: 0 }, coverage: 0.7 })
+    expect(matchPossession({ ...meta, quality: { ...meta.quality, calibrated_rate: 0.5 } }, 2000).share)
+      .toEqual({ A: null, B: null })
+  })
+
+  it('conserve la provenance du ballon et exclut les projections hors terrain de la chaleur', () => {
+    expect(publishedBall2D({ t: 0, c: 1, om: [5, 5] })?.estimated).toBe(true)
+    expect(publishedBall2D({ t: 0, c: 1, om: [5, 5], o: [3, 3, 5, 5] })?.estimated).toBe(false)
+    expect(publishedBall2D({ t: 0, c: 1, om: [5, 5], o: [3, 3, 5, 5], oa: 1 })?.estimated).toBe(true)
+    expect(publishedBall2D({ t: 0, c: 0, om: [5, 5] })).toBeNull()
+    const meta = parseMeta({
+      schema: 1, meta: { width: 1280, height: 720, fps: 25, length_m: 50, width_m: 30 }, quality: {},
+      timeline: { slice_ms: 60_000, files: [] },
+      teams: { 1: { team: 'A', role: 'player' }, 2: { team: 'A', role: 'player' }, 3: { team: 'B', role: 'referee' }, 4: { team: 'B', role: 'player' } },
+    })!
+    const grid = observedHeatmaps(meta, [
+      { t: 0, c: 1, b: [[1, 10, 10, 22, 36, 'A'], [2, 11, 10, 23, 36, 'A'], [3, 30, 10, 40, 40, 'B'], [4, 40, 10, 50, 40, 'B']],
+        p: { 1: [5, 5], 2: [5, 5], 3: [15, 15], 4: [31, 31] } },
+      { t: 200, c: 1, b: [[1, 10, 10, 22, 36, 'A']], p: { 1: [25, 15] } },
+      { t: 400, c: 0, b: [[4, 40, 10, 50, 40, 'B']], p: { 4: [20, 20] } },
+    ])
+    expect(grid.A?.flat().filter(Boolean)).toEqual([1, 1])
+    expect(grid.B).toBeNull()
+  })
+
   it('tranches de 60 s', () => {
     expect(sliceIndexFor(59_999, 60_000)).toBe(0)
     expect(sliceIndexFor(60_000, 60_000)).toBe(1)
@@ -78,5 +134,31 @@ describe('fichiers web (worker → fiche du match)', () => {
   it('tranche abîmée : liste vide', () => {
     expect(parseSlice('x')).toEqual([])
     expect(parseSlice({ frames: [{ t: 1, c: 1 }, { nope: true }] })).toEqual([{ t: 1, c: 1 }])
+  })
+
+  it('interpole boîtes joueurs, ballon et positions 2D entre deux frames', () => {
+    const rows = [
+      {
+        t: 0,
+        c: 1 as const,
+        b: [[7, 100, 200, 120, 240, 'A'] as [number, number, number, number, number, string]],
+        o: [300, 400, 320, 420] as [number, number, number, number],
+        p: { '7': [10, 20] as [number, number] },
+        om: [30, 15] as [number, number],
+      },
+      {
+        t: 200,
+        c: 1 as const,
+        b: [[7, 140, 220, 160, 260, 'A'] as [number, number, number, number, number, string]],
+        o: [340, 440, 360, 460] as [number, number, number, number],
+        p: { '7': [14, 24] as [number, number] },
+        om: [34, 19] as [number, number],
+      },
+    ]
+    const mid = interpolateTimelineRow(rows, 100)
+    expect(mid?.b?.[0]).toEqual([7, 120, 210, 140, 250, 'A'])
+    expect(mid?.o).toEqual([320, 420, 340, 440])
+    expect(mid?.p?.['7']).toEqual([12, 22])
+    expect(mid?.om).toEqual([32, 17])
   })
 })

@@ -196,14 +196,14 @@ class MovementStats:
 def movement_stats(
     points_m: np.ndarray,
     dt: float,
-    max_speed_ms: float = 11.0,
+    max_speed_ms: float = 10.2,
     sprint_threshold_ms: float = 5.5,
 ) -> MovementStats:
     """Distance, vitesse de pointe et sprints, avec rejet des aberrations.
 
     Un joueur amateur ne court pas à 45 km/h : tout déplacement impliquant plus
-    de `max_speed_ms` est une erreur de suivi, pas une performance. On l'écarte
-    du cumul et on baisse la confiance en conséquence.
+    de `max_speed_ms` est une erreur de suivi, pas une performance. On lisse la
+    vitesse instantanée sur ~0,6 s pour éviter les pics sur une seule image.
     """
     pts = np.asarray(points_m, dtype=np.float64).reshape(-1, 2)
     if len(pts) < 2:
@@ -216,7 +216,16 @@ def movement_stats(
     rejected = int(np.sum(np.isfinite(speed) & ~valid))
 
     distance = float(np.sum(step[valid]))
-    top = float(np.max(speed[valid])) if np.any(valid) else 0.0
+    valid_speeds = speed[valid]
+    if len(valid_speeds):
+        win = max(1, min(len(valid_speeds), round(0.6 / max(1e-3, dt))))
+        if win > 1:
+            kernel = np.ones(win, dtype=np.float64) / win
+            top = float(np.max(np.convolve(valid_speeds, kernel, mode="valid")))
+        else:
+            top = float(np.max(valid_speeds))
+    else:
+        top = 0.0
 
     # Un sprint : au moins 1 seconde consécutive au-dessus du seuil.
     min_len = max(1, round(1.0 / dt))

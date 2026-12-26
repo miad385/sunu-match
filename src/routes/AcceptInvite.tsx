@@ -27,13 +27,13 @@ export default function AcceptInvite() {
     })()
   }, [session, loading, token])
 
-  if (loading) return <p className="text-white/50">Chargement…</p>
+  if (loading) return <p className="text-ink/50">Chargement…</p>
 
   if (!session) {
     return (
       <div className="card space-y-3">
         <h1 className="text-xl font-bold">Tu as été invité·e</h1>
-        <p className="text-sm text-white/60">
+        <p className="text-sm text-ink/60">
           Connecte-toi d'abord : l'invitation sera acceptée juste après.
         </p>
         <Link to={`/login?next=/inviter/${token}`} className="btn-primary w-full">
@@ -43,7 +43,7 @@ export default function AcceptInvite() {
     )
   }
 
-  if (state === 'pending') return <p className="text-white/50">Vérification de l'invitation…</p>
+  if (state === 'pending') return <p className="text-ink/50">Vérification de l'invitation…</p>
 
   if (state === 'error') {
     return (
@@ -58,7 +58,7 @@ export default function AcceptInvite() {
   return (
     <div className="card space-y-3">
       <h1 className="text-xl font-bold text-pitch">Bienvenue !</h1>
-      <p className="text-sm text-white/70">
+      <p className="text-sm text-ink/70">
         Tu as rejoint l'espace <strong>{granted?.scope_type}</strong> avec le rôle{' '}
         <strong>{granted?.role}</strong>.
       </p>

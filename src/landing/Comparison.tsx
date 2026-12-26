@@ -12,10 +12,10 @@ export function Comparison() {
   useReveal(root);
 
   return (
-    <section ref={root} aria-labelledby="compare-title" className="border-y border-border bg-surface/50">
+    <section ref={root} aria-labelledby="compare-title" className="border-y border-border bg-surface">
       <div className="shell py-20 lg:py-28">
         <SectionHeading id="compare-title" eyebrow={t.compare.eyebrow} title={t.compare.title} />
-        <div data-reveal className="glass mt-10 overflow-hidden rounded-3xl">
+        <div data-reveal className="panel-card mt-10 overflow-hidden rounded-3xl">
           <table className="w-full table-fixed text-left text-sm">
             <caption className="sr-only">{t.compare.caption}</caption>
             <thead>

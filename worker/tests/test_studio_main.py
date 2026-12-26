@@ -230,3 +230,51 @@ def test_tuiles_source_et_echelle_de_l_apercu(tmp_path: Path) -> None:
     assert any(d.cls == "ball" and d.x1 == 93.5 and d.y1 == 56.5 for d in found)
     same_box = [Detection(0, "ball", 0.9, 1, 1, 10, 10), Detection(0, "ball", 0.6, 2, 1, 10, 10)]
     assert suppress_overlaps(same_box) == same_box[:1]
+
+
+def test_tuiles_adaptatives_ballon_uniquement_si_absent(tmp_path: Path) -> None:
+    """Si les joueurs font 30-85 px et le ballon manque en plein cadre, les tuiles
+    ne tournent que pour le chercher ; s'il est déjà trouvé, aucun tuilage inutile."""
+    from eav.detect import Detection, SourceDetector
+
+    source = tmp_path / "source.mp4"
+    writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*"mp4v"), 20, (320, 180))
+    for _ in range(3):
+        writer.write(np.zeros((180, 320, 3), dtype=np.uint8))
+    writer.release()
+
+    class AdaptiveFake:
+        def __init__(self, emit_ball_on_full: bool) -> None:
+            self.emit_ball_on_full = emit_ball_on_full
+            self.shapes: list[tuple[int, int]] = []
+
+        def infer_batch(self, frames, indices):
+            shape = frames[0].shape[:2]
+            self.shapes.append(shape)
+            if shape == (180, 320):
+                out = [Detection(indices[0], "player", 0.9, 10, 10, 30, 55)]  # hauteur 45 px
+                if self.emit_ball_on_full:
+                    out.append(Detection(indices[0], "ball", 0.8, 50, 50, 56, 56))
+                return out
+            return [Detection(indices[0], "ball", 0.7, 20, 20, 26, 26)]
+
+    # Ballon déjà trouvé en plein cadre -> 1 passe seulement.
+    m1 = AdaptiveFake(emit_ball_on_full=True)
+    d1 = SourceDetector(m1, source, 20)
+    try:
+        found1 = d1.infer_batch([np.zeros((90, 160, 3), dtype=np.uint8)], [0])
+    finally:
+        d1.close()
+    assert m1.shapes == [(180, 320)]
+    assert any(d.cls == "ball" for d in found1)
+
+    # Ballon manquant en plein cadre -> 4 tuiles, seul le ballon est ajouté.
+    m2 = AdaptiveFake(emit_ball_on_full=False)
+    d2 = SourceDetector(m2, source, 20)
+    try:
+        found2 = d2.infer_batch([np.zeros((90, 160, 3), dtype=np.uint8)], [0])
+    finally:
+        d2.close()
+    assert len(m2.shapes) == 5
+    assert sum(1 for d in found2 if d.cls == "player") == 1
+    assert any(d.cls == "ball" for d in found2)

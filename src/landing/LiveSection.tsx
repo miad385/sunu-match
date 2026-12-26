@@ -5,7 +5,6 @@ import liveImg from "./assets/live.webp";
 import { useI18n } from "./i18n";
 
 import { useReveal } from "./gsap";
-import { LiveBadge } from "./parts";
 
 export function LiveSection() {
   const { t } = useI18n();
@@ -13,9 +12,9 @@ export function LiveSection() {
   useReveal(root);
 
   return (
-    <section ref={root} aria-labelledby="live-title" className="border-y border-border bg-surface/50">
+    <section ref={root} aria-labelledby="live-title" className="border-y border-border bg-surface">
       <div className="shell grid gap-10 py-20 lg:grid-cols-2 lg:items-center lg:py-28">
-        <div data-reveal className="relative overflow-hidden rounded-3xl border border-border">
+        <div data-reveal className="relative overflow-hidden rounded-3xl border border-border bg-slate-950">
           <img
             src={liveImg}
             alt={t.live.alt}
@@ -27,7 +26,10 @@ export function LiveSection() {
         </div>
         <div data-reveal>
           <div className="flex flex-wrap items-center gap-3">
-            <LiveBadge>{t.live.live}</LiveBadge>
+            <span className="inline-flex items-center gap-2 rounded-full border border-red-300 bg-red-50 px-3 py-1 text-xs font-bold tracking-wider text-red-700">
+              <span className="live-dot size-2 text-live" aria-hidden />
+              {t.live.live}
+            </span>
             <span className="rounded-full border border-gold/50 px-3 py-1 text-xs font-semibold text-gold">
               {t.live.badge}
             </span>

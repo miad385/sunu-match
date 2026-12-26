@@ -138,10 +138,10 @@ export function lateralMatchSide(lateral: NormPoint[], farLine: NormPoint[]): 'l
 
 /** Libellés de la question « Comment as-tu filmé ? » (un geste, facultatif). */
 export const CAPTURE_PROFILE_CHOICES: { value: CaptureProfile; label: string }[] = [
-  { value: 'fixed_wide', label: 'Trépied ou plan large' },
+  { value: 'fixed_wide', label: 'Trépied ou plan large (1 téléphone · TV 100 %)' },
   { value: 'handheld', label: 'À la main, je suis le jeu' },
   { value: 'closed', label: 'Terrain fermé (city, futsal)' },
-  { value: 'multi_cam', label: 'Plusieurs caméras ou montage' },
+  { value: 'multi_cam', label: '2–3 téléphones SUNU Sync / panoramique (TV + 2D)' },
   { value: 'unknown', label: 'Je ne sais pas' },
 ]
 

@@ -12,8 +12,11 @@ from __future__ import annotations
 import json
 import math
 import subprocess
+import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Timer
 
 import numpy as np
 
@@ -107,15 +110,50 @@ def concat_segments(segments: list[str | Path], out_path: str | Path) -> Path:
     return out_path
 
 
-def make_proxy(src: str | Path, out_path: str | Path, height: int = 720, fps: float = 25.0) -> Path:
+def _encode_with_progress(cmd: list[str], duration_s: float, on_progress: Callable[[float], None]) -> None:
+    """Relaye le temps de sortie de FFmpeg et arrête le processus sur interruption."""
+    with tempfile.TemporaryFile() as errors, subprocess.Popen(
+        [*cmd[:1], "-nostdin", "-progress", "pipe:1", *cmd[1:]],
+        stdout=subprocess.PIPE, stderr=errors, text=True,
+    ) as process:
+        assert process.stdout is not None
+        watchdog = Timer(3600, process.kill)
+        watchdog.start()
+        try:
+            for line in process.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.isdigit():
+                    on_progress(min(0.99, int(value) / 1_000_000 / duration_s))
+            if process.wait() != 0:
+                errors.seek(0)
+                raise FfmpegError("Échec de l’encodage : " + errors.read()[-800:].decode(errors="replace"))
+        except BaseException:
+            if process.poll() is None:
+                process.kill()
+            raise
+        finally:
+            watchdog.cancel()
+
+
+def make_proxy(src: str | Path, out_path: str | Path, height: int = 720, fps: float = 25.0,
+               *, duration_s: float = 0, on_progress: Callable[[float], None] | None = None) -> Path:
     """Proxy d'analyse : c'est sur lui que tourne toute la vision, jamais sur le master."""
     out_path = Path(out_path)
-    _run([
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
-        "-vf", f"scale=-2:{height}:flags=bicubic,fps={fps}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
-        "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", str(out_path),
-    ])
+    partial = out_path.with_stem(out_path.stem + ".partial")
+    try:
+        command = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+            "-vf", f"scale=-2:{height}:flags=bicubic,fps={fps}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+            "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", str(partial),
+        ]
+        if on_progress and duration_s > 0:
+            _encode_with_progress(command, duration_s, on_progress)
+        else:
+            _run(command)
+        partial.replace(out_path)
+    finally:
+        partial.unlink(missing_ok=True)
     return out_path
 
 

@@ -189,3 +189,13 @@ def test_bytetrack_survit_a_une_occultation_courte() -> None:
     tracks = track_detections_bytetrack(dets, frame_rate=10.0)
     assert len(tracks) == 1
     assert tracks[0].frames[0] <= 1 and tracks[0].frames[-1] == 39
+
+
+@pytest.mark.infer
+def test_bytetrack_conserve_le_tampon_en_secondes_a_5_images_par_seconde() -> None:
+    """Une occultation statique de 1,2 s reste dans le tampon de deux secondes."""
+    detections = [Detection(frame, "player", 0.9, 10, 40, 50, 120)
+                  for frame in range(24) if not 8 <= frame < 14]
+    tracks = track_detections_bytetrack(detections, frame_rate=5.0)
+    assert len(tracks) == 1
+    assert tracks[0].frames[0] <= 1 and tracks[0].frames[-1] == 23
