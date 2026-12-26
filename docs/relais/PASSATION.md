@@ -1,5 +1,11 @@
 # PASSATION — le bâton du relais
 
+## 26/12/2026 (13 h) — Lot A : Assistant Nouveau Match sans doublon & Carte Satellite Plein Écran mobile (Antigravity, `main` uniquement)
+
+- **`NewMatch.tsx` & `VenueSelect.tsx`** : suppression des doublons (matériel en double, option obsolète `veo`, double saisie terrain). Parcours strict en 3 étapes : **1. Équipes & Horaires** → **2. Terrain & Format** (sélection visuelle du complexe/zone en premier avec héritage automatique `L × W`, surface et marquage repliés en réglage manuel) → **3. Captation & Visibilité**.
+- **`SatellitePitchPicker.tsx`** : mode **Plein écran (`100dvh`)** mobile & PC, zoom jusqu’à `20`, pinch-to-zoom 2 doigts, glisser fluide même en mode *Placer*, poignées jaunes ajustables au doigt/souris et bouton *Valider*.
+- **Gel respecté** : poussé **uniquement sur `main`** (`sunu-match.netlify.app`), zéro modification dans `worker/` ni sur `codex/alpha-terrain` (image GPU RunPod `08c8c14` intacte).
+
 ## 26/12/2026 (après-midi) — Contrôle avant le match SN Boys / DSC (Claude)
 
 - **Vérifié** : image RunPod construite et active sur `08c8c14` (26/12, 11 h 00 UTC), aucune tâche en attente ; Netlify production sur `08c8c14` ; migrations 0040–0043 présentes ; `dispatch-runpod` v18 inchangée. Web : 220 tests passés.

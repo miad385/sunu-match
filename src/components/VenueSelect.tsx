@@ -163,7 +163,7 @@ export function VenueSelect({
           }`}
         >
           <span className="font-semibold">Sans complexe cartographié</span>
-          <span className="mt-0.5 text-[11px] opacity-75">Utiliser uniquement les dimensions saisies au-dessus</span>
+          <span className="mt-0.5 text-[11px] opacity-75">Saisir les dimensions manuellement ci-dessous</span>
         </button>
       </div>
 

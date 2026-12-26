@@ -3,13 +3,13 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
 import { VenueSelect, type MatchMap, type SelectedPitchMeta } from '../components/VenueSelect'
 import { draftError, newDraft, readDraft, saveDraft, syncDraft, type DraftPlayer, type FieldDraft, type DraftTeam } from '../lib/fieldDraft'
-import { FORMAT_PRESETS, MARKINGS, SURFACES, presetFor } from '../lib/formats'
+import { FORMAT_PRESETS, MARKINGS, SURFACES } from '../lib/formats'
 import { useApp } from '../store'
 import { loadMatchPresets, normalizeHexColor, type MatchPresetsBundle } from '../services/clubScoutService'
 import { createExternalOpponent } from '../services/groupTeamService'
 import { defaultCheckinFromKickoff, loadTeamRosterForMatch, type TeamRosterMember } from '../services/matchScheduleService'
 
-const stages = ['Équipes & Matériel', 'Terrain', 'Finalisation'] as const
+const stages = ['Équipes & Horaires', 'Terrain & Format', 'Captation'] as const
 
 const HARDWARE_PRESETS: {
   id: string
@@ -228,32 +228,6 @@ export default function NewMatch() {
       </nav>
 
       {step === 0 && <div className="space-y-4">
-        <section className="card space-y-3" aria-label="Choix rapide du matériel">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">Comment vas-tu filmer ou importer ?</h2>
-            <span className="rounded-full bg-pitch/15 px-2.5 py-0.5 text-xs font-medium text-pitch">R2 · jusqu’à 5 Go</span>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {HARDWARE_PRESETS.map((preset) => {
-              const currentPhones = draft.phones ?? (draft.camera === 'multi_cam' || draft.source === 'panoramic' ? 2 : 1)
-              const active = draft.source === preset.source && draft.camera === preset.camera && currentPhones === preset.phones
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => patch({ source: preset.source, position: preset.position, camera: preset.camera, phones: preset.phones })}
-                  className={`rounded-xl border p-3 text-left transition ${
-                    active ? 'border-pitch bg-pitch/15 text-ink' : 'border-line bg-night/50 text-ink/75 hover:border-ink/30'
-                  }`}
-                >
-                  <div className="text-sm font-semibold">{preset.label}</div>
-                  <div className="mt-0.5 text-xs text-ink/55">{preset.detail}</div>
-                </button>
-              )
-            })}
-          </div>
-        </section>
-
         <section className="card space-y-4" aria-labelledby="teams-title">
           <h2 className="font-semibold" id="teams-title">Équipes et composition</h2>
           {(presets.orgs.length > 0 || presets.teams.length > 0 || presets.competitions.length > 0) && (
@@ -622,90 +596,211 @@ export default function NewMatch() {
       </div>}
 
       {step === 1 && <div className="space-y-4">
-        <section className="card grid grid-cols-2 gap-3" aria-labelledby="pitch-title">
-          <h2 className="col-span-2 font-semibold" id="pitch-title">Format et terrain</h2>
-          <label className="label col-span-2">Format
-            <select className="input mt-1" value={draft.format} onChange={(e) => {
-              const p = presetFor(e.target.value as FieldDraft['format'])
-              patch({format: p.format, length: p.length_m, width: p.width_m, minutes: p.halfMinutes, marking: p.marking, estimated: true})
-            }}>{FORMAT_PRESETS.map((p) => <option key={p.format} value={p.format}>{p.label}</option>)}</select>
-          </label>
-          <label className="label">Longueur (m)
-            <input className="input mt-1" type="number" min="10" max="130" step="0.1" value={draft.length}
-              onChange={(e) => patch({length: Number(e.target.value)})} />
-          </label>
-          <label className="label">Largeur (m)
-            <input className="input mt-1" type="number" min="5" max="100" step="0.1" value={draft.width}
-              onChange={(e) => patch({width: Number(e.target.value)})} />
-          </label>
-          <label className="col-span-2 flex items-center gap-2 text-sm text-ink/75">
-            <input type="checkbox" checked={draft.estimated} onChange={(e) => patch({estimated: e.target.checked})} /> Dimensions estimées
-          </label>
-          <label className="label">Surface
-            <select className="input mt-1" value={draft.surface}
-              onChange={(e) => patch({surface: e.target.value as FieldDraft['surface']})}>
-              {SURFACES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-            </select>
-          </label>
-          <label className="label">Marquage
-            <select className="input mt-1" value={draft.marking}
-              onChange={(e) => patch({marking: e.target.value as FieldDraft['marking']})}>
-              {MARKINGS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
-          </label>
-          <label className="label">Périodes
-            <select className="input mt-1" value={draft.halves} onChange={(e) => patch({halves: Number(e.target.value)})}>
-              {[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}
-            </select>
-          </label>
-          <label className="label">Minutes par période
-            <input className="input mt-1" type="number" min="1" max="60" value={draft.minutes}
-              onChange={(e) => patch({minutes: Number(e.target.value)})} />
-          </label>
+        {online && (
+          <VenueSelect
+            value={draft.map}
+            change={changeMap}
+            onPitchMeta={applyPitchMeta}
+            userId={owner ?? undefined}
+            initialVenue={params.get('complexe')}
+          />
+        )}
+
+        <section className="card space-y-4" aria-labelledby="pitch-title">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold" id="pitch-title">Format et durée du match</h2>
+            {draft.map.venue_id && (
+              <span className="rounded-full bg-pitch/15 px-2.5 py-0.5 text-xs font-medium text-pitch">
+                Dimensions du terrain appliquées : {draft.length} × {draft.width} m
+              </span>
+            )}
+          </div>
+
+          <div>
+            <p className="label mb-1.5">Format de jeu</p>
+            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+              {FORMAT_PRESETS.map((p) => {
+                const active = draft.format === p.format
+                return (
+                  <button
+                    key={p.format}
+                    type="button"
+                    onClick={() => {
+                      if (draft.map.venue_id) {
+                        // Conserve les dimensions exactes du terrain déjà sélectionné
+                        patch({ format: p.format, minutes: p.halfMinutes })
+                      } else {
+                        patch({ format: p.format, length: p.length_m, width: p.width_m, minutes: p.halfMinutes, marking: p.marking, estimated: true })
+                      }
+                    }}
+                    className={`rounded-xl border px-2 py-2 text-xs font-semibold transition ${
+                      active ? 'border-pitch bg-pitch text-white' : 'border-line bg-night/50 text-ink/80 hover:border-pitch/50'
+                    }`}
+                  >
+                    {p.format.replace('v', 'c')}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="label">Périodes
+              <select className="input mt-1" value={draft.halves} onChange={(e) => patch({ halves: Number(e.target.value) })}>
+                {[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}
+              </select>
+            </label>
+            <label className="label">Minutes par période
+              <input className="input mt-1" type="number" min="1" max="60" value={draft.minutes}
+                onChange={(e) => patch({ minutes: Number(e.target.value) })} />
+            </label>
+          </div>
+
+          {draft.map.venue_id ? (
+            <details className="rounded-xl border border-line bg-night/40 p-3">
+              <summary className="cursor-pointer text-xs font-semibold text-ink/75">
+                Ajuster manuellement les dimensions, la surface ou le marquage ({draft.length} × {draft.width} m)
+              </summary>
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <label className="label">Longueur (m)
+                  <input className="input mt-1" type="number" min="10" max="130" step="0.1" value={draft.length}
+                    onChange={(e) => patch({ length: Number(e.target.value), estimated: false })} />
+                </label>
+                <label className="label">Largeur (m)
+                  <input className="input mt-1" type="number" min="5" max="100" step="0.1" value={draft.width}
+                    onChange={(e) => patch({ width: Number(e.target.value), estimated: false })} />
+                </label>
+                <label className="label">Surface
+                  <select className="input mt-1" value={draft.surface}
+                    onChange={(e) => patch({ surface: e.target.value as FieldDraft['surface'] })}>
+                    {SURFACES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  </select>
+                </label>
+                <label className="label">Marquage
+                  <select className="input mt-1" value={draft.marking}
+                    onChange={(e) => patch({ marking: e.target.value as FieldDraft['marking'] })}>
+                    {MARKINGS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                  </select>
+                </label>
+              </div>
+            </details>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 border-t border-line/60 pt-3">
+              <label className="label">Longueur (m)
+                <input className="input mt-1" type="number" min="10" max="130" step="0.1" value={draft.length}
+                  onChange={(e) => patch({ length: Number(e.target.value) })} />
+              </label>
+              <label className="label">Largeur (m)
+                <input className="input mt-1" type="number" min="5" max="100" step="0.1" value={draft.width}
+                  onChange={(e) => patch({ width: Number(e.target.value) })} />
+              </label>
+              <label className="col-span-2 flex items-center gap-2 text-xs text-ink/75">
+                <input type="checkbox" checked={draft.estimated} onChange={(e) => patch({ estimated: e.target.checked })} /> Dimensions estimées
+              </label>
+              <label className="label">Surface
+                <select className="input mt-1" value={draft.surface}
+                  onChange={(e) => patch({ surface: e.target.value as FieldDraft['surface'] })}>
+                  {SURFACES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
+              </label>
+              <label className="label">Marquage
+                <select className="input mt-1" value={draft.marking}
+                  onChange={(e) => patch({ marking: e.target.value as FieldDraft['marking'] })}>
+                  {MARKINGS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
         </section>
-        {online && <VenueSelect value={draft.map} change={changeMap} onPitchMeta={applyPitchMeta} userId={owner ?? undefined} initialVenue={params.get('complexe')} />}
       </div>}
 
-      {step === 2 && <section className="card space-y-3" aria-labelledby="capture-title">
-        <h2 id="capture-title" className="font-semibold">Préparer la captation</h2>
-        <label className="label">Matériel
-          <select className="input mt-1" value={draft.source} onChange={(e) => patch({source: e.target.value as FieldDraft['source']})}>
-            <option value="phone_upload">Téléphone</option>
-            <option value="action_cam">Caméra d’action</option>
-            <option value="panoramic">Caméra tactique ou panoramique</option>
-            <option value="veo">Caméra tactique 180° / grand angle</option>
-            <option value="drone">Drone</option>
-            <option value="screen_capture">Autre fichier vidéo</option>
-          </select>
-        </label>
-        <label className="label">Position de la caméra
-          <select className="input mt-1" value={draft.position} onChange={(e) => patch({position: e.target.value as FieldDraft['position']})}>
-            <option value="unknown">À préciser</option>
-            <option value="sideline_center">Milieu de la touche</option>
-            <option value="sideline_offset">Le long de la touche</option>
-            <option value="elevated">En hauteur</option>
-            <option value="behind_goal">Derrière le but</option>
-            <option value="corner">Au coin du terrain</option>
-            <option value="handheld">À la main</option>
-          </select>
-        </label>
-        <label className="label">Cadrage
-          <select className="input mt-1" value={draft.camera} onChange={(e) => patch({camera: e.target.value as FieldDraft['camera']})}>
-            <option value="unknown">À préciser après la vidéo</option>
-            <option value="fixed_wide">Plan fixe large</option>
-            <option value="handheld">Caméra mobile ou à la main</option>
-            <option value="closed">Terrain fermé</option>
-            <option value="multi_cam">Plusieurs caméras</option>
-          </select>
-        </label>
-        <label className="label">Visibilité du match
-          <select className="input mt-1" value={draft.visibility} onChange={(e) => patch({visibility: e.target.value as FieldDraft['visibility']})}>
-            <option value="private">Privé</option><option value="link">Par lien</option><option value="public">Public</option>
-          </select>
-        </label>
-        {draft.visibility !== 'private' && <p className="text-sm text-ink/65">Vérifie les autorisations de captation et de partage avant de rendre le match accessible.</p>}
-        <p className="text-sm text-ink/65">{draft.teams[0].label} – {draft.teams[1].label} · {draft.format} · {draft.halves} × {draft.minutes} min.</p>
-        <p className="text-sm text-ink/65">Après création, tu pourras filmer ou importer. Les repères se placent sur un aperçu réel de la vidéo.</p>
+      {step === 2 && <section className="card space-y-4" aria-labelledby="capture-title">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="capture-title" className="font-semibold">Comment vas-tu filmer ou importer ?</h2>
+          <span className="rounded-full bg-pitch/15 px-2.5 py-0.5 text-xs font-medium text-pitch">R2 · jusqu’à 5 Go</span>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {HARDWARE_PRESETS.map((preset) => {
+            const currentPhones = draft.phones ?? (draft.camera === 'multi_cam' || draft.source === 'panoramic' ? 2 : 1)
+            const active = draft.source === preset.source && draft.camera === preset.camera && currentPhones === preset.phones
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => patch({ source: preset.source, position: preset.position, camera: preset.camera, phones: preset.phones })}
+                className={`rounded-xl border p-3 text-left transition ${
+                  active ? 'border-pitch bg-pitch/15 text-ink ring-1 ring-pitch' : 'border-line bg-night/50 text-ink/75 hover:border-ink/30'
+                }`}
+              >
+                <div className="text-sm font-semibold">{preset.label}</div>
+                <div className="mt-0.5 text-xs text-ink/55">{preset.detail}</div>
+              </button>
+            )
+          })}
+        </div>
+
+        <div>
+          <p className="label mb-1.5">Visibilité du match</p>
+          <div className="grid grid-cols-3 gap-2">
+            {([
+              ['private', 'Privé'],
+              ['link', 'Par lien'],
+              ['public', 'Public'],
+            ] as const).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => patch({ visibility: v })}
+                className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  draft.visibility === v ? 'border-pitch bg-pitch text-white' : 'border-line bg-night/50 text-ink/75'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {draft.visibility !== 'private' && (
+            <p className="mt-1.5 text-xs text-ink/65">Vérifie les autorisations de captation et de partage avant de rendre le match accessible.</p>
+          )}
+        </div>
+
+        <details className="rounded-xl border border-line bg-night/40 p-3">
+          <summary className="cursor-pointer text-xs font-semibold text-ink/70">
+            Réglages caméra avancés (facultatif)
+          </summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="label">Position de la caméra
+              <select className="input mt-1" value={draft.position} onChange={(e) => patch({ position: e.target.value as FieldDraft['position'] })}>
+                <option value="unknown">À préciser</option>
+                <option value="sideline_center">Milieu de la touche</option>
+                <option value="sideline_offset">Le long de la touche</option>
+                <option value="elevated">En hauteur</option>
+                <option value="behind_goal">Derrière le but</option>
+                <option value="corner">Au coin du terrain</option>
+                <option value="handheld">À la main</option>
+              </select>
+            </label>
+            <label className="label">Cadrage
+              <select className="input mt-1" value={draft.camera} onChange={(e) => patch({ camera: e.target.value as FieldDraft['camera'] })}>
+                <option value="unknown">À préciser après la vidéo</option>
+                <option value="fixed_wide">Plan fixe large</option>
+                <option value="handheld">Caméra mobile ou à la main</option>
+                <option value="closed">Terrain fermé</option>
+                <option value="multi_cam">Plusieurs caméras</option>
+              </select>
+            </label>
+          </div>
+        </details>
+
+        <div className="rounded-xl border border-pitch/30 bg-pitch/5 p-3 text-xs text-ink/80 space-y-1">
+          <p className="font-semibold text-ink">
+            Récapitulatif : {draft.teams[0].label} – {draft.teams[1].label}
+          </p>
+          <p>
+            {draft.format.replace('v', 'c')} · {draft.halves} × {draft.minutes} min · {draft.length} × {draft.width} m
+            {draft.map.venue_id ? ' (terrain cartographié)' : ''}
+          </p>
+        </div>
       </section>}
 
       {message && <p className="text-sm text-alert" role="alert">{message}</p>}
