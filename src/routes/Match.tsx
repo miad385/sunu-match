@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { needsView, parseSlot } from '../lib/captureSlots'
 import { getEnginePreference, requestCloudAnalysis, setEnginePreference } from '../lib/cloudDispatch'
 import { supabase } from '../lib/supabase'
+import { FEATURES } from '../lib/features'
 import { isFixedWideCamera, parsePanoModel } from '../lib/landmarks'
 import { useSuperAdmin } from '../hooks/useSuperAdmin'
 import { useMatchData } from '../hooks/useMatchData'
@@ -16,6 +17,7 @@ import {
 import { PageHeader } from '../components/PageHeader'
 import { MatchStepper } from '../components/MatchStepper'
 import { RefereePanel } from '../components/RefereePanel'
+import { MatchPrepCheckinPanel } from '../components/MatchPrepCheckinPanel'
 import { RefereeDesignation } from '../components/ecosystem/RefereeDesignation'
 import { StitchDetails } from '../components/capture/StitchDetails'
 import { ShareMatchCard } from '../components/ShareMatchCard'
@@ -741,6 +743,19 @@ export default function MatchPage() {
         </form>
       )}
 
+      <MatchPrepCheckinPanel
+        matchId={match.id}
+        teamAId={teamA?.id}
+        teamBId={teamB?.id}
+        teamALabel={teamA?.label ?? 'Équipe A'}
+        teamBLabel={teamB?.label ?? 'Équipe B'}
+        teamAColor={teamA?.color}
+        teamBColor={teamB?.color}
+        joinCode={match.join_code}
+        currentUserId={profileId}
+        canWrite={canWrite}
+      />
+
       {canWrite && <RefereeDesignation matchId={match.id} />}
 
       {(canWrite || isReferee) && (
@@ -757,7 +772,7 @@ export default function MatchPage() {
         />
       )}
 
-      {pitch && radarPoints.length > 0 && (
+      {FEATURES.pitch2dHeatmap && pitch && radarPoints.length > 0 && (
         <section className="space-y-2">
           <h2 className="font-semibold">Positions moyennes</h2>
           <PitchRadar

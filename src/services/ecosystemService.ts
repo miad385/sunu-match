@@ -154,10 +154,26 @@ export async function cancelJoinRequest(id: string): Promise<string | null> {
 }
 
 /** Invite par @pseudo, e-mail ou numéro ; `found` = un compte existe déjà. */
-export async function inviteToScope(kind: InviteKind, targetId: string, identifier: string, role = 'member', msg?: string):
-  Promise<{ found: boolean; error: string | null }> {
-  const { data, error } = await supabase.rpc('invite_to_scope', {
-    p_kind: kind, p_target: targetId, p_identifier: identifier, p_role: role, p_message: msg ?? null,
+export async function inviteToScope(
+  kind: InviteKind,
+  targetId: string,
+  identifier: string,
+  role = 'member',
+  msg?: string,
+  options?: { position?: string; shirtNumber?: number | null },
+): Promise<{ found: boolean; error: string | null }> {
+  const rpc = supabase.rpc as unknown as (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ data: unknown; error: { message?: string; code?: string } | null }>
+  const { data, error } = await rpc('invite_to_scope', {
+    p_kind: kind,
+    p_target: targetId,
+    p_identifier: identifier,
+    p_role: role,
+    p_message: msg ?? null,
+    p_position: options?.position?.trim() || null,
+    p_shirt_number: options?.shirtNumber ?? null,
   })
   if (error) return { found: false, error: message(error) }
   return { found: Boolean((data as { found?: boolean } | null)?.found), error: null }

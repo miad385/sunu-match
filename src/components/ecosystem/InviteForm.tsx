@@ -7,14 +7,16 @@ import { useEffect, useState } from 'react'
 import { Loader2, UserPlus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { inviteToScope, type InviteKind } from '../../services/ecosystemService'
+import { PLAYER_POSITIONS } from '../../services/checkinService'
 
 const ROLES: Record<InviteKind, { value: string; label: string }[]> = {
   team: [
     { value: 'member', label: 'Joueur' },
+    { value: 'captain', label: 'Capitaine' },
+    { value: 'manager', label: 'Manager / Co-admin' },
     { value: 'coach', label: 'Coach' },
     { value: 'camera', label: 'Filmeur' },
     { value: 'staff', label: 'Staff' },
-    { value: 'manager', label: 'Responsable' },
   ],
   org: [
     { value: 'member', label: 'Membre' },
@@ -29,11 +31,23 @@ export function InviteForm({ kind, targetId, title = 'Inviter quelqu’un' }: { 
   const [allowed, setAllowed] = useState(false)
   const [ident, setIdent] = useState('')
   const [role, setRole] = useState(ROLES[kind][0].value)
+  const [position, setPosition] = useState('')
+  const [shirtNumber, setShirtNumber] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => {
-    void supabase.rpc('can_manage_scope', { p_kind: kind, p_target: targetId }).then(({ data }) => setAllowed(Boolean(data)))
+    void (async () => {
+      const { data: scopeOk } = await supabase.rpc('can_manage_scope', { p_kind: kind, p_target: targetId })
+      if (scopeOk) { setAllowed(true); return }
+      if (kind === 'team') {
+        const rpc = supabase.rpc as unknown as (f: string, a: Record<string, unknown>) => Promise<{ data: unknown }>
+        const { data: teamOk } = await rpc('can_manage_team', { p_team: targetId })
+        setAllowed(Boolean(teamOk))
+      } else {
+        setAllowed(false)
+      }
+    })()
   }, [kind, targetId])
 
   if (!allowed) return null
@@ -41,11 +55,21 @@ export function InviteForm({ kind, targetId, title = 'Inviter quelqu’un' }: { 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!ident.trim()) { setMsg({ ok: false, text: 'Indique un @pseudo, un e-mail ou un numéro.' }); return }
+    const num = shirtNumber.trim() ? Number(shirtNumber) : null
+    if (num !== null && (!Number.isInteger(num) || num < 1 || num > 99)) {
+      setMsg({ ok: false, text: 'Numéro de maillot invalide (1 à 99).' })
+      return
+    }
     setBusy(true)
-    const { found, error } = await inviteToScope(kind, targetId, ident, role)
+    const { found, error } = await inviteToScope(kind, targetId, ident, role, undefined, {
+      position: kind === 'team' ? position : undefined,
+      shirtNumber: kind === 'team' ? num : null,
+    })
     setBusy(false)
     if (error) { setMsg({ ok: false, text: error }); return }
     setIdent('')
+    setPosition('')
+    setShirtNumber('')
     setMsg({ ok: true, text: found ? 'Invitation envoyée : elle apparaît dans ses demandes.' : 'Invitation enregistrée : elle l’attendra à son inscription. Pense à lui envoyer le lien de l’app.' })
   }
 
@@ -72,6 +96,24 @@ export function InviteForm({ kind, targetId, title = 'Inviter quelqu’un' }: { 
           {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : 'Inviter'}
         </button>
       </div>
+      {kind === 'team' && (
+        <div className="grid gap-2 sm:grid-cols-[1fr_8rem]">
+          <select aria-label="Poste attribué (optionnel)" value={position} onChange={(e) => setPosition(e.target.value)} className="input text-sm">
+            <option value="">Poste (optionnel)</option>
+            {PLAYER_POSITIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+          <input
+            aria-label="Numéro de maillot (optionnel)"
+            type="number"
+            min={1}
+            max={99}
+            placeholder="N° (1-99)"
+            value={shirtNumber}
+            onChange={(e) => setShirtNumber(e.target.value)}
+            className="input text-sm"
+          />
+        </div>
+      )}
       {msg && <p id={`inv-msg-${targetId}`} role="status" className={`text-sm ${msg.ok ? 'text-ok' : 'text-bad'}`}>{msg.text}</p>}
     </form>
   )

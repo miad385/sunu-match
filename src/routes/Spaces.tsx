@@ -34,6 +34,13 @@ import {
   type OpponentHistoryRow,
   type TeamKind,
 } from '../services/groupTeamService'
+import {
+  PLAYER_POSITIONS,
+  decideMemberProfileChange,
+  listTeamChangeRequests,
+  requestMemberProfileChange,
+  type TeamChangeRequestRow,
+} from '../services/checkinService'
 
 /* Libellés français des rôles (docs/09). */
 const ROLE_LABEL: Record<string, string> = {
@@ -447,6 +454,11 @@ function TeamDashboard({ id }: { id: string }) {
   const [oppColor, setOppColor] = useState('#3b82f6')
   const [oppEmail, setOppEmail] = useState('')
   const [oppMsg, setOppMsg] = useState<string | null>(null)
+  const [changeReqs, setChangeReqs] = useState<TeamChangeRequestRow[]>([])
+  const [reqPos, setReqPos] = useState('')
+  const [reqNum, setReqNum] = useState('')
+  const [reqNote, setReqNote] = useState('')
+  const [reqMsg, setReqMsg] = useState<string | null>(null)
 
   const reload = useCallback(async () => {
     const { data: t } = await supabase.from('teams').select('*').eq('id', id).single()
@@ -480,12 +492,14 @@ function TeamDashboard({ id }: { id: string }) {
     } else {
       setMatches([])
     }
-    const [opps, hist] = await Promise.all([
+    const [opps, hist, creqs] = await Promise.all([
       listExternalOpponents(id),
       loadOpponentHistory(id),
+      listTeamChangeRequests(id),
     ])
     setOpponents(opps)
     setHistory(hist)
+    setChangeReqs(creqs)
   }, [id])
 
   useEffect(() => {
@@ -691,6 +705,59 @@ function TeamDashboard({ id }: { id: string }) {
       </Section>
 
       <InviteForm kind="team" targetId={id} title={isGroup ? 'Inviter un joueur ou co-admin dans le groupe' : 'Inviter dans l’équipe'} />
+
+      {myMember && (
+        <Section title="Demander un changement de poste ou numéro">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const num = reqNum.trim() ? Number(reqNum) : null
+              void requestMemberProfileChange({ teamId: id, position: reqPos, shirtNumber: num, note: reqNote }).then(async (res) => {
+                if (res.error) setReqMsg(res.error)
+                else {
+                  setReqPos('')
+                  setReqNum('')
+                  setReqNote('')
+                  setReqMsg('Demande envoyée au manager / capitaine.')
+                  await reload()
+                }
+              })
+            }}
+            className="grid gap-2 sm:grid-cols-[1fr_6rem_1fr_auto]"
+          >
+            <select aria-label="Nouveau poste souhaité" className="input text-sm" value={reqPos} onChange={(e) => setReqPos(e.target.value)}>
+              <option value="">Nouveau poste…</option>
+              {PLAYER_POSITIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+            <input aria-label="Nouveau numéro" className="input text-sm" type="number" min={1} max={99} placeholder="N°" value={reqNum} onChange={(e) => setReqNum(e.target.value)} />
+            <input aria-label="Note" className="input text-sm" placeholder="Note (optionnel)" value={reqNote} onChange={(e) => setReqNote(e.target.value)} />
+            <button type="submit" className="btn-ghost min-h-[44px] px-3 text-xs">Demander</button>
+          </form>
+          {reqMsg && <p role="status" className="text-xs text-ok">{reqMsg}</p>}
+          {canManage && changeReqs.filter((r) => r.status === 'pending').length > 0 && (
+            <ul className="space-y-1.5 border-t border-line/60 pt-2 text-xs">
+              {changeReqs.filter((r) => r.status === 'pending').map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/60 px-2.5 py-2">
+                  <span>
+                    <b>{names.get(r.profile_id) ?? 'Joueur'}</b> demande :{' '}
+                    {r.requested_position || 'même poste'}
+                    {r.requested_shirt_number ? ` · #${r.requested_shirt_number}` : ''}
+                    {r.note ? ` (${r.note})` : ''}
+                  </span>
+                  <div className="flex gap-1.5">
+                    <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={() => void decideMemberProfileChange(r.id, true).then(() => reload())}>
+                      Approuver
+                    </button>
+                    <button type="button" className="btn-ghost px-2.5 py-1 text-xs text-alert" onClick={() => void decideMemberProfileChange(r.id, false).then(() => reload())}>
+                      Refuser
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      )}
 
       {!isGroup && (
         <Section title="Adversaires externes & historique des confrontations">

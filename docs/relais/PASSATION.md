@@ -1,5 +1,14 @@
 # PASSATION — le bâton du relais
 
+## 26/12/2026 (fin matinée) — Lot 2B : Invitations poste/numéro, demandes de changement, convocations & check-in visuel tenue/ballons (Antigravity)
+
+- **Migration `0042_invitations_convocations_checkins.sql`** appliquée sur `vxhxqqcsumbnazxourqe` et verrouillée (`42` migrations) :
+  - `inbox_invitations.assigned_position` + `assigned_shirt_number` appliqués automatiquement à `team_members` lors de `respond_invitation` ; `invite_to_scope` étendu (rétrocompatible) et ouvert au capitaine lorsqu’aucun manager n’est présent.
+  - Table `team_member_change_requests` + RPC `request_member_profile_change` / `decide_member_profile_change` : tout membre peut demander un changement de poste/numéro, approuvé/refusé par le manager (ou capitaine sans manager) avec mise à jour automatique et notification.
+  - `match_lineups.lineup_status` (`starter`, `sub`, `invited`, `confirmed`, `declined`) + RPC `convoke_match_player` (notification au joueur convoqué).
+  - Table `match_checkins` (`kind: 'player_kit' | 'ball'`) + bucket privé `match-checkins` (URLs signées réservées aux membres du match, zéro reconnaissance faciale).
+- **Front (`InviteForm.tsx`, `Spaces.tsx`, `MatchPrepCheckinPanel.tsx`, `Match.tsx`, `checkinService.ts`)** : invitation avec rôle + poste + numéro ; formulaire de demande de changement poste/numéro dans `Spaces` + approbation manager/capitaine ; panneau **Convocations & Check-in visuel** sur `Match.tsx` (lien d’invitation / WhatsApp, ajout titulaires/remplaçants, bascule `Tit./Remp.` et `A ↔ B`, prise de photo tenue par le joueur ou le caméraman + photo du/des ballons) ; masquage complet du dernier bloc `PitchRadar` quand `FEATURES.pitch2dHeatmap === false`.
+
 ## 26/12/2026 (suite) — Lot 2A : Groupes vs Équipes fixes, 10v10, Logos, Adversaires externes & Terrains (Antigravity)
 
 - **Migration `0041_groups_teams_opponents_10v10.sql`** appliquée sur `vxhxqqcsumbnazxourqe` et verrouillée (`41` migrations) :
