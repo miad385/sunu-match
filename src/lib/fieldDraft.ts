@@ -27,10 +27,14 @@ export interface FieldDraft {
   camera: CaptureProfile
   /** Nombre de téléphones prévu pour la captation (1, 2 ou 3). */
   phones?: 1 | 2 | 3
+  /** Match de groupe (équipes composées pour ce match) vs match d'équipe fixe. */
+  matchMode?: 'group' | 'fixed'
   ownerOrgId?: string | null
   competitionId?: string | null
   homeTeamId?: string | null
   awayTeamId?: string | null
+  /** Adversaire externe répertorié (hors plateforme) pour l'équipe B. */
+  awayExternalOpponentId?: string | null
   saved: boolean
 }
 
@@ -129,6 +133,7 @@ export async function syncDraft(draft: FieldDraft) {
       match_id: draft.id,
       side: index === 0 ? 'A' : 'B',
       team_id: index === 0 ? (draft.homeTeamId ?? null) : (draft.awayTeamId ?? null),
+      external_opponent_id: index === 1 ? (draft.awayExternalOpponentId ?? null) : null,
       label: team.label.trim(),
       color: team.color,
     })),

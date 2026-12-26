@@ -1224,6 +1224,7 @@ export type Database = {
       match_teams: {
         Row: {
           color: string | null
+          external_opponent_id: string | null
           id: string
           label: string
           match_id: string
@@ -1234,6 +1235,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           color?: string | null
+          external_opponent_id?: string | null
           id?: string
           label: string
           match_id: string
@@ -1243,6 +1245,7 @@ export type Database = {
         }
         Update: {
           color?: string | null
+          external_opponent_id?: string | null
           id?: string
           label?: string
           match_id?: string
@@ -3145,6 +3148,7 @@ export type Database = {
         | "purge"
       match_format_t:
         | "11v11"
+        | "10v10"
         | "9v9"
         | "8v8"
         | "7v7"
@@ -3367,6 +3371,7 @@ export const Constants = {
       ],
       match_format_t: [
         "11v11",
+        "10v10",
         "9v9",
         "8v8",
         "7v7",

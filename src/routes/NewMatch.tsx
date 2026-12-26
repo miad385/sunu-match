@@ -6,6 +6,7 @@ import { draftError, newDraft, readDraft, saveDraft, syncDraft, type FieldDraft,
 import { FORMAT_PRESETS, MARKINGS, SURFACES, presetFor } from '../lib/formats'
 import { useApp } from '../store'
 import { loadMatchPresets, normalizeHexColor, type MatchPresetsBundle } from '../services/clubScoutService'
+import { createExternalOpponent } from '../services/groupTeamService'
 
 const stages = ['Équipes & Matériel', 'Terrain', 'Finalisation'] as const
 
@@ -35,7 +36,9 @@ export default function NewMatch() {
   })
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const [presets, setPresets] = useState<MatchPresetsBundle>({ orgs: [], teams: [], competitions: [] })
+  const [presets, setPresets] = useState<MatchPresetsBundle>({ orgs: [], teams: [], competitions: [], external_opponents: [] })
+  const [quickOppName, setQuickOppName] = useState('')
+  const [quickOppBusy, setQuickOppBusy] = useState(false)
   const step = draft.step
   const patch = (values: Partial<FieldDraft>) => setDraft((d) => ({ ...d, ...values }))
   const changeMap = useCallback((map: MatchMap) => setDraft((d) => ({ ...d, map })), [])
@@ -219,8 +222,26 @@ export default function NewMatch() {
               )}
               {presets.teams.length > 0 && (
                 <>
+                  <div className="col-span-full flex flex-wrap gap-2">
+                    {([
+                      ['group', 'Match de groupe (équipes composées pour ce match)'],
+                      ['fixed', 'Match d’équipe fixe (vs adversaire)'],
+                    ] as const).map(([modeId, label]) => {
+                      const active = (draft.matchMode ?? 'group') === modeId
+                      return (
+                        <button
+                          key={modeId}
+                          type="button"
+                          onClick={() => patch({ matchMode: modeId, awayExternalOpponentId: modeId === 'group' ? null : draft.awayExternalOpponentId })}
+                          className={`rounded-xl border px-3 py-1.5 text-xs font-semibold ${active ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/65'}`}
+                        >
+                          {label}
+                        </button>
+                      )
+                    })}
+                  </div>
                   <label className="label">
-                    Pré-remplir Équipe A (Domicile)
+                    {(draft.matchMode ?? 'group') === 'group' ? 'Groupe organisateur' : 'Mon équipe (Domicile · Équipe A)'}
                     <select
                       className="input mt-1"
                       value={draft.homeTeamId ?? ''}
@@ -229,50 +250,125 @@ export default function NewMatch() {
                         const t = presets.teams.find((x) => x.id === tid)
                         setDraft((d) => {
                           const teams = [...d.teams] as FieldDraft['teams']
+                          const nextMode = t?.kind === 'adhoc' ? 'group' : t?.kind === 'fixed' ? 'fixed' : (d.matchMode ?? 'group')
                           if (t) {
-                            teams[0] = {
-                              ...teams[0],
-                              label: t.name,
-                              color: normalizeHexColor(t.colors?.primary, teams[0].color),
+                            if (nextMode === 'group') {
+                              teams[0] = { ...teams[0], label: `${t.name} A`, color: normalizeHexColor(t.colors?.primary, teams[0].color) }
+                              teams[1] = { ...teams[1], label: `${t.name} B` }
+                            } else {
+                              teams[0] = { ...teams[0], label: t.name, color: normalizeHexColor(t.colors?.primary, teams[0].color) }
                             }
                           }
-                          return { ...d, homeTeamId: tid, ownerOrgId: d.ownerOrgId ?? t?.org_id ?? null, teams }
+                          return {
+                            ...d,
+                            matchMode: nextMode,
+                            homeTeamId: tid,
+                            awayTeamId: nextMode === 'group' ? null : d.awayTeamId,
+                            awayExternalOpponentId: nextMode === 'group' ? null : d.awayExternalOpponentId,
+                            ownerOrgId: d.ownerOrgId ?? t?.org_id ?? null,
+                            teams,
+                          }
                         })
                       }}
                     >
                       <option value="">Saisie libre</option>
                       {presets.teams.map((t) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({t.kind === 'adhoc' ? 'Groupe' : 'Équipe fixe'})
+                        </option>
                       ))}
                     </select>
                   </label>
-                  <label className="label">
-                    Pré-remplir Équipe B (Extérieur)
-                    <select
-                      className="input mt-1"
-                      value={draft.awayTeamId ?? ''}
-                      onChange={(e) => {
-                        const tid = e.target.value || null
-                        const t = presets.teams.find((x) => x.id === tid)
-                        setDraft((d) => {
-                          const teams = [...d.teams] as FieldDraft['teams']
-                          if (t) {
-                            teams[1] = {
-                              ...teams[1],
-                              label: t.name,
-                              color: normalizeHexColor(t.colors?.primary, teams[1].color),
-                            }
+                  {(draft.matchMode ?? 'group') === 'fixed' && (
+                    <label className="label">
+                      Adversaire (Équipe B · inscrit ou externe)
+                      <select
+                        className="input mt-1"
+                        value={draft.awayExternalOpponentId ? `ext:${draft.awayExternalOpponentId}` : draft.awayTeamId ? `team:${draft.awayTeamId}` : ''}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          if (v.startsWith('ext:')) {
+                            const oid = v.slice(4)
+                            const opp = presets.external_opponents.find((x) => x.id === oid)
+                            setDraft((d) => {
+                              const teams = [...d.teams] as FieldDraft['teams']
+                              if (opp) {
+                                teams[1] = { ...teams[1], label: opp.name, color: normalizeHexColor(opp.primary_color, teams[1].color) }
+                              }
+                              return { ...d, awayTeamId: opp?.linked_team_id ?? null, awayExternalOpponentId: oid, teams }
+                            })
+                          } else if (v.startsWith('team:')) {
+                            const tid = v.slice(5)
+                            const t = presets.teams.find((x) => x.id === tid)
+                            setDraft((d) => {
+                              const teams = [...d.teams] as FieldDraft['teams']
+                              if (t) {
+                                teams[1] = { ...teams[1], label: t.name, color: normalizeHexColor(t.colors?.primary, teams[1].color) }
+                              }
+                              return { ...d, awayTeamId: tid, awayExternalOpponentId: null, teams }
+                            })
+                          } else {
+                            setDraft((d) => ({ ...d, awayTeamId: null, awayExternalOpponentId: null }))
                           }
-                          return { ...d, awayTeamId: tid, teams }
-                        })
-                      }}
-                    >
-                      <option value="">Saisie libre</option>
-                      {presets.teams.map((t) => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
-                      ))}
-                    </select>
-                  </label>
+                        }}
+                      >
+                        <option value="">Saisie libre</option>
+                        {presets.external_opponents
+                          .filter((eo) => !draft.homeTeamId || eo.owner_team_id === draft.homeTeamId)
+                          .map((eo) => (
+                            <option key={eo.id} value={`ext:${eo.id}`}>
+                              {eo.name} (Adversaire externe)
+                            </option>
+                          ))}
+                        {presets.teams
+                          .filter((t) => t.id !== draft.homeTeamId)
+                          .map((t) => (
+                            <option key={t.id} value={`team:${t.id}`}>
+                              {t.name} (Sur SUNU MATCH)
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  {(draft.matchMode ?? 'group') === 'fixed' && draft.homeTeamId && owner && (
+                    <div className="col-span-full flex flex-wrap items-center gap-2 pt-1">
+                      <input
+                        className="input min-w-0 flex-1 text-xs"
+                        placeholder="Nommer et sauvegarder un nouvel adversaire externe…"
+                        value={quickOppName}
+                        onChange={(e) => setQuickOppName(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn-ghost px-3 py-2 text-xs"
+                        disabled={quickOppBusy || quickOppName.trim().length < 2}
+                        onClick={() => void (async () => {
+                          setQuickOppBusy(true)
+                          const res = await createExternalOpponent({
+                            ownerTeamId: draft.homeTeamId!,
+                            name: quickOppName,
+                            primaryColor: draft.teams[1].color,
+                            createdBy: owner,
+                          })
+                          setQuickOppBusy(false)
+                          if (res.opponent) {
+                            const created = res.opponent
+                            setPresets((p) => ({ ...p, external_opponents: [...p.external_opponents, created] }))
+                            setDraft((d) => {
+                              const teams = [...d.teams] as FieldDraft['teams']
+                              teams[1] = { ...teams[1], label: created.name, color: created.primary_color }
+                              return { ...d, awayTeamId: null, awayExternalOpponentId: created.id, teams }
+                            })
+                            setQuickOppName('')
+                          } else if (res.error) {
+                            setMessage(res.error)
+                          }
+                        })()}
+                      >
+                        {quickOppBusy ? 'Ajout…' : '+ Répertorier adversaire'}
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
             </div>

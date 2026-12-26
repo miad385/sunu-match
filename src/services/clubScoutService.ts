@@ -14,8 +14,23 @@ export interface ClubPresetOrg {
 export interface ClubPresetTeam {
   id: string
   name: string
+  kind?: 'adhoc' | 'fixed'
   org_id: string | null
+  logo_url?: string | null
+  join_code?: string | null
+  can_manage?: boolean
   colors: { primary?: string; secondary?: string; gk?: string } | null
+}
+
+export interface ClubPresetOpponent {
+  id: string
+  owner_team_id: string
+  name: string
+  city: string | null
+  primary_color: string
+  logo_url: string | null
+  linked_team_id: string | null
+  invite_email: string | null
 }
 
 export interface ClubPresetCompetition {
@@ -29,6 +44,7 @@ export interface MatchPresetsBundle {
   orgs: ClubPresetOrg[]
   teams: ClubPresetTeam[]
   competitions: ClubPresetCompetition[]
+  external_opponents: ClubPresetOpponent[]
 }
 
 export interface ScoutPlayerRow {
@@ -89,13 +105,14 @@ export function normalizeHexColor(color: string | null | undefined, fallback = '
 export async function loadMatchPresets(): Promise<MatchPresetsBundle> {
   const { data, error } = await callRpc('my_club_match_presets', {})
   if (error || !data || typeof data !== 'object') {
-    return { orgs: [], teams: [], competitions: [] }
+    return { orgs: [], teams: [], competitions: [], external_opponents: [] }
   }
   const raw = data as Partial<MatchPresetsBundle>
   return {
     orgs: Array.isArray(raw.orgs) ? raw.orgs : [],
     teams: Array.isArray(raw.teams) ? raw.teams : [],
     competitions: Array.isArray(raw.competitions) ? raw.competitions : [],
+    external_opponents: Array.isArray(raw.external_opponents) ? raw.external_opponents : [],
   }
 }
 

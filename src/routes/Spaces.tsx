@@ -19,6 +19,21 @@ import {
   type ClubMatchRow,
   type VenueOption,
 } from '../services/clubScoutService'
+import {
+  TEAM_ROLE_OPTIONS,
+  canManageTeamLocally,
+  createExternalOpponent,
+  deleteExternalOpponent,
+  listExternalOpponents,
+  loadOpponentHistory,
+  teamKindLabel,
+  updateTeamBranding,
+  updateTeamMemberRoles,
+  uploadTeamLogo,
+  type ExternalOpponent,
+  type OpponentHistoryRow,
+  type TeamKind,
+} from '../services/groupTeamService'
 
 /* Libellés français des rôles (docs/09). */
 const ROLE_LABEL: Record<string, string> = {
@@ -43,9 +58,9 @@ export default function Spaces() {
   const [spaces, setSpaces] = useState<SpaceOption[]>([])
   const [loading, setLoading] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
-  const [newKind, setNewKind] = useState<'org' | 'team' | 'competition' | 'profile'>('org')
+  const [newKind, setNewKind] = useState<'group' | 'team' | 'org' | 'competition' | 'profile'>('group')
   const [newName, setNewName] = useState('')
-  const [newSubkind, setNewSubkind] = useState('club')
+  const [newSubkind, setNewSubkind] = useState('adhoc')
   const [newCity, setNewCity] = useState('')
   const [newFormat, setNewFormat] = useState('11v11')
   const [newOrgId, setNewOrgId] = useState('')
@@ -82,9 +97,9 @@ export default function Spaces() {
     setCreateMsg(null)
     try {
       const { data: createdId, error } = await supabase.rpc('create_space', {
-        p_kind: newKind,
+        p_kind: newKind === 'group' ? 'group' : newKind,
         p_name: newName.trim(),
-        p_subkind: newKind === 'org' ? newSubkind : newKind === 'competition' ? newSubkind : 'fixed',
+        p_subkind: newKind === 'group' ? 'adhoc' : newKind === 'team' ? 'fixed' : newSubkind,
         p_city: newKind === 'org' ? newCity.trim() || undefined : undefined,
         p_org_id: newKind !== 'org' && newOrgId ? newOrgId : undefined,
         p_format: newKind === 'competition' ? newFormat : undefined,
@@ -93,7 +108,8 @@ export default function Spaces() {
         setCreateMsg({ ok: false, text: error.message })
         return
       }
-      const nextKey = `${newKind}:${createdId}`
+      const keyPrefix = newKind === 'group' ? 'team' : newKind
+      const nextKey = `${keyPrefix}:${createdId}`
       setNewName('')
       setNewCity('')
       setCreateOpen(false)
@@ -158,13 +174,14 @@ export default function Spaces() {
       {createOpen && (
         <form onSubmit={(event) => void onCreateSpace(event)} className="card space-y-4 border-pitch/40">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">Nouveau club, équipe ou compétition</h2>
+            <h2 className="font-semibold">Nouveau groupe, équipe, club ou tournoi</h2>
             <div className="flex flex-wrap gap-1 rounded-xl border border-line bg-night p-1 text-xs">
               {([
+                ['group', 'Groupe (équipes variables)', 'adhoc'],
+                ['team', 'Équipe fixe', 'fixed'],
+                ['org', 'Club / Org', 'club'],
+                ['competition', 'Championnat / Tournoi', 'tournament'],
                 ['profile', 'Profil Joueur / Arbitre', 'player'],
-                ['org', 'Club / Organisation', 'club'],
-                ['team', 'Équipe', 'club'],
-                ['competition', 'Compétition', 'tournament'],
               ] as const).map(([kind, label, defaultSub]) => (
                 <button
                   key={kind}
@@ -189,13 +206,19 @@ export default function Spaces() {
             </div>
           ) : (
             <>
+          <p className="text-xs text-ink/65">
+            {newKind === 'group' && 'Idéal pour un groupe d’amis (ex. SN Boys) : les équipes changent à chaque match (5v5 à 11v11) et sont composées par le manager ou le capitaine.'}
+            {newKind === 'team' && 'Équipe fixe qui affronte d’autres équipes (inscrites ou adversaires externes répertoriés avec historique).'}
+            {newKind === 'org' && 'Club, académie ou école regroupant plusieurs équipes et un complexe domicile.'}
+            {newKind === 'competition' && 'Championnat ou tournoi (calendrier et classements dédiés).'}
+          </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="label">Nom
               <input
                 className="input mt-1"
                 required
                 minLength={2}
-                placeholder={newKind === 'org' ? 'Ex. AS Pikine, Académie Dakar' : newKind === 'team' ? 'Ex. U19 A, Équipe Senior' : 'Ex. Tournoi Navétanes 2026'}
+                placeholder={newKind === 'group' ? 'Ex. SN Boys, Foot du Dimanche' : newKind === 'org' ? 'Ex. AS Pikine, Académie Dakar' : newKind === 'team' ? 'Ex. FC Sacré-Cœur, U19 A' : 'Ex. Tournoi Navétanes 2026'}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
               />
@@ -242,8 +265,11 @@ export default function Spaces() {
                 <label className="label">Format de jeu
                   <select className="input mt-1" value={newFormat} onChange={(e) => setNewFormat(e.target.value)}>
                     <option value="11v11">11 contre 11</option>
+                    <option value="10v10">10 contre 10</option>
+                    <option value="9v9">9 contre 9</option>
                     <option value="8v8">8 contre 8</option>
                     <option value="7v7">7 contre 7</option>
+                    <option value="6v6">6 contre 6</option>
                     <option value="5v5">5 contre 5</option>
                   </select>
                 </label>
@@ -403,71 +429,363 @@ function PlayerDashboard() {
   )
 }
 
-/* ---------- Espace équipe ---------- */
+/* ---------- Espace groupe ou équipe fixe ---------- */
 function TeamDashboard({ id }: { id: string }) {
+  const { session } = useApp()
   const [team, setTeam] = useState<Dict | null>(null)
   const [members, setMembers] = useState<Dict[]>([])
   const [names, setNames] = useState<Map<string, string>>(new Map())
   const [matches, setMatches] = useState<Dict[]>([])
+  const [opponents, setOpponents] = useState<ExternalOpponent[]>([])
+  const [history, setHistory] = useState<OpponentHistoryRow[]>([])
+  const [copied, setCopied] = useState(false)
+  const [brandMsg, setBrandMsg] = useState<string | null>(null)
+  const [uploadingLogo, setUploadingLogo] = useState(false)
+  const [editingRolesFor, setEditingRolesFor] = useState<string | null>(null)
+  const [oppName, setOppName] = useState('')
+  const [oppCity, setOppCity] = useState('')
+  const [oppColor, setOppColor] = useState('#3b82f6')
+  const [oppEmail, setOppEmail] = useState('')
+  const [oppMsg, setOppMsg] = useState<string | null>(null)
+
+  const reload = useCallback(async () => {
+    const { data: t } = await supabase.from('teams').select('*').eq('id', id).single()
+    setTeam(t as Dict)
+    const { data: m } = await supabase
+      .from('team_members')
+      .select('profile_id, roles, shirt_number, position, status')
+      .eq('team_id', id)
+    setMembers((m ?? []) as Dict[])
+    const ids = (m ?? []).map((x) => (x as Dict).profile_id as string)
+    if (ids.length) {
+      const { data: p } = await supabase.from('profiles_public').select('id, display_name').in('id', ids)
+      setNames(new Map((p ?? []).map((x) => {
+        const row = x as Dict
+        return [row.id as string, row.display_name as string]
+      })))
+    }
+    const { data: mt } = await supabase
+      .from('match_teams')
+      .select('match_id, side, score')
+      .eq('team_id', id)
+      .limit(20)
+    const matchIds = (mt ?? []).map((x) => (x as Dict).match_id as string)
+    if (matchIds.length) {
+      const { data: mm } = await supabase
+        .from('matches')
+        .select('id, kickoff_at, status, score_a, score_b')
+        .in('id', matchIds)
+        .is('deleted_at', null)
+      setMatches((mm ?? []) as Dict[])
+    } else {
+      setMatches([])
+    }
+    const [opps, hist] = await Promise.all([
+      listExternalOpponents(id),
+      loadOpponentHistory(id),
+    ])
+    setOpponents(opps)
+    setHistory(hist)
+  }, [id])
 
   useEffect(() => {
-    void (async () => {
-      const { data: t } = await supabase.from('teams').select('*').eq('id', id).single()
-      setTeam(t as Dict)
-      const { data: m } = await supabase
-        .from('team_members')
-        .select('profile_id, roles, shirt_number, position, status')
-        .eq('team_id', id)
-      setMembers((m ?? []) as Dict[])
-      const ids = (m ?? []).map((x) => (x as Dict).profile_id as string)
-      if (ids.length) {
-        const { data: p } = await supabase.from('profiles_public').select('id, display_name').in('id', ids)
-        setNames(new Map((p ?? []).map((x) => {
-          const row = x as Dict
-          return [row.id as string, row.display_name as string]
-        })))
-      }
-      const { data: mt } = await supabase
-        .from('match_teams')
-        .select('match_id, side, score')
-        .eq('team_id', id)
-        .limit(20)
-      const matchIds = (mt ?? []).map((x) => (x as Dict).match_id as string)
-      if (matchIds.length) {
-        const { data: mm } = await supabase
-          .from('matches')
-          .select('id, kickoff_at, status, score_a, score_b')
-          .in('id', matchIds)
-          .is('deleted_at', null)
-        setMatches((mm ?? []) as Dict[])
-      }
-    })()
-  }, [id])
+    void reload()
+  }, [reload])
+
+  const myMember = members.find((m) => m.profile_id === session?.user.id)
+  const myRoles = (myMember?.roles as string[] | undefined) ?? []
+  const hasAnyManager = members.some((m) => ((m.roles as string[]) ?? []).includes('manager') && m.status === 'active')
+  const canManage = canManageTeamLocally(myRoles, hasAnyManager, Boolean(team && team.created_by === session?.user.id))
+  const isGroup = team?.kind === 'adhoc'
+  const joinCode = (team?.join_code as string | undefined) ?? ''
+  const logoUrl = (team?.logo_url as string | undefined) ?? ''
+  const colors = (team?.colors as { primary?: string; secondary?: string; gk?: string } | undefined) ?? {}
+
+  async function onLogoPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !session) return
+    setUploadingLogo(true)
+    setBrandMsg(null)
+    const up = await uploadTeamLogo(session.user.id, id, file)
+    if (up.error || !up.url) {
+      setBrandMsg(up.error ?? 'Échec du téléversement du logo.')
+      setUploadingLogo(false)
+      return
+    }
+    const res = await updateTeamBranding({ teamId: id, logoUrl: up.url })
+    setUploadingLogo(false)
+    if (res.error) setBrandMsg(res.error)
+    else {
+      setBrandMsg('Logo enregistré.')
+      await reload()
+    }
+  }
+
+  async function onSwitchKind(nextKind: TeamKind) {
+    setBrandMsg(null)
+    const res = await updateTeamBranding({ teamId: id, kind: nextKind })
+    if (res.error) setBrandMsg(res.error)
+    else {
+      setBrandMsg(`Type basculé vers : ${teamKindLabel(nextKind)}.`)
+      await reload()
+    }
+  }
+
+  async function onToggleRole(profileId: string, currentRoles: string[], roleId: string) {
+    const next = currentRoles.includes(roleId)
+      ? currentRoles.filter((r) => r !== roleId)
+      : [...currentRoles, roleId]
+    const res = await updateTeamMemberRoles(id, profileId, next)
+    if (res.error) setBrandMsg(res.error)
+    else await reload()
+  }
+
+  async function onAddOpponent(e: React.FormEvent) {
+    e.preventDefault()
+    if (!oppName.trim() || !session) return
+    setOppMsg(null)
+    const res = await createExternalOpponent({
+      ownerTeamId: id,
+      name: oppName,
+      city: oppCity,
+      primaryColor: oppColor,
+      inviteEmail: oppEmail,
+      createdBy: session.user.id,
+    })
+    if (res.error) setOppMsg(res.error)
+    else {
+      setOppName('')
+      setOppCity('')
+      setOppEmail('')
+      setOppMsg('Adversaire ajouté au carnet.')
+      await reload()
+    }
+  }
+
+  const inviteLink = joinCode ? `${window.location.origin}/demandes?code=${joinCode}` : ''
+  const shareWa = joinCode
+    ? `https://wa.me/?text=${encodeURIComponent(`Rejoins ${team?.name ?? 'notre groupe'} sur SUNU MATCH avec le code ${joinCode} : ${inviteLink}`)}`
+    : ''
 
   return (
     <>
-      <Section title={team ? `Équipe — ${team.name as string}` : 'Équipe'}>
+      <Section
+        title={team ? `${isGroup ? 'Groupe' : 'Équipe fixe'} — ${team.name as string}` : 'Espace'}
+        action={
+          <Link to="/match/nouveau" className="btn-primary px-3 py-1.5 text-xs">
+            + Nouveau match
+          </Link>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-night">
+            {logoUrl ? (
+              <img src={logoUrl} alt={`Logo ${team?.name ?? ''}`} className="h-full w-full object-cover" />
+            ) : (
+              <span className="text-xl font-bold" style={{ color: normalizeHexColor(colors.primary, '#16a34a') }}>
+                {String(team?.name ?? 'SM').slice(0, 2).toUpperCase()}
+              </span>
+            )}
+          </div>
+          <div className="min-w-0 flex-1 space-y-1 text-sm">
+            <p className="text-xs font-medium text-ok">{teamKindLabel(team?.kind as string | undefined)}</p>
+            {joinCode && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-lg border border-pitch/40 bg-pitch/10 px-2.5 py-1 font-mono text-xs font-bold tracking-wider">
+                  Code : {joinCode}
+                </span>
+                <button
+                  type="button"
+                  className="btn-ghost px-2.5 py-1 text-xs"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(inviteLink)
+                    setCopied(true)
+                    window.setTimeout(() => setCopied(false), 2000)
+                  }}
+                >
+                  {copied ? 'Lien copié ✓' : 'Copier le lien d’invitation'}
+                </button>
+                <a href={shareWa} target="_blank" rel="noreferrer" className="btn-ghost px-2.5 py-1 text-xs">
+                  Partager WhatsApp
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-3 text-xs">
+            <label className="btn-ghost cursor-pointer px-3 py-1.5">
+              {uploadingLogo ? 'Téléversement…' : logoUrl ? 'Changer le logo' : 'Ajouter un logo'}
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" disabled={uploadingLogo} onChange={(e) => void onLogoPick(e)} />
+            </label>
+            <button
+              type="button"
+              className="btn-ghost px-3 py-1.5"
+              onClick={() => void onSwitchKind(isGroup ? 'fixed' : 'adhoc')}
+            >
+              Passer en {isGroup ? 'Équipe fixe' : 'Groupe (équipes variables)'}
+            </button>
+            <span className="text-ink/55">
+              Gouvernance : {hasAnyManager ? 'géré par le(s) manager(s)' : 'géré par le capitaine (aucun manager)'}.
+            </span>
+          </div>
+        )}
+        {brandMsg && <p role="status" className="text-xs text-ok">{brandMsg}</p>}
+      </Section>
+
+      <Section title={`Membres & rôles (${members.length})`}>
         {members.length === 0 ? <Empty>Effectif vide.</Empty> : (
-          <ul className="space-y-1 text-sm">
+          <ul className="space-y-2 text-sm">
             {members.map((m) => {
+              const pid = m.profile_id as string
               const roles = (m.roles as string[]) ?? []
+              const open = editingRolesFor === pid
               return (
-                <li key={m.profile_id as string} className="flex items-center justify-between border-b border-line/50 py-1.5">
-                  <span>
-                    {(m.shirt_number as number) ? <span className="mr-2 text-ink/60">#{(m.shirt_number as number)}</span> : null}
-                    {names.get(m.profile_id as string) ?? 'Joueur'}
-                  </span>
-                  <span className="text-xs text-ink/50">
-                    {roles.length ? roles.map(roleLabel).join(' · ') : 'Joueur'}
-                  </span>
+                <li key={pid} className="space-y-2 rounded-xl border border-line/60 bg-night/40 px-3 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {(m.shirt_number as number) ? <span className="mr-2 text-ink/60">#{(m.shirt_number as number)}</span> : null}
+                      <span className="font-medium">{names.get(pid) ?? 'Joueur'}</span>
+                      {(m.position as string) ? <span className="ml-2 text-xs text-ink/55">{m.position as string}</span> : null}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-ink/60">
+                        {roles.length ? roles.map(roleLabel).join(' · ') : 'Joueur'}
+                      </span>
+                      {canManage && (
+                        <button
+                          type="button"
+                          className="btn-ghost px-2 py-1 text-xs"
+                          onClick={() => setEditingRolesFor(open ? null : pid)}
+                        >
+                          {open ? 'Fermer' : 'Rôles'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {open && canManage && (
+                    <div className="flex flex-wrap gap-1.5 border-t border-line/50 pt-2">
+                      {TEAM_ROLE_OPTIONS.map((opt) => {
+                        const active = roles.includes(opt.id)
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => void onToggleRole(pid, roles, opt.id)}
+                            className={`rounded-full border px-2.5 py-1 text-xs font-medium ${active ? 'border-pitch bg-pitch/20 text-ink' : 'border-line text-ink/65'}`}
+                          >
+                            {active ? '✓ ' : '+ '}{opt.label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
                 </li>
               )
             })}
           </ul>
         )}
       </Section>
-      <InviteForm kind="team" targetId={id} title="Inviter dans l’équipe" />
-      <Section title="Matchs de l'équipe">
+
+      <InviteForm kind="team" targetId={id} title={isGroup ? 'Inviter un joueur ou co-admin dans le groupe' : 'Inviter dans l’équipe'} />
+
+      {!isGroup && (
+        <Section title="Adversaires externes & historique des confrontations">
+          <p className="text-xs text-ink/65">
+            Répertorie les équipes adverses même si elles ne sont pas encore inscrites sur SUNU MATCH pour conserver tout leur historique de statistiques. Tu peux aussi les inviter à tout moment.
+          </p>
+          {canManage && (
+            <form onSubmit={(e) => void onAddOpponent(e)} className="grid gap-2 rounded-xl border border-line/70 bg-night/50 p-3 sm:grid-cols-2">
+              <label className="label">Nom de l’adversaire
+                <input className="input mt-1" required minLength={2} placeholder="Ex. FC Liberté 6" value={oppName} onChange={(e) => setOppName(e.target.value)} />
+              </label>
+              <label className="label">Ville / Quartier (optionnel)
+                <input className="input mt-1" placeholder="Ex. Dakar" value={oppCity} onChange={(e) => setOppCity(e.target.value)} />
+              </label>
+              <label className="label">E-mail d’invitation (optionnel)
+                <input className="input mt-1" type="email" placeholder="contact@adversaire.sn" value={oppEmail} onChange={(e) => setOppEmail(e.target.value)} />
+              </label>
+              <div className="flex items-end gap-2">
+                <label className="label">Couleur
+                  <input type="color" className="mt-1 h-11 w-14 rounded-lg bg-night" value={oppColor} onChange={(e) => setOppColor(e.target.value)} />
+                </label>
+                <button type="submit" className="btn-primary flex-1 min-h-[44px] text-xs">
+                  + Répertorier
+                </button>
+              </div>
+              {oppMsg && <p role="status" className="col-span-full text-xs text-ok">{oppMsg}</p>}
+            </form>
+          )}
+
+          {opponents.length > 0 && (
+            <ul className="space-y-1.5 text-sm">
+              {opponents.map((op) => {
+                const waInvite = `https://wa.me/?text=${encodeURIComponent(`Votre équipe "${op.name}" est déjà suivie sur SUNU MATCH ! Créez votre espace gratuit pour récupérer vos stats et vidéos : ${window.location.origin}/login`)}`
+                return (
+                  <li key={op.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line/60 px-3 py-2">
+                    <span className="flex items-center gap-2">
+                      <span className="h-3 w-3 rounded-full" style={{ background: op.primary_color }} />
+                      <span className="font-medium">{op.name}</span>
+                      {op.city && <span className="text-xs text-ink/55">· {op.city}</span>}
+                      <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-ink/60">
+                        {op.linked_team_id ? 'Sur SUNU MATCH ✓' : 'Externe nommé'}
+                      </span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {!op.linked_team_id && (
+                        <a href={waInvite} target="_blank" rel="noreferrer" className="btn-ghost px-2.5 py-1 text-xs">
+                          Inviter
+                        </a>
+                      )}
+                      {canManage && (
+                        <button type="button" className="btn-ghost px-2 py-1 text-xs text-alert" onClick={() => void deleteExternalOpponent(op.id).then(() => reload())}>
+                          Retirer
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          {history.length > 0 && (
+            <div className="space-y-1.5 pt-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink/55">Bilan par adversaire</p>
+              <div className="overflow-auto">
+                <table className="w-full text-xs sm:text-sm">
+                  <thead>
+                    <tr className="text-ink/55">
+                      <th className="py-1 text-left">Adversaire</th>
+                      <th className="py-1 text-right">MJ</th>
+                      <th className="py-1 text-right">V-N-D</th>
+                      <th className="py-1 text-right">Buts</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((h) => (
+                      <tr key={h.opp_key} className="border-t border-line/50">
+                        <td className="py-1.5 font-medium">
+                          <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ background: h.color }} />
+                          {h.name}
+                        </td>
+                        <td className="py-1.5 text-right tabular-nums">{h.played}</td>
+                        <td className="py-1.5 text-right tabular-nums">{h.wins}-{h.draws}-{h.losses}</td>
+                        <td className="py-1.5 text-right tabular-nums">{h.goals_for}:{h.goals_against}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </Section>
+      )}
+
+      <Section title={isGroup ? 'Matchs du groupe' : 'Matchs de l’équipe'}>
         {matches.length === 0 ? <Empty>Aucun match.</Empty> : (
           <ul className="space-y-1 text-sm">
             {matches.map((m) => (

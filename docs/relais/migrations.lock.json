@@ -39,7 +39,8 @@
     "0037_contacts_camera_guardian.sql": "a31d60df3c9323bf4930a5be2161e8f08471bfa638a7e93beb598a064743e89d",
     "0038_public_competition.sql": "af0c7845d67948c4f9a4a9b80d22b3219af6fcde08e26d05c5f925f9aed5cf83",
     "0039_profiles_public_age_inconnu.sql": "86ac37e3425b92844ada175fc8de004f446d71965ab9a6db60ea501b66ee91e5",
-    "0040_birth_year_figee.sql": "43d1679786463ee0d5b0183db04930aabd4f231a7e3c290cce4803a811b1d408"
+    "0040_birth_year_figee.sql": "43d1679786463ee0d5b0183db04930aabd4f231a7e3c290cce4803a811b1d408",
+    "0041_groups_teams_opponents_10v10.sql": "f62dfb3aeed8e80ea62c2b1557ccfedca910b5762aa811e7a5652af9d83dc363"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 28,
@@ -113,7 +114,8 @@
     "tests/runpodStatus.spec.ts": 6,
     "worker/tests/test_ball_air.py": 4,
     "worker/tests/test_runpod_handler_reprise.py": 3,
-    "worker/tests/test_trois_telephones.py": 7
+    "worker/tests/test_trois_telephones.py": 7,
+    "tests/group-team-2a.spec.ts": 4
   },
-  "updated_at": "2026-12-26T08:51:04.840Z"
+  "updated_at": "2026-12-26T09:12:36.175Z"
 }

@@ -1,5 +1,16 @@
 # PASSATION — le bâton du relais
 
+## 26/12/2026 (suite) — Lot 2A : Groupes vs Équipes fixes, 10v10, Logos, Adversaires externes & Terrains (Antigravity)
+
+- **Migration `0041_groups_teams_opponents_10v10.sql`** appliquée sur `vxhxqqcsumbnazxourqe` et verrouillée (`41` migrations) :
+  - `match_format_t` enrichi avec **`10v10`** (`5v5` → `11v11` complets dans `formats.ts` / `db.types.ts` / `Spaces.tsx` / `NewMatch.tsx`).
+  - Correctif `create_space` (ancien défaut invalide `'club'` pour `team_kind_t`) + support `'group'` → `'adhoc'` (Groupe à équipes variables par match) vs `'team'` → `'fixed'` (Équipe fixe).
+  - Gouvernance **`can_manage_team`** (Manager/Coach, ou **Capitaine s’il n’y a aucun Manager actif**, ou créateur), **`update_team_member_roles`** (multi-rôles : `manager`, `captain`, `coach`, `staff`, `camera`), **`update_team_branding`** (nom, bascule Groupe ↔ Équipe fixe, logo, couleurs).
+  - Table **`external_opponents`** (RLS par équipe, `match_teams.external_opponent_id`) + RPC **`opponent_history(p_team)`** (bilan MJ/V-N-D/buts contre adversaires externes nommés ou inscrits).
+  - Terrains : `venues.maps_url` + `venues.panorama_photo_url`, `save_venue_map` (jusqu’à 8 zones), buckets publics `team-logos` (2 Mo) et `venue-photos` (5 Mo).
+- **Front (`Spaces.tsx`, `NewMatch.tsx`, `VenueMap.tsx`, `roles.ts`, `groupTeamService.ts`)** : création directe Groupe / Équipe fixe, upload logos, gestion co-admin/manager & capitaine, carnet & historique adversaires externes, création rapide d’adversaire depuis `NewMatch`, pré-découpage terrain 1 clic (**Complet / 2 Demi-terrains / 4 Quarts**) + lien Google Maps + photo panoramique optionnelle, filtrage des espaces supprimés dans `loadMySpaces`.
+- **Reste (Lot 2B)** : invitations e-mail avec rôle/poste/numéro + demande de changement par le joueur + convocation titulaires/remplaçants + check-in visuel tenue/ballons (sans reconnaissance faciale).
+
 ## 26/12/2026 — Lot 1 Terrain SN Boys / DSC & APK Caméra Tecno KL4 (Antigravity)
 
 - **Sync & Base** : dépôt local synchronisé `cd81ef5` → `a4bc426`, migration `0040_birth_year_figee.sql` appliquée en production (`vxhxqqcsumbnazxourqe`) et verrouillée dans `migrations.lock.json` (`40` migrations).
