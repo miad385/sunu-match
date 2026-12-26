@@ -169,30 +169,75 @@ def detect_passes(
     ball_m: np.ndarray,
     dt: float,
     min_dist_m: float = 3.0,
+    max_gap_s: float = 6.0,
+    max_speed_ms: float = 42.0,
+    min_hold_frames: int = 2,
 ) -> list[Event]:
     """Passes et pertes de balle, déduites des changements de porteur.
 
     Changement entre deux joueurs du même côté = passe. Entre deux côtés
     opposés = perte de balle. Déplacement du ballon inférieur à `min_dist_m` :
     ni l'un ni l'autre, c'est un duel ou un contre.
+
+    Garde-fous réalistes (Lot 3A) :
+    - temps de vol borné (`max_gap_s`, au-delà c'est une remise en jeu ou un trou) ;
+    - vitesse moyenne plafonnée (`max_speed_ms`, écarte les téléportations bruitées) ;
+    - contrôle confirmé sur au moins `min_hold_frames` chez le passeur ou le receveur
+      (écarte les oscillations 1 image entre deux joueurs proches).
     """
     events: list[Event] = []
-    changes = [t for t in range(1, len(carrier)) if carrier[t] != carrier[t - 1]]
+    n = len(carrier)
+    if n < 2:
+        return events
+
+    # Pré-calcul de la durée (en images) de chaque segment constant de porteur.
+    runs: list[tuple[int, int, int]] = []  # (start_idx, end_idx_excl, track_id)
+    start = 0
+    for idx in range(1, n + 1):
+        if idx == n or carrier[idx] != carrier[start]:
+            runs.append((start, idx, int(carrier[start])))
+            start = idx
+
     last_holder: int | None = None
     last_t: int | None = None
+    last_hold_len = 0
 
-    for t in changes:
-        prev, cur = int(carrier[t - 1]), int(carrier[t])
-        if prev != NO_CARRIER:
-            last_holder, last_t = prev, t - 1
-        if cur == NO_CARRIER or last_holder is None or last_t is None or cur == last_holder:
+    for r_start, r_end, cur in runs:
+        if cur == NO_CARRIER:
+            continue
+        cur_len = r_end - r_start
+        if last_holder is None or last_t is None:
+            if cur_len >= min_hold_frames:
+                last_holder, last_t, last_hold_len = cur, r_end - 1, cur_len
+            continue
+        if cur == last_holder:
+            last_t = r_end - 1
+            last_hold_len = max(last_hold_len, cur_len)
             continue
 
-        p0, p1 = ball_m[last_t], ball_m[t]
+        # Écarte deux micro-contacts d'une seule image (bruit de détection / duel).
+        if last_hold_len < min_hold_frames and cur_len < min_hold_frames:
+            continue
+
+        gap_s = (r_start - last_t) * dt
+        if gap_s <= 0 or gap_s > max_gap_s:
+            if cur_len >= min_hold_frames:
+                last_holder, last_t, last_hold_len = cur, r_end - 1, cur_len
+            continue
+
+        p0, p1 = ball_m[last_t], ball_m[r_start]
         if not (np.all(np.isfinite(p0)) and np.all(np.isfinite(p1))):
+            if cur_len >= min_hold_frames:
+                last_holder, last_t, last_hold_len = cur, r_end - 1, cur_len
             continue
         dist = float(np.hypot(p1[0] - p0[0], p1[1] - p0[1]))
         if dist < min_dist_m:
+            if cur_len >= min_hold_frames:
+                last_holder, last_t, last_hold_len = cur, r_end - 1, cur_len
+            continue
+        if dist / max(dt, gap_s) > max_speed_ms:
+            if cur_len >= min_hold_frames:
+                last_holder, last_t, last_hold_len = cur, r_end - 1, cur_len
             continue
 
         same_team = sides.get(last_holder) == sides.get(cur) and sides.get(last_holder) is not None
@@ -209,7 +254,7 @@ def detect_passes(
                 meta={"distance_m": round(dist, 1), "receiver_track": cur},
             )
         )
-        last_holder, last_t = cur, t
+        last_holder, last_t, last_hold_len = cur, r_end - 1, cur_len
     return events
 
 
@@ -222,6 +267,8 @@ def detect_shots(
     width_m: float,
     min_speed_ms: float = 9.0,
     max_distance_m: float = 40.0,
+    max_speed_ms: float = 42.0,
+    cooldown_s: float = 3.0,
 ) -> list[Event]:
     """Tirs : ballon FRAPPÉ vers la cage adverse, depuis une distance plausible.
 
@@ -231,7 +278,12 @@ def detect_shots(
     d'un joueur. On exige donc une frappe, c'est-à-dire l'un des deux signes :
       - un porteur identifié dans les 0,6 s qui précèdent ;
       - une accélération nette du ballon (il était au moins deux fois plus lent).
-    Un ballon déjà lancé qui traverse le cadre ne déclenche plus rien.
+
+    Garde-fous réalistes (Lot 3A) :
+      - plafond physique `max_speed_ms` (42 m/s) pour rejeter les sauts d'homographie ;
+      - continuité vers le but sur l'image suivante (élimine les pics 1 image) ;
+      - exclusion des passes tendues reçues par un coéquipier loin de la ligne de but ;
+      - temps mort de `cooldown_s` (3 s) entre deux tirs.
     """
     events: list[Event] = []
     goals = {"A": np.array([length_m, width_m / 2.0]), "B": np.array([0.0, width_m / 2.0])}
@@ -242,8 +294,10 @@ def detect_shots(
     goal_w = min(7.32, width_m * 0.14)
     corridor_pad = 4.0
     lookback = max(1, round(0.6 / dt))
+    pass_lookahead = max(2, round(1.2 / dt))
     cooldown = 0
-    for t in range(1, len(ball_m)):
+    n = len(ball_m)
+    for t in range(1, n):
         if cooldown > 0:
             cooldown -= 1
             continue
@@ -252,7 +306,7 @@ def detect_shots(
             continue
         v = (p1 - p0) / dt
         speed = float(np.hypot(v[0], v[1]))
-        if speed < eff_min_speed:
+        if speed < eff_min_speed or speed > max_speed_ms:
             continue
 
         # Signe de frappe n°1 : un joueur portait le ballon juste avant.
@@ -270,10 +324,16 @@ def detect_shots(
         if not (had_carrier or accelerated):
             continue
 
-        holder = int(carrier[t - 1])
+        holder = int(carrier[t - 1]) if len(carrier) > t - 1 else NO_CARRIER
+        if holder == NO_CARRIER and had_carrier:
+            recent = [int(c) for c in carrier[lo:t] if c != NO_CARRIER]
+            if recent:
+                holder = recent[-1]
         side = sides.get(holder) if holder != NO_CARRIER else None
         if side is None:
-            # Sans porteur identifié, on déduit l'intention du sens du tir.
+            # Sans porteur identifié, on exige une accélération franche et une trajectoire très nette.
+            if not accelerated or speed < eff_min_speed * 1.15:
+                continue
             side = "A" if v[0] > 0 else "B"
         target = goals[side]
         to_goal = target - p0
@@ -288,8 +348,54 @@ def detect_shots(
             if time_to_line > 0:
                 y_at_line = p0[1] + v[1] * time_to_line
                 aims_goal_line = (target[1] - goal_w / 2.0 - corridor_pad) <= y_at_line <= (target[1] + goal_w / 2.0 + corridor_pad)
+        if not had_carrier and (cos < 0.85 or not aims_goal_line):
+            continue
         if cos < 0.78 and not (cos >= 0.65 and aims_goal_line):
             continue
+
+        # Confirmation multi-images : le ballon doit poursuivre sa course vers le but
+        # (sauf frappe à bout portant qui franchit déjà la ligne de but).
+        at_goal_line = (side == "A" and p1[0] >= length_m - 1.5) or (side == "B" and p1[0] <= 1.5)
+        if not at_goal_line:
+            nxt_idx = next(
+                (j for j in range(t + 1, min(n, t + 3)) if np.all(np.isfinite(ball_m[j]))),
+                None,
+            )
+            if nxt_idx is None:
+                if not had_carrier:
+                    continue
+            else:
+                p2 = ball_m[nxt_idx]
+                dt_next = (nxt_idx - t) * dt
+                v_next = (p2 - p1) / dt_next
+                next_speed = float(np.hypot(v_next[0], v_next[1]))
+                dist_p2 = float(np.hypot(target[0] - p2[0], target[1] - p2[1]))
+                if (
+                    float(np.dot(v_next, v)) <= 0.0
+                    or next_speed < 0.35 * eff_min_speed
+                    or next_speed > max_speed_ms
+                    or dist_p2 >= dist - 1.2
+                ):
+                    continue
+
+        # Si un coéquipier réceptionne proprement le ballon à plus de 4 m du but,
+        # il s'agit d'une passe vers l'avant et non d'un tir.
+        if len(carrier) and side in ("A", "B"):
+            received_by_mate = False
+            hi = min(n, t + 1 + pass_lookahead)
+            for k in range(t + 1, hi):
+                ck = int(carrier[k])
+                if ck != NO_CARRIER and ck != holder and sides.get(ck) == side:
+                    # Vérifie que le contrôle dure >= 2 images (ou fin de séquence) loin du but.
+                    holds = (k + 1 < n and int(carrier[k + 1]) == ck) or (k > t + 1 and int(carrier[k - 1]) == ck)
+                    pk = ball_m[k]
+                    if holds and np.all(np.isfinite(pk)):
+                        dist_goal_k = abs(target[0] - float(pk[0]))
+                        if dist_goal_k >= 4.0:
+                            received_by_mate = True
+                            break
+            if received_by_mate:
+                continue
 
         events.append(
             Event(
@@ -303,7 +409,7 @@ def detect_shots(
                 meta={"speed_ms": round(speed, 1), "distance_m": round(dist, 1)},
             )
         )
-        cooldown = round(1.5 / dt)
+        cooldown = max(1, round(cooldown_s / dt))
     return events
 
 

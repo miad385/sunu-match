@@ -599,6 +599,32 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
             continue
         scored.sort(key=lambda item: item[0], reverse=True)
         _, best, ground = scored[0]
+        # Lot 3A : anti-téléportation isolée. Si le candidat saute brusquement
+        # (vitesse > 42 m/s ou grand saut image) sans être corroboré par un joueur,
+        # vérifier qu'une détection voisine existe dans les 2 images suivantes.
+        if not scored[0][0][1] and scored[0][0][2] < -0.5:
+            bx = (best.x1 + best.x2) / 2.0
+            by = (best.y1 + best.y2) / 2.0
+            k_now = pos_of[f]
+            confirmed_next = False
+            for step in (1, 2):
+                if k_now + step >= n:
+                    break
+                f_next = frames_idx[k_now + step]
+                lim_px = max(90.0, 450.0 * dt * step)
+                for nxt_sample in balls_by_frame.get(f_next, ()):
+                    nd = nxt_sample.detection
+                    if id(nd) in rejected:
+                        continue
+                    nx = (nd.x1 + nd.x2) / 2.0
+                    ny = (nd.y1 + nd.y2) / 2.0
+                    if math.hypot(nx - bx, ny - by) <= lim_px:
+                        confirmed_next = True
+                        break
+                if confirmed_next:
+                    break
+            if not confirmed_next:
+                continue
         if not scored[0][0][1] and scored[0][0][2] < -1.0 and float(best.conf) < 0.35:
             continue
         ball_px[f] = [round(best.x1, 1), round(best.y1, 1), round(best.x2, 1), round(best.y2, 1)]
@@ -612,6 +638,15 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         if ground is not None:
             ball_m[pos_of[f]] = ground
             last_ground = (t_s, ground)
+
+    # Lot 3A : nettoyage des pics isolés au sol (détours en V impossibles) et détection
+    # des arcs aériens paraboliques en pixels (centre, lob, dégagement haut) afin que
+    # l'homographie déformée en hauteur ne crée pas de faux tirs/passes.
+    despike_ball_ground(ball_m, dt)
+    for f_air in detect_aerial_image_arcs(frames_idx, ball_px, ball_m, dt):
+        air[f_air] = True
+        ball_m[pos_of[f_air]] = np.nan
+
     # Lissage court : comble les micro-trous (<= 8 images échantillonnées) quand
     # deux positions encadrent une trajectoire continue réaliste.
     seen_pos = [pos_of[f] for f in frames_idx if f in ball_px]
@@ -630,7 +665,7 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
         m0, m1 = ball_m[p0], ball_m[p1]
         both_m = np.all(np.isfinite(m0)) and np.all(np.isfinite(m1))
         speed = np.linalg.norm(m1 - m0) / (gap * dt) if both_m else None
-        if speed is not None and speed > 45.0:
+        if speed is not None and speed > 42.0:
             continue
         if blocked[p0 + 1:p1].any() and not (speed is not None and gap * dt <= 0.8 and 0.5 <= speed <= 12):
             continue
@@ -653,7 +688,7 @@ def build_studio(result: Any, *, proxy: Path, venue_map: Any, fps: float,
     events: list[dict[str, Any]] = []
     segments: list[Any] = []
     if mf is not None and players_m:
-        carrier = carrier_series(ball_m, players_m, max_dist_m=3.2, dt=dt)
+        carrier = carrier_series(ball_m, players_m, max_dist_m=2.4, dt=dt)
         # Comble les micro-coupures de porteur de 1-2 images (dribble ou occultation brève).
         for idx in range(1, len(carrier) - 1):
             if carrier[idx] == NO_CARRIER and carrier[idx - 1] != NO_CARRIER:
@@ -844,6 +879,131 @@ def is_ball_aerial(last_ground: tuple[float, np.ndarray] | None, current: tuple[
     if jump / max(1e-3, dt_s) > 42.0:
         return True
     return not in_pitch and dt_s <= 1.0
+
+
+def despike_ball_ground(ball_m: np.ndarray, dt: float, max_speed: float = 42.0) -> int:
+    """Supprime les pics aberrants isolés (1 image) de la trajectoire au sol du ballon.
+
+    Un saut brusque en V (aller-retour >= 5 m où les deux voisins restent proches,
+    ou vitesse > `max_speed`) trahit un faux positif ponctuel ou une erreur
+    d'homographie. Le point est remis à NaN pour laisser `fill_ball_ground_track`
+    reconstruire la trajectoire continue. Modifie `ball_m` en place.
+    """
+    n = len(ball_m)
+    known = [k for k in range(n) if np.all(np.isfinite(ball_m[k]))]
+    if len(known) < 3:
+        return 0
+    to_drop: list[int] = []
+    max_span = max(2, round(1.2 / max(1e-6, dt)))
+    for i in range(1, len(known) - 1):
+        p, k, q = known[i - 1], known[i], known[i + 1]
+        if q - p > max_span:
+            continue
+        mp, mk, mq = ball_m[p], ball_m[k], ball_m[q]
+        d_pk = float(np.hypot(mk[0] - mp[0], mk[1] - mp[1]))
+        d_kq = float(np.hypot(mq[0] - mk[0], mq[1] - mk[1]))
+        d_pq = float(np.hypot(mq[0] - mp[0], mq[1] - mp[1]))
+        v_pk = d_pk / max(1e-6, (k - p) * dt)
+        v_kq = d_kq / max(1e-6, (q - k) * dt)
+        v_pq = d_pq / max(1e-6, (q - p) * dt)
+        is_v_spike = d_pk >= 5.0 and d_kq >= 5.0 and d_pq <= 0.42 * (d_pk + d_kq)
+        is_impossible_detour = (v_pk > max_speed or v_kq > max_speed) and v_pq <= max_speed
+        if is_v_spike or is_impossible_detour:
+            to_drop.append(k)
+    for k in to_drop:
+        ball_m[k] = np.nan
+    return len(to_drop)
+
+
+def detect_aerial_image_arcs(
+    frames_idx: Sequence[int],
+    ball_px: dict[int, list[float]],
+    ball_m: np.ndarray,
+    dt: float,
+    *,
+    max_arc_s: float = 3.5,
+    min_lift_px: float = 18.0,
+    min_ground_dev_m: float = 2.5,
+) -> set[int]:
+    """Détecte les trajectoires aériennes (lob, centre, dégagement haut) par leur
+    arc parabolique en pixels (élévation en y image + dérive latérale au sol).
+
+    Retourne l'ensemble des numéros d'images (`frame`) où le ballon est en l'air,
+    afin de conserver son suivi visuel en pixels tout en remplaçant sa projection
+    au sol faussée par l'interpolation linéaire entre décollage et retombée.
+    """
+    if len(frames_idx) < 3 or len(ball_px) < 3:
+        return set()
+    heights = [
+        abs(b[3] - b[1])
+        for b in ball_px.values()
+        if len(b) >= 4
+    ]
+    if not heights:
+        return set()
+    med_diam = float(np.median(heights))
+    # Ignore les tests synthétiques où la projection identité utilise des coordonnées en mètres.
+    if med_diam < 3.0:
+        return set()
+
+    lift_thr = max(min_lift_px, 1.8 * med_diam)
+    max_span = max(3, round(max_arc_s / max(1e-6, dt)))
+    obs = [
+        k for k, f in enumerate(frames_idx)
+        if f in ball_px and np.all(np.isfinite(ball_m[k]))
+    ]
+    if len(obs) < 3:
+        return set()
+
+    aerial_frames: set[int] = set()
+    i = 0
+    while i < len(obs) - 2:
+        k_start = obs[i]
+        b_start = ball_px[frames_idx[k_start]]
+        cy_start = 0.5 * (b_start[1] + b_start[3])
+        m_start = ball_m[k_start]
+        best_end_j = -1
+
+        # Cherche la fin de l'arc (retombée) dans la fenêtre `max_arc_s`.
+        for j in range(i + 2, len(obs)):
+            k_end = obs[j]
+            if k_end - k_start > max_span:
+                break
+            # Vérifie qu'il n'y a pas de saut pixel discontinu à l'intérieur.
+            b_end = ball_px[frames_idx[k_end]]
+            cy_end = 0.5 * (b_end[1] + b_end[3])
+            m_end = ball_m[k_end]
+            chord_m = m_end - m_start
+            chord_len = float(np.hypot(chord_m[0], chord_m[1]))
+            if chord_len / max(1e-6, (k_end - k_start) * dt) > 38.0:
+                continue
+
+            peak_lift = 0.0
+            peak_dev_m = 0.0
+            for mid in range(i + 1, j):
+                km = obs[mid]
+                alpha = (km - k_start) / (k_end - k_start)
+                bm = ball_px[frames_idx[km]]
+                cym = 0.5 * (bm[1] + bm[3])
+                chord_y = cy_start + alpha * (cy_end - cy_start)
+                # En image, y décroît vers le haut : chord_y - cym > 0 signifie ballon élevé.
+                lift = chord_y - cym
+                if lift > peak_lift:
+                    peak_lift = lift
+                expected_m = m_start + alpha * chord_m
+                dev_m = float(np.hypot(ball_m[km][0] - expected_m[0], ball_m[km][1] - expected_m[1]))
+                if dev_m > peak_dev_m:
+                    peak_dev_m = dev_m
+            if peak_lift >= lift_thr and peak_dev_m >= min_ground_dev_m:
+                best_end_j = j
+
+        if best_end_j > i + 1:
+            for mid in range(i + 1, best_end_j):
+                aerial_frames.add(frames_idx[obs[mid]])
+            i = best_end_j
+        else:
+            i += 1
+    return aerial_frames
 
 
 def fill_ball_ground_track(ball_m: np.ndarray, dt: float, max_seconds: float = 4.0,

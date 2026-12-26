@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
-import { VenueSelect, type MatchMap } from '../components/VenueSelect'
-import { draftError, newDraft, readDraft, saveDraft, syncDraft, type FieldDraft, type DraftTeam } from '../lib/fieldDraft'
+import { VenueSelect, type MatchMap, type SelectedPitchMeta } from '../components/VenueSelect'
+import { draftError, newDraft, readDraft, saveDraft, syncDraft, type DraftPlayer, type FieldDraft, type DraftTeam } from '../lib/fieldDraft'
 import { FORMAT_PRESETS, MARKINGS, SURFACES, presetFor } from '../lib/formats'
 import { useApp } from '../store'
 import { loadMatchPresets, normalizeHexColor, type MatchPresetsBundle } from '../services/clubScoutService'
 import { createExternalOpponent } from '../services/groupTeamService'
+import { defaultCheckinFromKickoff, loadTeamRosterForMatch, type TeamRosterMember } from '../services/matchScheduleService'
 
 const stages = ['Équipes & Matériel', 'Terrain', 'Finalisation'] as const
 
@@ -39,9 +40,17 @@ export default function NewMatch() {
   const [presets, setPresets] = useState<MatchPresetsBundle>({ orgs: [], teams: [], competitions: [], external_opponents: [] })
   const [quickOppName, setQuickOppName] = useState('')
   const [quickOppBusy, setQuickOppBusy] = useState(false)
+  const [rosterMembers, setRosterMembers] = useState<TeamRosterMember[]>([])
+  const [guestNameA, setGuestNameA] = useState('')
+  const [guestNumA, setGuestNumA] = useState('')
+  const [guestNameB, setGuestNameB] = useState('')
+  const [guestNumB, setGuestNumB] = useState('')
   const step = draft.step
   const patch = (values: Partial<FieldDraft>) => setDraft((d) => ({ ...d, ...values }))
   const changeMap = useCallback((map: MatchMap) => setDraft((d) => ({ ...d, map })), [])
+  const applyPitchMeta = useCallback((meta: SelectedPitchMeta) => {
+    setDraft((d) => ({ ...d, length: meta.length_m, width: meta.width_m, marking: meta.marking }))
+  }, [])
   const online = navigator.onLine
 
   useEffect(() => {
@@ -52,6 +61,18 @@ export default function NewMatch() {
     })
     return () => { active = false }
   }, [online])
+
+  useEffect(() => {
+    if (!online || !draft.homeTeamId) {
+      setRosterMembers([])
+      return
+    }
+    let active = true
+    void loadTeamRosterForMatch(draft.homeTeamId).then((rows) => {
+      if (active) setRosterMembers(rows)
+    })
+    return () => { active = false }
+  }, [online, draft.homeTeamId])
 
   useEffect(() => {
     if (owner && !draft.ownerId) {
@@ -70,6 +91,72 @@ export default function NewMatch() {
     nextParams.set('brouillon', draft.id)
     setParams(nextParams, { replace: true })
   }, [draft.id, params, setParams])
+
+  function assignMemberToSide(member: TeamRosterMember, sideIndex: 0 | 1, status: 'starter' | 'sub') {
+    setDraft((d) => {
+      const nextTeams = d.teams.map((t, idx) => {
+        const cleaned = (t.players ?? []).filter((p) => p.profileId !== member.profile_id)
+        if (idx !== sideIndex) return { ...t, players: cleaned }
+        const added: DraftPlayer = {
+          id: `m-${member.profile_id}`,
+          profileId: member.profile_id,
+          name: member.display_name,
+          shirtNumber: member.shirt_number,
+          position: member.position,
+          status,
+        }
+        return { ...t, players: [...cleaned, added] }
+      }) as FieldDraft['teams']
+      return { ...d, teams: nextTeams }
+    })
+  }
+
+  function removeDraftPlayer(sideIndex: 0 | 1, playerId: string) {
+    setDraft((d) => {
+      const nextTeams = d.teams.map((t, idx) =>
+        idx === sideIndex ? { ...t, players: (t.players ?? []).filter((p) => p.id !== playerId) } : t,
+      ) as FieldDraft['teams']
+      return { ...d, teams: nextTeams }
+    })
+  }
+
+  function toggleDraftPlayerStatus(sideIndex: 0 | 1, playerId: string) {
+    setDraft((d) => {
+      const nextTeams = d.teams.map((t, idx) =>
+        idx === sideIndex
+          ? {
+              ...t,
+              players: (t.players ?? []).map((p) =>
+                p.id === playerId ? { ...p, status: p.status === 'sub' ? 'starter' : 'sub' } : p,
+              ),
+            }
+          : t,
+      ) as FieldDraft['teams']
+      return { ...d, teams: nextTeams }
+    })
+  }
+
+  function addGuestPlayer(sideIndex: 0 | 1) {
+    const rawName = (sideIndex === 0 ? guestNameA : guestNameB).trim()
+    const rawNum = (sideIndex === 0 ? guestNumA : guestNumB).trim()
+    if (!rawName) return
+    const num = rawNum ? Number(rawNum) : null
+    const player: DraftPlayer = {
+      id: `g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      profileId: null,
+      name: rawName,
+      shirtNumber: num && Number.isInteger(num) && num >= 1 && num <= 99 ? num : null,
+      status: 'starter',
+    }
+    setDraft((d) => {
+      const nextTeams = d.teams.map((t, idx) =>
+        idx === sideIndex ? { ...t, players: [...(t.players ?? []), player] } : t,
+      ) as FieldDraft['teams']
+      return { ...d, teams: nextTeams }
+    })
+    if (sideIndex === 0) { setGuestNameA(''); setGuestNumA('') }
+    else { setGuestNameB(''); setGuestNumB('') }
+  }
 
   function updateTeam(index: number, values: Partial<DraftTeam>) {
     setDraft((d) => {
@@ -373,26 +460,164 @@ export default function NewMatch() {
               )}
             </div>
           )}
+          {/* Sélecteur interactif des membres du groupe / équipe (comptes existants) */}
+          {rosterMembers.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-pitch/35 bg-night/60 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-ink">
+                  Membres avec compte ({rosterMembers.length}) — clique pour répartir A / B / Remplaçant
+                </p>
+                <span className="text-[11px] text-ink/55">Modifiable jusqu’au début de l’enregistrement</span>
+              </div>
+              <ul className="space-y-1.5">
+                {rosterMembers.map((m) => {
+                  const inA = (draft.teams[0].players ?? []).find((p) => p.profileId === m.profile_id)
+                  const inB = (draft.teams[1].players ?? []).find((p) => p.profileId === m.profile_id)
+                  return (
+                    <li key={m.profile_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line/60 bg-card/60 px-2.5 py-1.5 text-xs">
+                      <span className="font-medium text-ink">
+                        {m.shirt_number ? `#${m.shirt_number} ` : ''}{m.display_name}
+                        {m.position && <span className="ml-1.5 text-ink/55">· {m.position}</span>}
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          onClick={() => assignMemberToSide(m, 0, 'starter')}
+                          className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${inA?.status === 'starter' ? 'border-pitch bg-pitch text-white' : 'border-line text-ink/75'}`}
+                        >
+                          Tit. A
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => assignMemberToSide(m, 0, 'sub')}
+                          className={`rounded-lg border px-2 py-1 text-[11px] ${inA?.status === 'sub' ? 'border-pitch bg-pitch/25 text-ink font-semibold' : 'border-line text-ink/65'}`}
+                        >
+                          Remp. A
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => assignMemberToSide(m, 1, 'starter')}
+                          className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${inB?.status === 'starter' ? 'border-sky-400 bg-sky-500 text-white' : 'border-line text-ink/75'}`}
+                        >
+                          Tit. B
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => assignMemberToSide(m, 1, 'sub')}
+                          className={`rounded-lg border px-2 py-1 text-[11px] ${inB?.status === 'sub' ? 'border-sky-400 bg-sky-500/25 text-ink font-semibold' : 'border-line text-ink/65'}`}
+                        >
+                          Remp. B
+                        </button>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
+
           {draft.teams.map((team, i) => {
             const side = i === 0 ? 'A' : 'B'
-            return <fieldset key={side} className="min-w-0 space-y-2">
-              <legend className="label">Équipe {side}</legend>
+            const sideIdx = i as 0 | 1
+            const selectedPlayers = team.players ?? []
+            const gName = sideIdx === 0 ? guestNameA : guestNameB
+            const gNum = sideIdx === 0 ? guestNumA : guestNumB
+            return <fieldset key={side} className="min-w-0 space-y-2 rounded-xl border border-line/70 bg-night/40 p-3">
+              <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-ink/70">Équipe {side}</legend>
               <div className="flex items-center gap-2">
                 <input aria-label={`Nom équipe ${side}`} className="input min-w-0 flex-1" value={team.label}
                   maxLength={60} onChange={(e) => updateTeam(i, {label: e.target.value})} />
                 <input aria-label={`Couleur du maillot ${side}`} type="color" className="h-12 w-14 rounded-lg bg-night"
                   value={team.color} onChange={(e) => updateTeam(i, {color: e.target.value})} />
               </div>
-              <label className="label">Composition facultative de l’équipe {side}
-                <textarea className="input mt-1" rows={2} value={team.roster}
-                  placeholder={'7 Awa\n10 Moussa'} onChange={(e) => updateTeam(i, {roster: e.target.value})} />
-              </label>
+              {selectedPlayers.length > 0 && (
+                <ul className="flex flex-wrap gap-1.5 pt-1">
+                  {selectedPlayers.map((p) => (
+                    <li key={p.id} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-2.5 py-1 text-xs">
+                      <span className="font-medium text-ink">
+                        {p.shirtNumber ? `#${p.shirtNumber} ` : ''}{p.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleDraftPlayerStatus(sideIdx, p.id)}
+                        className="rounded bg-ink/10 px-1.5 py-0.5 text-[10px] font-semibold text-ink/75"
+                      >
+                        {p.status === 'sub' ? 'Remp.' : 'Tit.'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Retirer ${p.name}`}
+                        onClick={() => removeDraftPlayer(sideIdx, p.id)}
+                        className="text-alert hover:underline"
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <input
+                  className="input min-w-0 flex-1 text-xs"
+                  placeholder={`Ajouter un joueur invité (Équipe ${side})…`}
+                  value={gName}
+                  onChange={(e) => sideIdx === 0 ? setGuestNameA(e.target.value) : setGuestNameB(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addGuestPlayer(sideIdx) } }}
+                />
+                <input
+                  className="input w-16 text-xs"
+                  type="number"
+                  min={1}
+                  max={99}
+                  placeholder="N°"
+                  value={gNum}
+                  onChange={(e) => sideIdx === 0 ? setGuestNumA(e.target.value) : setGuestNumB(e.target.value)}
+                />
+                <button type="button" onClick={() => addGuestPlayer(sideIdx)} className="btn-ghost px-3 py-2 text-xs">
+                  + Ajouter
+                </button>
+              </div>
             </fieldset>
           })}
-          <label className="label">Coup d’envoi
-            <input className="input mt-1" type="datetime-local" value={draft.kickoff}
-              onChange={(e) => patch({kickoff: e.target.value})} />
-          </label>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="label">Coup d’envoi
+              <input
+                className="input mt-1"
+                type="datetime-local"
+                value={draft.kickoff}
+                onChange={(e) => {
+                  const nextKickoff = e.target.value
+                  patch({ kickoff: nextKickoff, checkin: defaultCheckinFromKickoff(nextKickoff, 30) })
+                }}
+              />
+            </label>
+            <div className="space-y-1">
+              <label className="label">Heure du check-in (tenues & ballons)
+                <input
+                  className="input mt-1"
+                  type="datetime-local"
+                  value={draft.checkin ?? defaultCheckinFromKickoff(draft.kickoff, 30)}
+                  onChange={(e) => patch({ checkin: e.target.value })}
+                />
+              </label>
+              <div className="flex flex-wrap gap-1">
+                {([15, 30, 45, 60] as const).map((min) => (
+                  <button
+                    key={min}
+                    type="button"
+                    onClick={() => patch({ checkin: defaultCheckinFromKickoff(draft.kickoff, min) })}
+                    className="rounded-lg border border-line px-2 py-0.5 text-[11px] text-ink/70 hover:border-pitch"
+                  >
+                    −{min} min
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <p className="text-xs text-ink/60">
+            Tu pourras aussi envoyer le lien d’invitation après création et modifier les équipes, l’heure ou le terrain tant que l’enregistrement n’a pas commencé.
+          </p>
         </section>
       </div>}
 
@@ -438,7 +663,7 @@ export default function NewMatch() {
               onChange={(e) => patch({minutes: Number(e.target.value)})} />
           </label>
         </section>
-        {online && <VenueSelect value={draft.map} change={changeMap} userId={owner ?? undefined} initialVenue={params.get('complexe')} />}
+        {online && <VenueSelect value={draft.map} change={changeMap} onPitchMeta={applyPitchMeta} userId={owner ?? undefined} initialVenue={params.get('complexe')} />}
       </div>}
 
       {step === 2 && <section className="card space-y-3" aria-labelledby="capture-title">

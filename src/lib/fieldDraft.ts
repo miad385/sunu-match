@@ -4,7 +4,16 @@ import type { CaptureProfile } from './pitchPolygon'
 import { supabase } from './supabase'
 import type { MatchFormat, PitchMarking, RecPosition, RecSource, Surface, Visibility } from './types'
 
-export interface DraftTeam { label: string; color: string; roster: string }
+export interface DraftPlayer {
+  id: string
+  profileId?: string | null
+  name: string
+  shirtNumber?: number | null
+  position?: string | null
+  status: 'starter' | 'sub'
+}
+
+export interface DraftTeam { label: string; color: string; roster: string; players?: DraftPlayer[] }
 export interface FieldDraft {
   id: string
   pitchId: string
@@ -19,6 +28,8 @@ export interface FieldDraft {
   halves: number
   minutes: number
   kickoff: string
+  /** Heure du check-in pré-match (format datetime-local, défaut -30 min). */
+  checkin?: string
   step: number
   teams: [DraftTeam, DraftTeam]
   visibility: Visibility
@@ -45,12 +56,14 @@ export function newDraft(ownerId: string): FieldDraft {
   const p = presetFor('11v11')
   const now = new Date()
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+  const checkinDate = new Date(now.getTime() - 30 * 60_000)
+  const checkinLocal = new Date(checkinDate.getTime() - checkinDate.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
   return {
     id: crypto.randomUUID(), pitchId: crypto.randomUUID(), ownerId, format: p.format,
     length: p.length_m, width: p.width_m, marking: p.marking, surface: 'grass', estimated: true,
     map: { venue_id: null, venue_pitch_id: null, camera_spot_id: null },
-    halves: 2, minutes: p.halfMinutes, kickoff: local, step: 0, visibility: 'private',
-    teams: [{label: 'Équipe A', color: '#f2b01e', roster: ''}, {label: 'Équipe B', color: '#3b82f6', roster: ''}],
+    halves: 2, minutes: p.halfMinutes, kickoff: local, checkin: checkinLocal, step: 0, visibility: 'private',
+    teams: [{label: 'Équipe A', color: '#f2b01e', roster: '', players: []}, {label: 'Équipe B', color: '#3b82f6', roster: '', players: []}],
     source: 'phone_upload', position: 'unknown', camera: 'unknown', saved: false,
   }
 }
@@ -119,13 +132,16 @@ export async function syncDraft(draft: FieldDraft) {
   })
   const realPitchErr = ignoreDuplicate(pitchError)
   if (realPitchErr) throw realPitchErr
-  const { error: matchError } = await supabase.from('matches').insert({
+  const matchInsert = {
     id: draft.id, format: draft.format, pitch_profile_id: draft.pitchId, ...draft.map,
     owner_org_id: draft.ownerOrgId ?? null,
     competition_id: draft.competitionId ?? null,
-    kickoff_at: new Date(draft.kickoff).toISOString(), halves: draft.halves, half_minutes: draft.minutes,
+    kickoff_at: new Date(draft.kickoff).toISOString(),
+    ...(draft.checkin && Number.isFinite(new Date(draft.checkin).getTime()) ? { checkin_at: new Date(draft.checkin).toISOString() } : {}),
+    halves: draft.halves, half_minutes: draft.minutes,
     owner_id: ownerId, visibility: draft.visibility, status: 'draft',
-  })
+  }
+  const { error: matchError } = await supabase.from('matches').insert(matchInsert as never)
   const realMatchErr = ignoreDuplicate(matchError)
   if (realMatchErr) throw realMatchErr
   const { error: teamsError } = await supabase.from('match_teams').insert(
@@ -144,13 +160,31 @@ export async function syncDraft(draft: FieldDraft) {
     .select('id,side').eq('match_id', draft.id).order('side')
   if (readTeamsError) throw readTeamsError
   if (teams?.length !== 2) throw new Error('Les équipes restent à synchroniser.')
-  const lineups = teams.flatMap((team, index) => parseRoster(draft.teams[index].roster).map((player, row) => ({
-    // 16 bits suffisent ici et le préfixe UUID reste propre à ce match.
-    id: draft.id.slice(0, -5) + (index * 256 + row + 1).toString(16).padStart(5, '0'),
-    match_id: draft.id, match_team_id: team.id, ...player,
-  })))
+  const lineups = teams.flatMap((team, index) => {
+    const structured = draft.teams[index].players ?? []
+    const parsed = structured.length > 0
+      ? structured.map((p) => ({
+          profile_id: p.profileId ?? null,
+          guest_name: p.name.slice(0, 100),
+          shirt_number: p.shirtNumber ?? null,
+          role: p.position ?? null,
+          lineup_status: p.status,
+        }))
+      : parseRoster(draft.teams[index].roster).map((p) => ({
+          profile_id: null,
+          guest_name: p.guest_name,
+          shirt_number: p.shirt_number,
+          role: null,
+          lineup_status: 'starter' as const,
+        }))
+    return parsed.map((player, row) => ({
+      // 16 bits suffisent ici et le préfixe UUID reste propre à ce match.
+      id: draft.id.slice(0, -5) + (index * 256 + row + 1).toString(16).padStart(5, '0'),
+      match_id: draft.id, match_team_id: team.id, ...player,
+    }))
+  })
   if (lineups.length) {
-    const { error: lineupError } = await supabase.from('match_lineups').insert(lineups)
+    const { error: lineupError } = await supabase.from('match_lineups').insert(lineups as never)
     const realLineupErr = ignoreDuplicate(lineupError)
     if (realLineupErr) throw realLineupErr
   }

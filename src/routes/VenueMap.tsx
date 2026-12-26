@@ -1,8 +1,10 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
+import { SatellitePitchPicker } from '../components/SatellitePitchPicker'
 import { supabase } from '../lib/supabase'
 import { clamp, dragRect, goalPoint, locateVenue, pixelToMetres, rectCorners, snapGoal, type Geo, type Point, type Rect } from '../lib/venueMap'
+import type { GeoCoord } from '../lib/satelliteGeo'
 import { parseGoogleMapsCoords, uploadVenuePhoto } from '../services/groupTeamService'
 import { useApp } from '../store'
 
@@ -30,6 +32,7 @@ export default function VenueMap() {
   const [name,setName] = useState('')
   const [mapsUrl,setMapsUrl] = useState('')
   const [panoUrl,setPanoUrl] = useState('')
+  const [satCorners,setSatCorners] = useState<GeoCoord[]>([])
   const [uploadingPhoto,setUploadingPhoto] = useState(false)
   const [width,setWidth] = useState(68), [length,setLength] = useState(105)
   const [estimated,setEstimated] = useState(true), [template,setTemplate] = useState('full_11')
@@ -87,6 +90,7 @@ export default function VenueMap() {
     setBusy(true); setError('')
     try {
       const field = {length_m:length,width_m:width,is_estimated:estimated,marking_template:template,
+        ...(satCorners.length === 4 ? { corners_gps: satCorners.map((c) => [c.lat, c.lon]) } : {}),
         ...(template==='custom'?{custom_lines:lines.map(([a,b])=>({type:'segment',start:metres(a),end:metres(b)}))}:{})}
       const rpc = supabase.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ error: { message: string } | null }>
       const {error:err}=await rpc('save_venue_map',{
@@ -125,6 +129,21 @@ export default function VenueMap() {
       crumbs={[{ label: 'Matchs', to: '/' }, { label: 'Nouveau match', to: '/match/nouveau' }, { label: 'Complexe' }]}
     />
     <label className="label">Nom du complexe<input required className="input" placeholder="Ex. DSC (Dakar Sacré-Cœur)" value={name} onChange={e=>setName(e.target.value)}/></label>
+    <SatellitePitchPicker
+      initialCenter={gps ?? undefined}
+      corners={satCorners}
+      onCenterChange={(c) => { if (!gps) setGps(c) }}
+      onCornersChange={(next, measured) => {
+        setSatCorners(next)
+        if (measured) {
+          setLength(measured.length_m)
+          setWidth(measured.width_m)
+          setEstimated(false)
+          setGps(measured.center)
+          setGpsMsg(`Mesuré sur satellite : ${measured.length_m} × ${measured.width_m} m (${measured.center.lat.toFixed(5)}, ${measured.center.lon.toFixed(5)}).`)
+        }
+      }}
+    />
     <div className="card space-y-3">
       <p className="text-sm font-semibold">Localisation & reconnaissance automatique (optionnel)</p>
       <div className="flex flex-wrap gap-2">

@@ -17,6 +17,7 @@ import {
 import { PageHeader } from '../components/PageHeader'
 import { MatchStepper } from '../components/MatchStepper'
 import { RefereePanel } from '../components/RefereePanel'
+import { MatchCountdownBar } from '../components/MatchCountdownBar'
 import { MatchPrepCheckinPanel } from '../components/MatchPrepCheckinPanel'
 import { RefereeDesignation } from '../components/ecosystem/RefereeDesignation'
 import { StitchDetails } from '../components/capture/StitchDetails'
@@ -99,6 +100,27 @@ export default function MatchPage() {
 
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
+  const [venueInfo, setVenueInfo] = useState<{ id: string; name: string; lat: number | null; lon: number | null; maps_url: string | null } | null>(null)
+  const [pitchName, setPitchName] = useState<string | null>(null)
+
+  useEffect(() => {
+    const vid = match?.venue_id
+    const pid = match?.venue_pitch_id
+    if (!vid) { setVenueInfo(null); setPitchName(null); return }
+    let active = true
+    void (async () => {
+      const sb = supabase as unknown as { from: (t: string) => ReturnType<typeof supabase.from> }
+      const { data: v } = await sb.from('venues').select('id, name, lat, lon, maps_url').eq('id', vid).maybeSingle()
+      if (active) setVenueInfo((v as unknown as { id: string; name: string; lat: number | null; lon: number | null; maps_url: string | null } | null) ?? null)
+      if (pid) {
+        const { data: vp } = await supabase.from('venue_pitches').select('name').eq('id', pid).maybeSingle()
+        if (active) setPitchName((vp as { name?: string } | null)?.name ?? null)
+      } else if (active) {
+        setPitchName(null)
+      }
+    })()
+    return () => { active = false }
+  }, [match?.venue_id, match?.venue_pitch_id])
   const [showCalibrator, setShowCalibrator] = useState(false)
   const [showLandmarks, setShowLandmarks] = useState(false)
   const [proposedIgnored, setProposedIgnored] = useState(false)
@@ -537,6 +559,24 @@ export default function MatchPage() {
           <Link to={`/match/${match.id}/filmer`} className="btn-primary mt-3 w-full">Filmer le match</Link>
         )}
       </section>
+
+      <MatchCountdownBar
+        matchId={match.id}
+        status={match.status}
+        format={match.format}
+        halves={match.halves}
+        halfMinutes={match.half_minutes}
+        kickoffAt={match.kickoff_at}
+        checkinAt={(match as unknown as { checkin_at?: string | null }).checkin_at ?? null}
+        teamALabel={teamA?.label ?? 'Équipe A'}
+        teamBLabel={teamB?.label ?? 'Équipe B'}
+        teamAColor={teamA?.color}
+        teamBColor={teamB?.color}
+        venue={venueInfo}
+        pitchName={pitchName}
+        canEdit={canWrite}
+        onUpdated={() => { void reload() }}
+      />
 
       <MatchStepper
         matchId={match.id}

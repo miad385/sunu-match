@@ -1,5 +1,20 @@
 # PASSATION — le bâton du relais
 
+## 26/12/2026 (après-midi) — Lots 2C, 2D & 3A : Sélecteur comptes joueurs, Check-in & Countdown, Carte satellite 4 coins & Suivi ballon réaliste (Antigravity)
+
+- **Lot 2C — Composition par comptes, Check-in, Compte à rebours & Édition avant captation (`0043_match_checkin_schedule_gps.sql` appliquée et verrouillée `43`)** :
+  - Migration `0043` : `matches.checkin_at`, `venue_fields.corners_gps`, RPC `list_team_roster_for_match` et `update_match_details` (modifiable tant que le match est en `draft` avant enregistrement, avec notification automatique de tous les joueurs/staff).
+  - `NewMatch.tsx` & `fieldDraft.ts` : remplacement du champ texte libre par un **sélecteur interactif de comptes membres** (`Tit. A / Remp. A / Tit. B / Remp. B` + ajout invité ponctuel) et sélection de l’heure de **check-in** (préréglages `-15 / -30 / -45 / -60 min`).
+  - `MatchCountdownBar.tsx` & `Match.tsx` : bandeau **compte à rebours en direct** (check-in + coup d’envoi), lien **Itinéraire Google Maps**, et bouton **Modifier le match** avant le début de la captation (heure, check-in, format, terrain, équipes + note diffusée aux convoqués).
+- **Lot 2D — Cartographie satellite HD 4 coins & Sélecteur visuel de terrains (`SatellitePitchPicker.tsx`, `satelliteGeo.ts`, `VenueMap.tsx`, `VenueSelect.tsx`, `netlify.toml`)** :
+  - Carte satellite haute résolution zoomable (Esri World Imagery + recherche Nominatim + GPS, CSP mise à jour) permettant de cliquer les **4 coins d’un terrain sur place ou à distance** : calcul géodésique exact `longueur × largeur`, centre GPS et stockage dans `venue_fields.corners_gps`.
+  - `VenueSelect.tsx` remplacé par des **cartes visuelles de complexes** (miniature satellite ou photo panoramique) + vignettes cliquables de sous-terrains (Complet / 1/2 / 1/4) avec dimensions exactes `L × W m` synchronisées automatiquement dans `NewMatch.tsx`.
+- **Lot 3A — Suivi ballon sol/aérien & réalisme Tirs/Passes/xG (`worker/src/eav/events.py`, `worker/src/eav/studio/analysis.py`, `worker/tests/test_ball_realism_3a.py`)** :
+  - Anti-téléportation par validation sur les 2 images suivantes + `despike_ball_ground` (retrait des pics isolés en V) + `detect_aerial_image_arcs` (détection parabolique en pixels des ballons levés — lobs, centres, dégagements — qui conserve le marqueur visuel en l’air tout en reconstruisant une trace au sol rectiligne sans fausse projection homographique).
+  - `detect_shots` : plafond physique `42 m/s`, confirmation multi-images vers le but (rejet des pics 1 image), exclusion des passes tendues réceptionnées par un coéquipier loin du but, et cooldown porté à `3,0 s` (corrige l’explosion à 325 tirs / 17 xG).
+  - `detect_passes` : temps de vol borné (`<= 6 s`), vitesse plafonnée (`<= 42 m/s`), contrôle minimal `>= 2` images chez le passeur ou le receveur (corrige l’explosion à 872 passes), rayon porteur resserré à `2,4 m`.
+  - **À noter pour RunPod** : la prochaine analyse GPU utilisera ces correctifs Lot 3A dès reconstruction de l’image Docker RunPod depuis `codex/alpha-terrain` / `main`.
+
 ## 26/12/2026 (midi) — Lots UX-A & UX-B : Menus PC-First / Mobile-First, accès direct `/groupe/:id`, Wizard Captation 4 étapes & Wizard Création 3 étapes (Antigravity)
 
 - **Navigation PC-First & Mobile-First (`AppShell.tsx`, `WorkspaceHome.tsx`, `App.tsx`)** :
