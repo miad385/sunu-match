@@ -256,6 +256,8 @@ export default function App() {
         <Route path="/match/:id/filmer" element={<Protected offline><Record /></Protected>} />
         <Route path="/rejoindre" element={<Join />} />
         <Route path="/espaces" element={<Protected><Spaces /></Protected>} />
+        <Route path="/groupe/:teamId" element={<Protected><Spaces /></Protected>} />
+        <Route path="/equipe/:teamId" element={<Protected><Spaces /></Protected>} />
         <Route path="/recruteurs" element={<Protected><Recruiters /></Protected>} />
         <Route path="/profil" element={<Protected><Profile /></Protected>} />
         <Route path="/inviter" element={<Protected><Invite /></Protected>} />

@@ -1,5 +1,19 @@
 # PASSATION — le bâton du relais
 
+## 26/12/2026 (midi) — Lots UX-A & UX-B : Menus PC-First / Mobile-First, accès direct `/groupe/:id`, Wizard Captation 4 étapes & Wizard Création 3 étapes (Antigravity)
+
+- **Navigation PC-First & Mobile-First (`AppShell.tsx`, `WorkspaceHome.tsx`, `App.tsx`)** :
+  - Barre latérale PC : bouton permanent **`+ Nouveau match`**, rubriques de l’espace, nouvelle section **« Mes groupes & équipes »** listant chaque groupe/équipe réel (ex. **`SN Boys`** cliquable en 1 clic vers `/groupe/:id`), lien `+ Créer` (`/espaces?creer=1`) et **Terrains & complexes** (`/complexes/nouveau`).
+  - Mobile : accès rapide `+ Match` dans l’en-tête + tiroir *Plus* enrichi avec la liste cliquable **« Mes groupes & équipes »**, Terrains et Guide 2–3 téléphones.
+  - Cartes `TeamCodeCard` sur l’accueil rendues entièrement cliquables vers `/groupe/:id` (plus de renvoi aveugle vers `/espaces` / Mes matchs).
+- **Wizard Captation Step-by-Step 4 étapes (`Record.tsx`)** :
+  - **Étape 1** : 4 cartes tactiles (*2 Téléphones SUNU Sync*, *3 Téléphones 180°*, *1 Téléphone seul*, *Importer des fichiers*).
+  - **Étape 2** *(2–3 tél.)* : schéma visuel vu de derrière le mât + choix *Gauche (Pilote) / Centre / Droite* qui active automatiquement l’aperçu caméra.
+  - **Étape 3** : aperçu caméra plein cadre + sélecteur d’objectif + appairage temps réel `PhoneLink` + bouton unique *Démarrer ensemble* (aide au placement, niveau et secours hors réseau rangés dans des `<details>` propres).
+  - **Étape 4** : tournage épuré (voyant `● ENREGISTREMENT`, chrono géant, But A/B, synchro, Pause/Terminer) → écran de fin & **envoi Wi-Fi automatique**.
+- **Wizard Création d’espace 3 étapes (`Spaces.tsx`)** : Type (4 cartes) → Identité + logo optionnel → Écran prêt avec code, partage WhatsApp et accès direct `/groupe/:id`.
+- **Déploiement** : poussé sur `main` & `codex/alpha-terrain`, déployé en production `https://sunu-match.netlify.app` **et** synchronisé sur l’alias `https://terrain-alpha--sunu-match.netlify.app` pour éliminer le décalage d’URL.
+
 ## 26/12/2026 (fin matinée) — Lot 2B : Invitations poste/numéro, demandes de changement, convocations & check-in visuel tenue/ballons (Antigravity)
 
 - **Migration `0042_invitations_convocations_checkins.sql`** appliquée sur `vxhxqqcsumbnazxourqe` et verrouillée (`42` migrations) :

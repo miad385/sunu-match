@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { InviteForm } from '../components/ecosystem/InviteForm'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useApp } from '../store'
 import { CompetitionSpace } from '../components/CompetitionSpace'
@@ -59,18 +59,24 @@ const STATUS_LABEL: Record<string, string> = {
 
 type Dict = Record<string, unknown>
 
-/** Tableau de bord par espace (joueur, équipe, organisation, compétition). */
+/** Tableau de bord par espace (joueur, groupe/équipe, organisation, compétition). */
 export default function Spaces() {
+  const { teamId } = useParams<{ teamId?: string }>()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const { session, spaceKey, setSpaceKey } = useApp()
   const [spaces, setSpaces] = useState<SpaceOption[]>([])
   const [loading, setLoading] = useState(true)
-  const [createOpen, setCreateOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(() => searchParams.get('creer') === '1')
+  const [createStep, setCreateStep] = useState<1 | 2 | 3>(1)
+  const [createdResult, setCreatedResult] = useState<{ id: string; name: string; kind: 'group' | 'team' | 'org' | 'competition'; joinCode?: string } | null>(null)
   const [newKind, setNewKind] = useState<'group' | 'team' | 'org' | 'competition' | 'profile'>('group')
   const [newName, setNewName] = useState('')
   const [newSubkind, setNewSubkind] = useState('adhoc')
   const [newCity, setNewCity] = useState('')
   const [newFormat, setNewFormat] = useState('11v11')
   const [newOrgId, setNewOrgId] = useState('')
+  const [newLogoFile, setNewLogoFile] = useState<File | null>(null)
   const [creating, setCreating] = useState(false)
   const [createMsg, setCreateMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -78,28 +84,56 @@ export default function Spaces() {
     setLoading(true)
     const s = await loadMySpaces()
     setSpaces(s)
-    if (selectKey && s.some((x) => x.key === selectKey)) {
-      setSpaceKey(selectKey)
-    } else if (!s.some((x) => x.key === spaceKey)) {
+    const wanted = selectKey ?? (teamId ? `team:${teamId}` : searchParams.get('espace'))
+    if (wanted && s.some((x) => x.key === wanted)) {
+      setSpaceKey(wanted)
+    } else if (!teamId && !s.some((x) => x.key === spaceKey)) {
       setSpaceKey('personal')
     }
     setLoading(false)
-  }, [spaceKey, setSpaceKey])
+  }, [spaceKey, setSpaceKey, teamId, searchParams])
 
   useEffect(() => {
     if (!session) return
     void refreshSpaces()
   }, [session, refreshSpaces])
 
+  useEffect(() => {
+    if (searchParams.get('creer') === '1') {
+      setCreateOpen(true)
+      setCreateStep(1)
+      setCreatedResult(null)
+    }
+  }, [searchParams])
+
   const current = useMemo(
-    () => spaces.find((s) => s.key === spaceKey) ?? spaces[0],
-    [spaces, spaceKey]
+    () => (teamId ? spaces.find((s) => s.key === `team:${teamId}`) : spaces.find((s) => s.key === spaceKey)) ?? spaces[0],
+    [spaces, spaceKey, teamId]
   )
   const myOrgs = useMemo(() => spaces.filter((s) => s.type === 'org' && s.id), [spaces])
 
+  function openCreateWizard() {
+    setCreateOpen(true)
+    setCreateStep(1)
+    setCreatedResult(null)
+    setCreateMsg(null)
+    setNewLogoFile(null)
+  }
+
+  function closeCreateWizard() {
+    setCreateOpen(false)
+    setCreateStep(1)
+    setCreatedResult(null)
+    if (searchParams.get('creer') === '1') {
+      const next = new URLSearchParams(searchParams)
+      next.delete('creer')
+      setSearchParams(next, { replace: true })
+    }
+  }
+
   async function onCreateSpace(event: React.FormEvent) {
     event.preventDefault()
-    if (creating || !newName.trim()) return
+    if (creating || !newName.trim() || newKind === 'profile') return
     setCreating(true)
     setCreateMsg(null)
     try {
@@ -111,16 +145,29 @@ export default function Spaces() {
         p_org_id: newKind !== 'org' && newOrgId ? newOrgId : undefined,
         p_format: newKind === 'competition' ? newFormat : undefined,
       })
-      if (error) {
-        setCreateMsg({ ok: false, text: error.message })
+      if (error || !createdId) {
+        setCreateMsg({ ok: false, text: error?.message ?? 'Création impossible.' })
         return
       }
+      const idStr = String(createdId)
+      if ((newKind === 'group' || newKind === 'team') && newLogoFile && session) {
+        const up = await uploadTeamLogo(session.user.id, idStr, newLogoFile)
+        if (up.url) {
+          await updateTeamBranding({ teamId: idStr, logoUrl: up.url })
+        }
+      }
+      let joinCode: string | undefined
+      if (newKind === 'group' || newKind === 'team') {
+        const { data: row } = await supabase.from('teams').select('join_code').eq('id', idStr).maybeSingle()
+        joinCode = (row as { join_code?: string } | null)?.join_code
+      }
       const keyPrefix = newKind === 'group' ? 'team' : newKind
-      const nextKey = `${keyPrefix}:${createdId}`
+      const nextKey = `${keyPrefix}:${idStr}`
+      setCreatedResult({ id: idStr, name: newName.trim(), kind: newKind, joinCode })
       setNewName('')
       setNewCity('')
-      setCreateOpen(false)
-      setCreateMsg({ ok: true, text: 'Espace créé et activé.' })
+      setNewLogoFile(null)
+      setCreateStep(3)
       await refreshSpaces(nextKey)
     } finally {
       setCreating(false)
@@ -129,17 +176,40 @@ export default function Spaces() {
 
   if (!session) return <p className="text-ink/50">Connecte-toi pour voir tes espaces.</p>
 
+  // Accès direct par URL /groupe/:teamId ou /equipe/:teamId (ex. SN Boys) : affichage immédiat.
+  if (teamId) {
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link to="/espaces" className="btn-ghost px-3 py-1.5 text-xs">
+            ← Tous mes groupes & espaces
+          </Link>
+          <button type="button" onClick={() => navigate('/espaces?creer=1')} className="btn-ghost px-3 py-1.5 text-xs">
+            + Nouveau groupe / équipe
+          </button>
+        </div>
+        <TeamDashboard id={teamId} />
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
-          <h1 className="text-2xl font-bold">Mes espaces</h1>
-          {/* Sélecteur d'espace : une pastille par portée de rôles (docs/09). */}
+          <h1 className="text-2xl font-bold">Mes groupes, équipes & espaces</h1>
+          {/* Sélecteur d'espace : clic direct vers /groupe/:id pour les groupes et équipes. */}
           <div className="flex flex-wrap gap-2">
             {spaces.map((s) => (
               <button
                 key={s.key}
-                onClick={() => setSpaceKey(s.key)}
+                onClick={() => {
+                  if (s.type === 'team' && s.id) {
+                    navigate(`/groupe/${s.id}`)
+                  } else {
+                    setSpaceKey(s.key)
+                  }
+                }}
                 className={`min-h-[42px] rounded-full border px-4 text-sm transition ${
                   current?.key === s.key
                     ? 'border-pitch bg-pitch/20 font-semibold text-ink'
@@ -156,19 +226,13 @@ export default function Spaces() {
           <Link to="/profil" className="btn-ghost min-h-[42px] px-4 text-sm">
             Mon profil
           </Link>
-          <Link to="/recruteurs" className="btn-ghost min-h-[42px] px-4 text-sm">
-            Recruteurs
-          </Link>
           <button
             type="button"
-            onClick={() => { setCreateOpen((v) => !v); setCreateMsg(null) }}
+            onClick={() => { if (createOpen) closeCreateWizard(); else openCreateWizard() }}
             className="btn-primary min-h-[42px] px-4 text-sm"
           >
-            {createOpen ? 'Fermer' : '+ Créer un espace'}
+            {createOpen ? 'Fermer' : '+ Créer un groupe / espace'}
           </button>
-          <Link to="/inviter" className="btn-ghost min-h-[42px] px-4 text-sm">
-            Inviter
-          </Link>
         </div>
       </div>
 
@@ -179,120 +243,190 @@ export default function Spaces() {
       )}
 
       {createOpen && (
-        <form onSubmit={(event) => void onCreateSpace(event)} className="card space-y-4 border-pitch/40">
+        <div className="card space-y-4 border-pitch/40">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">Nouveau groupe, équipe, club ou tournoi</h2>
-            <div className="flex flex-wrap gap-1 rounded-xl border border-line bg-night p-1 text-xs">
-              {([
-                ['group', 'Groupe (équipes variables)', 'adhoc'],
-                ['team', 'Équipe fixe', 'fixed'],
-                ['org', 'Club / Org', 'club'],
-                ['competition', 'Championnat / Tournoi', 'tournament'],
-                ['profile', 'Profil Joueur / Arbitre', 'player'],
-              ] as const).map(([kind, label, defaultSub]) => (
-                <button
-                  key={kind}
-                  type="button"
-                  onClick={() => { setNewKind(kind); setNewSubkind(defaultSub) }}
-                  className={`rounded-lg px-3 py-1.5 font-semibold ${newKind === kind ? 'bg-pitch text-white' : 'text-ink/65'}`}
+            <h2 className="font-semibold">Assistant de création (Étape {createStep} / 3)</h2>
+            <ol className="flex gap-1.5 text-xs">
+              {(['1. Type', '2. Identité', '3. Prêt'] as const).map((lbl, idx) => (
+                <li
+                  key={lbl}
+                  className={`rounded-full border px-2.5 py-0.5 font-semibold ${
+                    createStep === idx + 1
+                      ? 'border-pitch bg-pitch/20 text-ink'
+                      : createStep > idx + 1
+                        ? 'border-ok/40 bg-ok/10 text-ok'
+                        : 'border-line text-ink/50'
+                  }`}
                 >
-                  {label}
-                </button>
+                  {lbl}
+                </li>
               ))}
+            </ol>
+          </div>
+
+          {createStep === 1 && (
+            <div className="space-y-3">
+              <p className="text-xs text-ink/70">Choisis ce que tu veux créer :</p>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {([
+                  ['group', 'adhoc', 'Groupe (équipes variables)', 'Ex. SN Boys : les équipes changent chaque semaine (5v5 à 11v11), gérées par manager/capitaine.'],
+                  ['team', 'fixed', 'Équipe fixe', 'Équipe régulière qui affronte d’autres équipes (inscrites ou adversaires externes).'],
+                  ['org', 'club', 'Club / Académie', 'Structure regroupant plusieurs équipes et un terrain domicile.'],
+                  ['competition', 'tournament', 'Championnat / Tournoi', 'Calendrier, poules, coupe et classements dédiés.'],
+                ] as const).map(([kind, defaultSub, label, desc]) => {
+                  const active = newKind === kind
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => { setNewKind(kind); setNewSubkind(defaultSub); setCreateStep(2) }}
+                      className={`rounded-2xl border p-4 text-left transition ${
+                        active ? 'border-pitch bg-pitch/15' : 'border-line bg-night/50 hover:border-pitch/50'
+                      }`}
+                    >
+                      <p className="font-semibold text-ink">{label}</p>
+                      <p className="mt-1 text-xs text-ink/65">{desc}</p>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2 text-xs">
+                <Link to="/profil" className="text-pitch underline-offset-4 hover:underline">
+                  Ou configurer mon profil Joueur / Arbitre →
+                </Link>
+                <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={closeCreateWizard}>
+                  Annuler
+                </button>
+              </div>
             </div>
-          </div>
-
-          {newKind === 'profile' ? (
-            <div className="space-y-3 rounded-xl border border-pitch/30 bg-night/70 p-4 text-sm">
-              <p className="text-ink/80">
-                Crée ta <b>fiche Joueur</b> (poste, pied fort, n° favori, visibilité recruteur opt-in) ou active ton <b>rôle d’Arbitre officiel</b> pour recevoir des désignations de match.
-              </p>
-              <Link to="/profil" className="btn-primary inline-flex px-5 text-sm">
-                Configurer mon profil Joueur / Arbitre →
-              </Link>
-            </div>
-          ) : (
-            <>
-          <p className="text-xs text-ink/65">
-            {newKind === 'group' && 'Idéal pour un groupe d’amis (ex. SN Boys) : les équipes changent à chaque match (5v5 à 11v11) et sont composées par le manager ou le capitaine.'}
-            {newKind === 'team' && 'Équipe fixe qui affronte d’autres équipes (inscrites ou adversaires externes répertoriés avec historique).'}
-            {newKind === 'org' && 'Club, académie ou école regroupant plusieurs équipes et un complexe domicile.'}
-            {newKind === 'competition' && 'Championnat ou tournoi (calendrier et classements dédiés).'}
-          </p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="label">Nom
-              <input
-                className="input mt-1"
-                required
-                minLength={2}
-                placeholder={newKind === 'group' ? 'Ex. SN Boys, Foot du Dimanche' : newKind === 'org' ? 'Ex. AS Pikine, Académie Dakar' : newKind === 'team' ? 'Ex. FC Sacré-Cœur, U19 A' : 'Ex. Tournoi Navétanes 2026'}
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-              />
-            </label>
-
-            {newKind === 'org' && (
-              <>
-                <label className="label">Type d’organisation
-                  <select className="input mt-1" value={newSubkind} onChange={(e) => setNewSubkind(e.target.value)}>
-                    <option value="club">Club</option>
-                    <option value="academy">Académie</option>
-                    <option value="school">École / Université</option>
-                    <option value="league">Ligue / District</option>
-                    <option value="federation">Fédération</option>
-                  </select>
-                </label>
-                <label className="label">Ville
-                  <input className="input mt-1" placeholder="Ex. Dakar, Thiès, Saint-Louis" value={newCity} onChange={(e) => setNewCity(e.target.value)} />
-                </label>
-              </>
-            )}
-
-            {newKind !== 'org' && myOrgs.length > 0 && (
-              <label className="label">Rattacher à une organisation (optionnel)
-                <select className="input mt-1" value={newOrgId} onChange={(e) => setNewOrgId(e.target.value)}>
-                  <option value="">Indépendant</option>
-                  {myOrgs.map((org) => (
-                    <option key={org.id!} value={org.id!}>{org.label}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            {newKind === 'competition' && (
-              <>
-                <label className="label">Formule
-                  <select className="input mt-1" value={newSubkind} onChange={(e) => setNewSubkind(e.target.value)}>
-                    <option value="tournament">Tournoi</option>
-                    <option value="league">Championnat</option>
-                    <option value="cup">Coupe</option>
-                    <option value="friendly">Amical</option>
-                  </select>
-                </label>
-                <label className="label">Format de jeu
-                  <select className="input mt-1" value={newFormat} onChange={(e) => setNewFormat(e.target.value)}>
-                    <option value="11v11">11 contre 11</option>
-                    <option value="10v10">10 contre 10</option>
-                    <option value="9v9">9 contre 9</option>
-                    <option value="8v8">8 contre 8</option>
-                    <option value="7v7">7 contre 7</option>
-                    <option value="6v6">6 contre 6</option>
-                    <option value="5v5">5 contre 5</option>
-                  </select>
-                </label>
-              </>
-            )}
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-ghost px-4 text-sm" onClick={() => setCreateOpen(false)}>Annuler</button>
-            <button type="submit" className="btn-primary px-5 text-sm" disabled={creating}>
-              {creating ? 'Création…' : 'Créer cet espace'}
-            </button>
-          </div>
-            </>
           )}
-        </form>
+
+          {createStep === 2 && (
+            <form onSubmit={(event) => void onCreateSpace(event)} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="label">Nom
+                  <input
+                    className="input mt-1"
+                    required
+                    minLength={2}
+                    placeholder={newKind === 'group' ? 'Ex. SN Boys, Foot du Dimanche' : newKind === 'org' ? 'Ex. AS Pikine, Académie Dakar' : newKind === 'team' ? 'Ex. FC Sacré-Cœur, U19 A' : 'Ex. Tournoi Navétanes 2026'}
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                  />
+                </label>
+
+                {(newKind === 'group' || newKind === 'team') && (
+                  <label className="label">Logo (optionnel, PNG/JPG/WebP)
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      className="input mt-1 text-xs"
+                      onChange={(e) => setNewLogoFile(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                )}
+
+                {newKind === 'org' && (
+                  <>
+                    <label className="label">Type d’organisation
+                      <select className="input mt-1" value={newSubkind} onChange={(e) => setNewSubkind(e.target.value)}>
+                        <option value="club">Club</option>
+                        <option value="academy">Académie</option>
+                        <option value="school">École / Université</option>
+                        <option value="league">Ligue / District</option>
+                        <option value="federation">Fédération</option>
+                      </select>
+                    </label>
+                    <label className="label">Ville
+                      <input className="input mt-1" placeholder="Ex. Dakar, Thiès, Saint-Louis" value={newCity} onChange={(e) => setNewCity(e.target.value)} />
+                    </label>
+                  </>
+                )}
+
+                {newKind !== 'org' && myOrgs.length > 0 && (
+                  <label className="label">Rattacher à un club (optionnel)
+                    <select className="input mt-1" value={newOrgId} onChange={(e) => setNewOrgId(e.target.value)}>
+                      <option value="">Indépendant</option>
+                      {myOrgs.map((org) => (
+                        <option key={org.id!} value={org.id!}>{org.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                {newKind === 'competition' && (
+                  <>
+                    <label className="label">Formule
+                      <select className="input mt-1" value={newSubkind} onChange={(e) => setNewSubkind(e.target.value)}>
+                        <option value="tournament">Tournoi</option>
+                        <option value="league">Championnat</option>
+                        <option value="cup">Coupe</option>
+                        <option value="friendly">Amical</option>
+                      </select>
+                    </label>
+                    <label className="label">Format de jeu
+                      <select className="input mt-1" value={newFormat} onChange={(e) => setNewFormat(e.target.value)}>
+                        <option value="11v11">11 contre 11</option>
+                        <option value="10v10">10 contre 10</option>
+                        <option value="9v9">9 contre 9</option>
+                        <option value="8v8">8 contre 8</option>
+                        <option value="7v7">7 contre 7</option>
+                        <option value="6v6">6 contre 6</option>
+                        <option value="5v5">5 contre 5</option>
+                      </select>
+                    </label>
+                  </>
+                )}
+              </div>
+
+              <div className="flex justify-between gap-2">
+                <button type="button" className="btn-ghost px-4 text-sm" onClick={() => setCreateStep(1)}>← Retour</button>
+                <button type="submit" className="btn-primary px-5 text-sm" disabled={creating}>
+                  {creating ? 'Création…' : 'Créer maintenant →'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {createStep === 3 && createdResult && (
+            <div className="space-y-3 rounded-xl border border-ok/40 bg-ok/10 p-4 text-sm">
+              <p className="font-bold text-ok">✓ « {createdResult.name} » est créé !</p>
+              {createdResult.joinCode && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-lg border border-pitch/40 bg-card px-3 py-1 font-mono font-bold tracking-widest">
+                    Code : {createdResult.joinCode}
+                  </span>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(`Rejoins ${createdResult.name} sur SUNU MATCH avec le code ${createdResult.joinCode} : ${window.location.origin}/demandes?code=${createdResult.joinCode}`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-ghost px-3 py-1 text-xs"
+                  >
+                    Partager sur WhatsApp
+                  </a>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  className="btn-primary px-5 text-sm"
+                  onClick={() => {
+                    const target = createdResult
+                    closeCreateWizard()
+                    if (target.kind === 'group' || target.kind === 'team') {
+                      navigate(`/groupe/${target.id}`)
+                    }
+                  }}
+                >
+                  Ouvrir {createdResult.name} →
+                </button>
+                <button type="button" className="btn-ghost px-4 text-sm" onClick={closeCreateWizard}>
+                  Fermer
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {loading || !current ? (

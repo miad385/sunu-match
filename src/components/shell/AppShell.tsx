@@ -17,7 +17,7 @@ import {
   type NavIcon, type WorkspaceId,
 } from '../../lib/workspaces'
 import { fetchInbox, inboxBadge } from '../../services/ecosystemService'
-import { scopeLabels } from '../../services/dashboardService'
+import { myTeams, scopeLabels, type ManagedTeam } from '../../services/dashboardService'
 import { NotificationBell } from '../NotificationBell'
 import { ThemeSwitch } from '../ui/ThemeSwitch'
 import { PersonaIcon } from '../ui/PersonaIcon'
@@ -144,8 +144,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const badge = useInboxBadge(Boolean(session))
   const [moreOpen, setMoreOpen] = useState(false)
   const [scopes, setScopes] = useState<Partial<Record<string, string>>>({})
+  const [quickTeams, setQuickTeams] = useState<ManagedTeam[]>([])
   const uidForScopes = session?.user.id
-  useEffect(() => { if (uidForScopes) void scopeLabels(uidForScopes).then(setScopes).catch(() => undefined) }, [uidForScopes])
+  useEffect(() => {
+    if (!uidForScopes) return
+    void scopeLabels(uidForScopes).then(setScopes).catch(() => undefined)
+    void myTeams(uidForScopes).then(setQuickTeams).catch(() => undefined)
+  }, [uidForScopes, pathname])
   const mainRef = useRef<HTMLElement>(null)
   const { main, more } = bottomNav(ws.nav)
 
@@ -165,14 +170,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         Aller au contenu
       </a>
 
-      {/* Barre latérale (≥1024 px) */}
-      <aside aria-label="Navigation de l’espace" className="sticky top-0 hidden h-dvh flex-col gap-4 border-r border-line bg-card/60 px-3 py-4 lg:flex">
+      {/* Barre latérale PC-First (≥1024 px) */}
+      <aside aria-label="Navigation de l’espace" className="sticky top-0 hidden h-dvh flex-col gap-3 border-r border-line bg-card/60 px-3 py-4 lg:flex">
         <Link to={`/e/${current === 'admin' ? 'general' : current}`} className="flex items-center gap-2 px-2 font-extrabold tracking-tight text-ink">
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-pitch text-xs font-black text-white" aria-hidden>S</span>
           SUNU&nbsp;MATCH
         </Link>
+        <Link
+          to="/match/nouveau"
+          className="btn-primary min-h-[44px] w-full justify-center gap-2 text-sm shadow-sm"
+        >
+          <Plus className="h-4 w-4" aria-hidden /> Nouveau match
+        </Link>
         <WorkspaceSwitcher current={current} available={available} scopes={scopes} />
-        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto">
+        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto pr-0.5">
           {ws.nav.map((item) => {
             const Icon = ICONS[item.icon]
             const on = isActive(item.to)
@@ -181,7 +192,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.to + item.label}
                 to={item.to}
                 aria-current={on ? 'page' : undefined}
-                className={`group flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${on ? 'bg-pitch/15 text-ink' : 'text-ink/70 hover:bg-ink/5 hover:text-ink'}`}
+                className={`group flex min-h-[42px] items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${on ? 'bg-pitch/15 text-ink' : 'text-ink/70 hover:bg-ink/5 hover:text-ink'}`}
               >
                 <Icon className={`h-[18px] w-[18px] shrink-0 ${on ? 'text-pitch' : 'text-ink/50 group-hover:text-ink/80'}`} aria-hidden />
                 <span className="truncate">{item.label}</span>
@@ -189,8 +200,52 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
             )
           })}
+
+          {/* Accès direct 1 clic aux groupes & équipes (ex. SN Boys) + Terrains */}
+          <div className="mt-3 space-y-1 border-t border-line/70 pt-3">
+            <div className="flex items-center justify-between px-3">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink/50">Mes groupes & équipes</span>
+              <Link to="/espaces?creer=1" className="text-xs font-semibold text-pitch hover:underline" title="Créer un groupe ou une équipe">+ Créer</Link>
+            </div>
+            {quickTeams.length > 0 ? (
+              quickTeams.map((t) => {
+                const target = `/groupe/${t.id}`
+                const on = pathname === target || pathname === `/equipe/${t.id}`
+                return (
+                  <Link
+                    key={t.id}
+                    to={target}
+                    aria-current={on ? 'page' : undefined}
+                    className={`flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 text-sm transition ${on ? 'bg-pitch/15 font-semibold text-ink' : 'text-ink/75 hover:bg-ink/5 hover:text-ink'}`}
+                  >
+                    {t.logo_url ? (
+                      <img src={t.logo_url} alt="" className="h-5 w-5 shrink-0 rounded-md object-cover" />
+                    ) : (
+                      <Users className={`h-4 w-4 shrink-0 ${on ? 'text-pitch' : 'text-ink/50'}`} aria-hidden />
+                    )}
+                    <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                    <span className="shrink-0 rounded-full bg-ink/10 px-1.5 py-0.5 text-[10px] text-ink/60">
+                      {t.kind === 'adhoc' ? 'Groupe' : 'Équipe'}
+                    </span>
+                  </Link>
+                )
+              })
+            ) : (
+              <Link to="/espaces?creer=1" className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 text-xs text-ink/60 hover:bg-ink/5 hover:text-ink">
+                <Plus className="h-4 w-4 text-pitch" aria-hidden /> Créer mon premier groupe
+              </Link>
+            )}
+            <Link
+              to="/complexes/nouveau"
+              aria-current={pathname === '/complexes/nouveau' ? 'page' : undefined}
+              className={`flex min-h-[40px] items-center gap-2.5 rounded-xl px-3 text-sm transition ${pathname === '/complexes/nouveau' ? 'bg-pitch/15 font-semibold text-ink' : 'text-ink/70 hover:bg-ink/5 hover:text-ink'}`}
+            >
+              <Ruler className="h-4 w-4 shrink-0 text-ink/50" aria-hidden />
+              <span className="truncate">Terrains & complexes</span>
+            </Link>
+          </div>
         </nav>
-        <div className="space-y-3 border-t border-line pt-3">
+        <div className="space-y-2 border-t border-line pt-3">
           <ThemeSwitch block />
           <button onClick={() => void signOut()} className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-3 text-xs text-ink/60 hover:bg-ink/5 hover:text-ink">
             <LogOut className="h-4 w-4" aria-hidden /> Déconnexion
@@ -199,11 +254,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="flex min-h-dvh min-w-0 flex-col">
-        {/* En-tête : téléphone et tablette (sélecteur compact), cloche partout */}
+        {/* En-tête Mobile-First : sélecteur compact, accès rapide + Match et cloche */}
         <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-night/90 px-4 py-2.5 backdrop-blur lg:justify-end lg:px-8">
           <div className="min-w-0 flex-1 lg:hidden">
             <WorkspaceSwitcher current={current} available={available} compact scopes={scopes} />
           </div>
+          <Link to="/match/nouveau" className="btn-primary min-h-[38px] px-3 py-1.5 text-xs lg:hidden">
+            <Plus className="h-3.5 w-3.5" aria-hidden /> Match
+          </Link>
           <NotificationBell userId={userId} />
         </header>
 
@@ -261,6 +319,31 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   <X className="h-5 w-5" aria-hidden />
                 </button>
               </div>
+              {/* Accès direct 1 clic aux groupes & équipes sur mobile (ex. SN Boys) */}
+              <div className="mb-3 space-y-1 border-b border-line pb-3">
+                <div className="flex items-center justify-between px-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink/55">Mes groupes & équipes</span>
+                  <Link to="/espaces?creer=1" className="text-xs font-semibold text-pitch">+ Créer</Link>
+                </div>
+                {quickTeams.map((t) => (
+                  <Link key={t.id} to={`/groupe/${t.id}`} className="flex min-h-[46px] items-center gap-3 rounded-xl px-3 text-sm font-medium text-ink hover:bg-ink/5">
+                    {t.logo_url ? (
+                      <img src={t.logo_url} alt="" className="h-6 w-6 rounded-md object-cover" />
+                    ) : (
+                      <Users className="h-5 w-5 text-pitch" aria-hidden />
+                    )}
+                    <span className="flex-1 truncate">{t.name}</span>
+                    <span className="rounded-full bg-ink/10 px-2 py-0.5 text-[11px] text-ink/60">
+                      {t.kind === 'adhoc' ? 'Groupe' : 'Équipe'}
+                    </span>
+                  </Link>
+                ))}
+                {quickTeams.length === 0 && (
+                  <Link to="/espaces?creer=1" className="flex min-h-[44px] items-center gap-3 rounded-xl px-3 text-sm text-ink/70 hover:bg-ink/5">
+                    <Plus className="h-5 w-5 text-pitch" aria-hidden /> Créer mon premier groupe
+                  </Link>
+                )}
+              </div>
               <ul className="space-y-0.5">
                 {more.map((item) => {
                   const Icon = ICONS[item.icon]
@@ -273,6 +356,16 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                     </li>
                   )
                 })}
+                <li>
+                  <Link to="/complexes/nouveau" className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 text-sm text-ink hover:bg-ink/5">
+                    <Ruler className="h-5 w-5 text-ink/55" aria-hidden /> Terrains & complexes
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/materiel" className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 text-sm text-ink hover:bg-ink/5">
+                    <Video className="h-5 w-5 text-ink/55" aria-hidden /> Guide 2–3 téléphones
+                  </Link>
+                </li>
               </ul>
               <div className="mt-4 space-y-3 border-t border-line pt-4">
                 <ThemeSwitch block />

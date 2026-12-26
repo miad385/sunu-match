@@ -25,7 +25,7 @@ const HERO: Record<WorkspaceId, Hero> = {
   general: { title: 'Ton prochain match', text: 'Filme ou importe la vidéo : l’analyse arrive après le coup de sifflet.', cta: { label: 'Nouveau match', to: '/match/nouveau', icon: Plus } },
   player: { title: 'Ta saison, match après match', text: 'Rejoins ton équipe pour retrouver tes matchs, tes clips et tes stats.', cta: { label: 'Rejoindre mon équipe', to: '/demandes?onglet=rejoindre', icon: KeyRound } },
   fan: { title: 'Ne rate plus un match', text: 'Suis l’équipe de ton enfant ou de ton quartier et reçois chaque résumé.', cta: { label: 'Suivre une équipe', to: '/demandes?onglet=rejoindre', icon: Heart } },
-  coach: { title: 'Prépare la séance avec des faits', text: 'Chaque match filmé devient des stats, une vue 2D et des clips à montrer au groupe.', cta: { label: 'Analyser un match', to: '/match/nouveau', icon: Plus } },
+  coach: { title: 'Prépare la séance avec des faits', text: 'Chaque match filmé devient des stats collectives, individuelles, xG et clips à montrer au groupe.', cta: { label: 'Analyser un match', to: '/match/nouveau', icon: Plus } },
   team_manager: { title: 'Ton équipe, bien organisée', text: 'Partage le code d’équipe, programme les matchs, désigne qui filme.', cta: { label: 'Programmer un match', to: '/match/nouveau', icon: CalendarDays } },
   club: { title: 'Toutes les équipes du club', text: 'Seniors, U17, féminines : un seul espace, chaque équipe avec son responsable.', cta: { label: 'Gérer les équipes', to: '/espaces', icon: Users } },
   organizer: { title: 'Ta compétition en ordre de marche', text: 'Inscriptions, calendrier, arbitres et résultats validés au même endroit.', cta: { label: 'Ouvrir mes compétitions', to: '/espaces', icon: Trophy } },
@@ -77,25 +77,39 @@ function MatchList({ matches }: { matches: MatchCard[] | null }) {
   )
 }
 
-/** Équipe gérée : code d'adhésion à copier ou partager sur WhatsApp. */
+/** Équipe ou groupe géré : entièrement cliquable vers /groupe/:id + code d'adhésion à partager. */
 function TeamCodeCard({ team }: { team: ManagedTeam }) {
   const [copied, setCopied] = useState(false)
   const text = teamInviteText(team.name, team.join_code, window.location.origin)
   async function copy() {
     try { await navigator.clipboard.writeText(team.join_code); setCopied(true); window.setTimeout(() => setCopied(false), 2000) } catch { /* presse-papiers refusé */ }
   }
+  const dest = `/groupe/${team.id}`
   return (
-    <li className="card space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate font-semibold text-ink">{team.name}</p>
-          <p className="text-xs text-ink/55">{team.members} membre{team.members > 1 ? 's' : ''}</p>
+    <li className="card space-y-3 transition hover:border-pitch/50">
+      <Link to={dest} className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          {team.logo_url ? (
+            <img src={team.logo_url} alt={`Logo ${team.name}`} className="h-10 w-10 shrink-0 rounded-xl border border-line object-cover" />
+          ) : (
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pitch/15 text-sm font-bold text-pitch">
+              {team.name.slice(0, 2).toUpperCase()}
+            </span>
+          )}
+          <div className="min-w-0">
+            <p className="truncate font-semibold text-ink">{team.name}</p>
+            <p className="text-xs text-ink/55">
+              {team.kind === 'adhoc' ? 'Groupe' : 'Équipe fixe'} · {team.members} membre{team.members > 1 ? 's' : ''}
+            </p>
+          </div>
         </div>
-        <Link to="/espaces" className="text-sm text-pitch underline-offset-4 hover:underline">Effectif</Link>
-      </div>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-pitch/15 px-2.5 py-1.5 text-xs font-semibold text-pitch">
+          Ouvrir <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+        </span>
+      </Link>
       {canManageTeam(team) && (
         <div className="flex items-center gap-2 rounded-xl border border-dashed border-line bg-night px-3 py-2">
-          <span className="text-xs text-ink/55">Code d’équipe</span>
+          <span className="text-xs text-ink/55">Code</span>
           <span className="flex-1 font-mono text-lg font-bold tracking-[0.25em] text-ink">{team.join_code}</span>
           <button onClick={() => void copy()} className="inline-flex h-10 w-10 items-center justify-center rounded-lg hover:bg-ink/5" aria-label="Copier le code">
             {copied ? <Check className="h-4 w-4 text-ok" aria-hidden /> : <Copy className="h-4 w-4 text-ink/60" aria-hidden />}
@@ -286,13 +300,13 @@ export default function WorkspaceHome() {
         </Section>
       )}
 
-      {['coach', 'team_manager', 'club', 'player', 'general'].includes(id) && (
-        <Section title={id === 'player' ? 'Mon équipe' : 'Mes équipes'} action={<Link to="/espaces" className="text-sm text-pitch">Gérer</Link>}>
+      {['coach', 'team_manager', 'club', 'player', 'general', 'camera'].includes(id) && (
+        <Section title={id === 'player' ? 'Mon groupe / équipe' : 'Mes groupes & équipes'} action={<Link to="/espaces?creer=1" className="text-sm font-semibold text-pitch">+ Créer</Link>}>
           {teams === null ? <div className="h-20 animate-pulse rounded-2xl bg-ink/5" aria-hidden /> : teams.length === 0 ? (
             <div className="card flex flex-wrap items-center gap-3">
-              <p className="flex-1 text-sm text-ink/65">{id === 'player' ? 'Tu n’as pas encore d’équipe.' : 'Crée ton équipe pour obtenir son code à partager.'}</p>
-              <Link to={id === 'player' ? '/demandes?onglet=rejoindre' : '/espaces'} className="btn-ghost min-h-[44px] px-4 text-sm">
-                {id === 'player' ? 'Rejoindre' : 'Créer une équipe'}
+              <p className="flex-1 text-sm text-ink/65">{id === 'player' ? 'Tu n’as pas encore rejoint de groupe ou d’équipe.' : 'Crée ton groupe ou ton équipe pour obtenir son code à partager.'}</p>
+              <Link to={id === 'player' ? '/demandes?onglet=rejoindre' : '/espaces?creer=1'} className="btn-ghost min-h-[44px] px-4 text-sm">
+                {id === 'player' ? 'Rejoindre' : 'Créer un groupe / équipe'}
               </Link>
             </div>
           ) : (

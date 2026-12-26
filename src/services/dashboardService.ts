@@ -19,6 +19,8 @@ export interface MatchCard {
 export interface ManagedTeam {
   id: string
   name: string
+  kind?: string
+  logo_url?: string | null
   join_code: string
   roles: string[]
   members: number
@@ -74,11 +76,11 @@ export async function myTeams(profileId: string): Promise<ManagedTeam[]> {
   if (!memberships.length) return []
   const ids = memberships.map((m) => m.team_id)
   const [{ data: teams }, { data: counts }] = await Promise.all([
-    supabase.from('teams').select('id, name, join_code').in('id', ids).is('deleted_at', null).order('name'),
+    supabase.from('teams').select('id, name, kind, logo_url, join_code').in('id', ids).is('deleted_at', null).order('name'),
     supabase.from('team_members').select('team_id').in('team_id', ids).eq('status', 'active'),
   ])
   const n = (id: string) => ((counts ?? []) as { team_id: string }[]).filter((c) => c.team_id === id).length
-  return ((teams ?? []) as { id: string; name: string; join_code: string }[]).map((t) => ({
+  return ((teams ?? []) as { id: string; name: string; kind?: string; logo_url?: string | null; join_code: string }[]).map((t) => ({
     ...t,
     roles: memberships.find((m) => m.team_id === t.id)?.roles ?? [],
     members: n(t.id),
