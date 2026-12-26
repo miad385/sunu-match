@@ -42,7 +42,8 @@
     "0040_birth_year_figee.sql": "43d1679786463ee0d5b0183db04930aabd4f231a7e3c290cce4803a811b1d408",
     "0041_groups_teams_opponents_10v10.sql": "f62dfb3aeed8e80ea62c2b1557ccfedca910b5762aa811e7a5652af9d83dc363",
     "0042_invitations_convocations_checkins.sql": "537036d07139fc06974ca4aec8b0a4113b680a55573992ce950f4caabb7bad49",
-    "0043_match_checkin_schedule_gps.sql": "fb2eddbb5f82369d50f17108b763919244b6173ba0fb0200094e47447534c1b5"
+    "0043_match_checkin_schedule_gps.sql": "fb2eddbb5f82369d50f17108b763919244b6173ba0fb0200094e47447534c1b5",
+    "0044_player_ratings.sql": "fb65b3f4c490e5fb1148b986b746e0e8dab946d1e89c84acf23df0295bad3303"
   },
   "tests": {
     "tests/rls-roles.spec.ts": 28,
@@ -120,7 +121,8 @@
     "tests/group-team-2a.spec.ts": 4,
     "tests/checkin-2b.spec.ts": 3,
     "tests/match-schedule-geo-2cd.spec.ts": 6,
-    "worker/tests/test_ball_realism_3a.py": 5
+    "worker/tests/test_ball_realism_3a.py": 5,
+    "tests/player-rating-lotb.spec.ts": 6
   },
-  "updated_at": "2026-12-26T10:49:57.886Z"
+  "updated_at": "2026-12-26T13:12:40.709Z"
 }

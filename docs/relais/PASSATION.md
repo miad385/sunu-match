@@ -1,5 +1,18 @@
 # PASSATION — le bâton du relais
 
+## 26/12/2026 (13 h 15) — Lot B : Dashboards Pro avec graphiques, Profil Joueur noté `/10` & Barème Super Admin (Antigravity, `main` uniquement)
+
+- **Migration `0044_player_ratings.sql`** appliquée sur `vxhxqqcsumbnazxourqe` et verrouillée (`44` migrations) :
+  - Table `rating_config` (note de base `6,0`, poids configurables, multiplicateurs par poste `GK/DEF/MID/ATT`) + colonnes `auto_rating`, `admin_rating`, `rating_source`, `rating_note` sur `player_match_stats`.
+  - RPC sécurisées Super Admin : `admin_update_rating_config`, `admin_set_player_rating` (surcharge ou retour auto, journalisé dans `audit_log`), `admin_list_match_ratings`.
+- **Moteur & Profil Joueur (`playerRating.ts`, `ratingService.ts`, `Profile.tsx`, `MyStats.tsx`)** :
+  - Calcul fiable `/10` pondéré par poste avec décomposition explicable (buts, passes déc., précision passes, duels, récupérations, volume km/90, fautes, amortissement < 20 min).
+  - `/profil` et `/mes-stats` enrichis : note moyenne `/10`, courbe SVG d’évolution des notes (`RatingTrendChart`), radar 5 axes (`PerformanceRadar`), historique des matchs notés (`Auto` vs `Validé admin` + commentaire).
+- **Dashboards modernisés par rôle (`WorkspaceHome.tsx`, `DashboardCharts.tsx`, `dashboardService.ts`)** :
+  - Bandeau **Prochain match avec compte à rebours temps réel** (check-in + coup d’envoi), tuiles KPIs, graphiques SVG (`RatingTrendChart`, `MatchGoalsBarChart`), filtres **Tous / À venir / Joués** et barre d’actions rapides.
+- **Super Admin (`Admin.tsx`, `AdminRatingsPanel.tsx`)** : réglage en direct du barème global `/10` (avec simulateur) + édition/validation manuelle des notes de chaque joueur par match dans `/admin/matchs` et `/admin/notations`.
+- **Gel respecté** : poussé **uniquement sur `main`** (`sunu-match.netlify.app`), zéro modification dans `worker/` ni sur `codex/alpha-terrain` (image GPU RunPod `08c8c14` intacte).
+
 ## 26/12/2026 (13 h) — Lot A : Assistant Nouveau Match sans doublon & Carte Satellite Plein Écran mobile (Antigravity, `main` uniquement)
 
 - **`NewMatch.tsx` & `VenueSelect.tsx`** : suppression des doublons (matériel en double, option obsolète `veo`, double saisie terrain). Parcours strict en 3 étapes : **1. Équipes & Horaires** → **2. Terrain & Format** (sélection visuelle du complexe/zone en premier avec héritage automatique `L × W`, surface et marquage repliés en réglage manuel) → **3. Captation & Visibilité**.

@@ -8,6 +8,7 @@ import { PersonaIcon } from '../components/ui/PersonaIcon'
 import type { Persona } from '../lib/onboarding'
 import RolePreview, { type PreviewCustomRole } from '../components/RolePreview'
 import { AlphaAccessPanel, GpuQueuePanel, PlatformOverview, UsersCreditsPanel } from '../components/admin/AdminPlatformPanels'
+import { AdminRatingsPanel } from '../components/admin/AdminRatingsPanel'
 import { getEnginePreference, setEnginePreference } from '../lib/cloudDispatch'
 import { deleteDraft } from '../lib/fieldDraft'
 import { launchAndTrackRunpod, openLocalStudio } from '../lib/studioLauncher'
@@ -15,16 +16,16 @@ import { supabase } from '../lib/supabase'
 import { r2UploadEnabled } from '../lib/upload-limit'
 import { useApp } from '../store'
 
-type Tab = 'overview' | 'queue' | 'matches' | 'alpha' | 'users' | 'roles' | 'audit'
+type Tab = 'overview' | 'queue' | 'matches' | 'ratings' | 'alpha' | 'users' | 'roles' | 'audit'
 
 /** Sections de la console, une URL chacune (/admin/<section>), reprises dans le menu latéral. */
 export const ADMIN_SECTIONS: Record<string, Tab> = {
-  '': 'overview', 'file-gpu': 'queue', matchs: 'matches', 'clients-alpha': 'alpha', utilisateurs: 'users', roles: 'roles', audit: 'audit',
+  '': 'overview', 'file-gpu': 'queue', matchs: 'matches', notations: 'ratings', 'clients-alpha': 'alpha', utilisateurs: 'users', roles: 'roles', audit: 'audit',
 }
 
 const SECTION_TITLE: Record<Tab, string> = {
-  overview: 'Vue d’ensemble', queue: 'File GPU et relances', matches: 'Matchs et moteur IA', alpha: 'Clients alpha',
-  users: 'Utilisateurs et crédits', roles: 'Rôles et espaces', audit: 'Sessions et journal d’audit',
+  overview: 'Vue d’ensemble', queue: 'File GPU et relances', matches: 'Matchs, moteur IA & notations', ratings: 'Système de notation joueur',
+  alpha: 'Clients alpha', users: 'Utilisateurs et crédits', roles: 'Rôles et espaces', audit: 'Sessions et journal d’audit',
 }
 type RoleScope = 'platform' | 'org' | 'competition' | 'team' | 'match'
 
@@ -627,7 +628,13 @@ export default function Admin() {
               </div>
             )}
           </section>
+
+          <AdminRatingsPanel matches={matches} />
         </div>
+      )}
+
+      {tab === 'ratings' && (
+        <AdminRatingsPanel matches={matches} />
       )}
 
       {/* ONGLET 2 : Rôles, Permissions & Création d'espaces */}

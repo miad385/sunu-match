@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Award } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { useApp } from '../store'
 import { PERSONAS, personasOf } from '../lib/onboarding'
 import { ThemeSwitch } from '../components/ui/ThemeSwitch'
+import { computePlayerRadarAxes, ratingBadgeTone } from '../lib/playerRating'
+import { loadMyPlayerMatchHistory, type RatedPlayerMatch } from '../services/ratingService'
+import { PerformanceRadar, RatingTrendChart } from '../components/charts/DashboardCharts'
 import {
   fetchMyProfile,
   isMinorBirthYear,
@@ -36,14 +40,19 @@ export default function Profile() {
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null)
   // QA-11 : une fois enregistrée, l'année de naissance est figée (migration 0040).
   const [savedBirthYear, setSavedBirthYear] = useState<number | null>(null)
+  const [matchHistory, setMatchHistory] = useState<RatedPlayerMatch[]>([])
 
   useEffect(() => {
     if (!session) return
     let active = true
     setLoading(true)
-    void fetchMyProfile(session.user.id).then((loaded) => {
+    void Promise.all([
+      fetchMyProfile(session.user.id),
+      loadMyPlayerMatchHistory(session.user.id),
+    ]).then(([loaded, rated]) => {
       if (!active) return
       setSavedBirthYear(loaded?.birth_year ?? null)
+      setMatchHistory(rated.history)
       setProfile(
         loaded ?? {
           id: session.user.id,
@@ -65,6 +74,15 @@ export default function Profile() {
     })
     return () => { active = false }
   }, [session])
+
+  const playerSummary = useMemo(() => {
+    const count = matchHistory.length
+    const avg = count > 0 ? Math.round((matchHistory.reduce((s, m) => s + m.computed.score, 0) / count) * 10) / 10 : null
+    const goals = matchHistory.reduce((s, m) => s + (m.goals ?? 0), 0)
+    const assists = matchHistory.reduce((s, m) => s + (m.assists ?? 0), 0)
+    const minutes = Math.round(matchHistory.reduce((s, m) => s + (m.minutes ?? 0), 0))
+    return { count, avg, goals, assists, minutes, radar: computePlayerRadarAxes(matchHistory) }
+  }, [matchHistory])
 
   if (!session) return <p className="text-ink/50">Connecte-toi pour gérer ton profil.</p>
   if (loading || !profile) return <p className="text-ink/50">Chargement du profil…</p>
@@ -100,6 +118,79 @@ export default function Profile() {
           </Link>
         }
       />
+
+      {/* Carte Sportive Joueur : Note moyenne /10, graphiques & derniers matchs notés */}
+      <section className="space-y-4">
+        <div className="card flex flex-wrap items-center justify-between gap-4 border-pitch/35 bg-gradient-to-br from-pitch/10 via-card to-card p-5">
+          <div className="flex items-center gap-3">
+            <span className={`inline-flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl border font-mono ${ratingBadgeTone(playerSummary.avg)}`}>
+              <span className="text-lg font-extrabold leading-none">{playerSummary.avg != null ? playerSummary.avg.toFixed(1) : '—'}</span>
+              <span className="text-[10px] opacity-75">/10</span>
+            </span>
+            <div className="min-w-0">
+              <h2 className="flex items-center gap-1.5 text-lg font-bold text-ink">
+                <Award className="h-4 w-4 text-pitch" aria-hidden />
+                {profile.display_name}
+                {profile.preferred_shirt_number ? <span className="font-mono text-sm text-pitch">#{profile.preferred_shirt_number}</span> : null}
+              </h2>
+              <p className="text-xs text-ink/65">
+                {[profile.position || 'Poste à compléter', profile.preferred_foot ? FOOT_LABELS[profile.preferred_foot] : null, profile.city].filter(Boolean).join(' · ')}
+              </p>
+            </div>
+          </div>
+          <dl className="grid grid-cols-4 gap-3 text-center">
+            <div><dt className="text-[11px] text-ink/55">Matchs</dt><dd className="text-base font-bold tabular-nums text-ink">{playerSummary.count}</dd></div>
+            <div><dt className="text-[11px] text-ink/55">Buts</dt><dd className="text-base font-bold tabular-nums text-pitch">{playerSummary.goals}</dd></div>
+            <div><dt className="text-[11px] text-ink/55">Passes D.</dt><dd className="text-base font-bold tabular-nums text-ink">{playerSummary.assists}</dd></div>
+            <div><dt className="text-[11px] text-ink/55">Minutes</dt><dd className="text-base font-bold tabular-nums text-ink">{playerSummary.minutes}</dd></div>
+          </dl>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <RatingTrendChart
+            title="Notes de match (/10)"
+            points={matchHistory.map((h) => ({
+              label: new Date(h.kickoff_at ?? h.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }),
+              score: h.computed.score,
+              manual: h.computed.source === 'manual',
+            }))}
+          />
+          <PerformanceRadar axes={playerSummary.radar} title="Radar joueur (5 axes)" />
+        </div>
+
+        {matchHistory.length > 0 && (
+          <div className="card space-y-2 p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-ink">Historique de mes matchs notés</h3>
+              <Link to="/mes-stats" className="text-xs font-semibold text-pitch">Toutes mes stats →</Link>
+            </div>
+            <ul className="divide-y divide-line/60">
+              {matchHistory.slice(0, 6).map((m) => (
+                <li key={m.lineup_id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <Link to={`/match/${m.match_id}`} className="font-semibold text-ink hover:text-pitch">
+                      {m.home} {m.score_a}–{m.score_b} {m.away}
+                    </Link>
+                    <p className="text-[11px] text-ink/55">
+                      {new Date(m.kickoff_at ?? m.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })}
+                      {' · '}{m.goals ?? 0} but · {m.assists ?? 0} pd · {m.minutes ?? 0}′
+                      {m.computed.note ? ` · « ${m.computed.note} »` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[10px] text-ink/60">
+                      {m.computed.source === 'manual' ? 'Validé admin' : 'Auto'}
+                    </span>
+                    <span className={`rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold ${ratingBadgeTone(m.computed.score)}`}>
+                      {m.computed.score.toFixed(1)}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
 
       {/* Apparence : clair, sombre ou automatique (lot 6A) */}
       <section className="card flex flex-wrap items-center justify-between gap-3">

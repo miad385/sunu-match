@@ -9,6 +9,7 @@ export interface MatchCard {
   id: string
   status: string
   kickoff_at: string | null
+  checkin_at?: string | null
   created_at: string
   score_a: number
   score_b: number
@@ -57,12 +58,30 @@ async function withTeams(rows: Omit<MatchCard, 'home' | 'away'>[]): Promise<Matc
 export async function recentMatches(limit = 5): Promise<MatchCard[]> {
   const { data } = await supabase
     .from('matches')
-    .select('id, status, kickoff_at, created_at, score_a, score_b')
+    .select('id, status, kickoff_at, checkin_at, created_at, score_a, score_b')
     .is('deleted_at', null)
     .neq('status', 'cancelled')
     .order('created_at', { ascending: false })
     .limit(limit)
   return withTeams((data ?? []) as Omit<MatchCard, 'home' | 'away'>[])
+}
+
+/** Sépare proprement les matchs à venir (triés du plus proche au plus lointain) et les matchs joués. */
+export function splitUpcomingAndPlayed(matches: MatchCard[], nowMs = Date.now()): {
+  upcoming: MatchCard[]
+  played: MatchCard[]
+} {
+  const upcoming: MatchCard[] = []
+  const played: MatchCard[] = []
+  for (const m of matches) {
+    const kickMs = m.kickoff_at ? Date.parse(m.kickoff_at) : NaN
+    const isFuture = m.status === 'draft' && Number.isFinite(kickMs) && kickMs > nowMs - 2 * 3600_000
+    if (isFuture) upcoming.push(m)
+    else played.push(m)
+  }
+  upcoming.sort((a, b) => (a.kickoff_at ?? '').localeCompare(b.kickoff_at ?? ''))
+  played.sort((a, b) => (b.kickoff_at ?? b.created_at).localeCompare(a.kickoff_at ?? a.created_at))
+  return { upcoming, played }
 }
 
 /** Équipes dont l'utilisateur est membre, avec ses rôles et le code d'adhésion. */
@@ -170,7 +189,7 @@ export interface NextAction {
 export async function nextMatch(): Promise<MatchCard | null> {
   const { data } = await supabase
     .from('matches')
-    .select('id, status, kickoff_at, created_at, score_a, score_b')
+    .select('id, status, kickoff_at, checkin_at, created_at, score_a, score_b')
     .is('deleted_at', null)
     .gt('kickoff_at', new Date(Date.now() - 2 * 3600_000).toISOString())
     .order('kickoff_at', { ascending: true })

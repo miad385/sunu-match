@@ -1,12 +1,13 @@
 /**
- * Tableau de bord d'un espace (/e/<espace>, lots 6E à 6H). Chaque rôle voit d'abord
- * son action principale, puis uniquement les blocs qui le concernent.
+ * Tableau de bord moderne par rôle (/e/<espace>).
+ * Rassemble compte à rebours du prochain match, KPIs, graphiques d'activité ou de notes,
+ * actions rapides contextuelles, groupes/équipes et matchs à venir / joués.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import {
-  ArrowRight, CalendarDays, Check, Copy, Flag, Heart, Inbox, KeyRound, Loader2, Plus, Search, Share2,
-  Smartphone, Trophy, Users, Video, X, Zap,
+  ArrowRight, Award, BarChart3, CalendarDays, Check, Clock, Copy, Flag, Heart, Inbox,
+  Loader2, MapPin, Plus, Search, Share2, Smartphone, Trophy, UserCircle2, Users, Video, X, Zap,
 } from 'lucide-react'
 import { useApp } from '../store'
 import { usePageTitle } from '../hooks/usePageTitle'
@@ -15,35 +16,44 @@ import { useWorkspace } from '../components/shell/AppShell'
 import { fetchDesignations, fetchInbox, inboxBadge, respondDesignation, type Designation } from '../services/ecosystemService'
 import {
   MATCH_STATUS, canManageTeam, followedTeams, matchesWithoutReferee, myCompetitions, myTeams, nextMatch, pickNextAction,
-  recentMatches, teamInviteText, convocationText, type CompetitionCard, type ManagedTeam, type MatchCard, type NextAction,
+  recentMatches, splitUpcomingAndPlayed, teamInviteText, convocationText,
+  type CompetitionCard, type ManagedTeam, type MatchCard, type NextAction,
 } from '../services/dashboardService'
+import { computeCountdown } from '../services/matchScheduleService'
+import { loadMyPlayerMatchHistory, type RatedPlayerMatch } from '../services/ratingService'
+import { ratingBadgeTone } from '../lib/playerRating'
+import { KpiCard, MatchGoalsBarChart, RatingTrendChart } from '../components/charts/DashboardCharts'
 
 interface Hero { title: string; text: string; cta: { label: string; to: string; icon: typeof Plus } }
 
-/** Action principale de chaque espace : une seule, clairement mise en avant. */
 const HERO: Record<WorkspaceId, Hero> = {
-  general: { title: 'Ton prochain match', text: 'Filme ou importe la vidéo : l’analyse arrive après le coup de sifflet.', cta: { label: 'Nouveau match', to: '/match/nouveau', icon: Plus } },
-  player: { title: 'Ta saison, match après match', text: 'Rejoins ton équipe pour retrouver tes matchs, tes clips et tes stats.', cta: { label: 'Rejoindre mon équipe', to: '/demandes?onglet=rejoindre', icon: KeyRound } },
-  fan: { title: 'Ne rate plus un match', text: 'Suis l’équipe de ton enfant ou de ton quartier et reçois chaque résumé.', cta: { label: 'Suivre une équipe', to: '/demandes?onglet=rejoindre', icon: Heart } },
-  coach: { title: 'Prépare la séance avec des faits', text: 'Chaque match filmé devient des stats collectives, individuelles, xG et clips à montrer au groupe.', cta: { label: 'Analyser un match', to: '/match/nouveau', icon: Plus } },
-  team_manager: { title: 'Ton équipe, bien organisée', text: 'Partage le code d’équipe, programme les matchs, désigne qui filme.', cta: { label: 'Programmer un match', to: '/match/nouveau', icon: CalendarDays } },
-  club: { title: 'Toutes les équipes du club', text: 'Seniors, U17, féminines : un seul espace, chaque équipe avec son responsable.', cta: { label: 'Gérer les équipes', to: '/espaces', icon: Users } },
+  general: { title: 'Ton prochain match', text: 'Filme ou importe la vidéo : stats collectives, individuelles, xG et notes arrivent après le coup de sifflet.', cta: { label: 'Nouveau match', to: '/match/nouveau', icon: Plus } },
+  player: { title: 'Ta saison, match après match', text: 'Suis tes notes /10, tes stats, ton profil joueur et le compte à rebours de ton prochain match.', cta: { label: 'Mon profil & notes', to: '/profil', icon: UserCircle2 } },
+  fan: { title: 'Ne rate plus un match', text: 'Suis l’équipe de ton enfant ou de ton quartier et reçois chaque résultat et résumé.', cta: { label: 'Suivre une équipe', to: '/demandes?onglet=rejoindre', icon: Heart } },
+  coach: { title: 'Prépare la séance avec des faits', text: 'Chaque match filmé devient des stats collectives, individuelles, xG et notes joueurs pour guider le groupe.', cta: { label: 'Analyser un match', to: '/match/nouveau', icon: Plus } },
+  team_manager: { title: 'Ton équipe, bien organisée', text: 'Partage le code d’équipe, programme les matchs avec check-in et compte à rebours, désigne qui filme.', cta: { label: 'Programmer un match', to: '/match/nouveau', icon: CalendarDays } },
+  club: { title: 'Toutes les équipes du club', text: 'Seniors, U17, féminines : un seul espace pour suivre matchs, effectifs et analyses.', cta: { label: 'Gérer les équipes', to: '/espaces', icon: Users } },
   organizer: { title: 'Ta compétition en ordre de marche', text: 'Inscriptions, calendrier, arbitres et résultats validés au même endroit.', cta: { label: 'Ouvrir mes compétitions', to: '/espaces', icon: Trophy } },
   referee: { title: 'Tes désignations', text: 'Accepte tes matchs, puis valide score et cartons depuis la console arbitre.', cta: { label: 'Rejoindre une organisation', to: '/demandes?onglet=rejoindre', icon: Flag } },
-  camera: { title: 'Prêt à filmer', text: 'Un téléphone suffit. Deux téléphones couvrent tout le terrain, même en 11 contre 11.', cta: { label: 'Filmer ou importer', to: '/match/nouveau', icon: Video } },
-  recruiter: { title: 'Des joueurs à découvrir', text: 'Uniquement des joueurs majeurs qui ont accepté d’être visibles.', cta: { label: 'Rechercher des joueurs', to: '/recruteurs', icon: Search } },
+  camera: { title: 'Prêt à filmer', text: '2 ou 3 téléphones synchronisés couvrent tout le terrain ; envoi automatique dès le retour en Wi-Fi.', cta: { label: 'Filmer ou importer', to: '/match/nouveau', icon: Video } },
+  recruiter: { title: 'Des joueurs à découvrir', text: 'Uniquement des joueurs majeurs qui ont accepté d’être visibles, avec stats et notes vérifiées.', cta: { label: 'Rechercher des joueurs', to: '/recruteurs', icon: Search } },
   admin: { title: 'Console', text: '', cta: { label: 'Ouvrir la console', to: '/admin', icon: ArrowRight } },
 }
 
 function when(iso: string | null): string {
   if (!iso) return 'Date à fixer'
-  return new Date(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
+  return new Date(iso).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+function shortDate(iso: string | null): string {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
 }
 
 function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="sm-enter space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-ink">{title}</h2>
         {action}
       </div>
@@ -52,23 +62,32 @@ function Section({ title, action, children }: { title: string; action?: React.Re
   )
 }
 
-function MatchList({ matches }: { matches: MatchCard[] | null }) {
+function MatchList({ matches, nowMs }: { matches: MatchCard[] | null; nowMs: number }) {
   if (matches === null) return <div className="h-24 animate-pulse rounded-2xl bg-ink/5" aria-hidden />
   if (!matches.length) {
-    return <p className="card text-sm text-ink/65">Aucun match pour l’instant. Le premier apparaîtra ici dès sa création.</p>
+    return <p className="card text-sm text-ink/65">Aucun match dans cette vue pour le moment.</p>
   }
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
       {matches.map((m) => {
         const st = MATCH_STATUS[m.status] ?? { label: m.status, tone: 'bg-ink/10 text-ink/60' }
+        const cd = m.status === 'draft' && m.kickoff_at ? computeCountdown(m.kickoff_at, nowMs) : null
         return (
           <li key={m.id}>
             <Link to={`/match/${m.id}`} className="flex min-h-[60px] items-center gap-3 px-4 py-3 transition hover:bg-ink/5">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium text-ink">{m.home} <span className="tabular-nums text-ink/60">{m.score_a}–{m.score_b}</span> {m.away}</p>
+                <p className="truncate font-medium text-ink">
+                  {m.home} <span className="tabular-nums text-ink/60">{m.score_a}–{m.score_b}</span> {m.away}
+                </p>
                 <p className="text-xs text-ink/55">{when(m.kickoff_at ?? m.created_at)}</p>
               </div>
-              <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${st.tone}`}>{st.label}</span>
+              {cd && cd.phase !== 'passed' ? (
+                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${cd.phase === 'soon' || cd.phase === 'now' ? 'bg-amber-500/20 text-warn' : 'bg-pitch/15 text-pitch'}`}>
+                  {cd.label}
+                </span>
+              ) : (
+                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${st.tone}`}>{st.label}</span>
+              )}
             </Link>
           </li>
         )
@@ -164,12 +183,11 @@ function Designations() {
   )
 }
 
-/** Conseils de captation (filmeur) : sans détail de la technologie. */
 function CameraTips() {
   const tips = [
     { icon: Smartphone, title: 'Téléphone fixe, en hauteur', text: 'Sur un trépied ou un mât, à la ligne médiane. Plus haut = plus précis.' },
-    { icon: Video, title: 'Grand-angle, paysage', text: 'Objectif 0,5× si ton téléphone l’a, 30 images/s suffisent.' },
-    { icon: Users, title: 'Deux téléphones pour un grand terrain', text: 'Un par moitié de terrain : SUNU MATCH les assemble en une seule vue.' },
+    { icon: Video, title: 'Mode paysage & écran actif', text: 'Garde l’app ouverte au premier plan, luminosité lisible, 30 images/s suffisent.' },
+    { icon: Users, title: '2 ou 3 téléphones synchronisés', text: 'Chaque téléphone couvre sa zone : SUNU MATCH les réunit automatiquement.' },
   ]
   return (
     <ul className="grid gap-2 sm:grid-cols-3">
@@ -193,20 +211,27 @@ export default function WorkspaceHome() {
   usePageTitle(ws.label)
 
   const [matches, setMatches] = useState<MatchCard[] | null>(null)
+  const [matchFilter, setMatchFilter] = useState<'all' | 'upcoming' | 'played'>('all')
   const [teams, setTeams] = useState<ManagedTeam[] | null>(null)
   const [follows, setFollows] = useState<{ id: string; name: string }[] | null>(null)
   const [comps, setComps] = useState<CompetitionCard[] | null>(null)
   const [pending, setPending] = useState(0)
   const [todo, setTodo] = useState<NextAction | null | undefined>(undefined)
   const [upcoming, setUpcoming] = useState<MatchCard | null>(null)
+  const [playerHistory, setPlayerHistory] = useState<RatedPlayerMatch[]>([])
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const uid = session?.user.id
 
   useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 30_000)
+    return () => window.clearInterval(t)
+  }, [])
+
+  useEffect(() => {
     if (!uid) return
-    void recentMatches(id === 'player' || id === 'fan' ? 4 : 5).then(setMatches)
-    // « À faire maintenant » : une seule action, calculée à partir de tout ce qui attend.
+    void recentMatches(14).then(setMatches)
     void (async () => {
-      const [inbox, next, desig, comps] = await Promise.all([
+      const [inbox, next, desig, myComps] = await Promise.all([
         fetchInbox(),
         id === 'recruiter' ? Promise.resolve(null) : nextMatch(),
         id === 'referee' ? fetchDesignations() : Promise.resolve([]),
@@ -214,15 +239,49 @@ export default function WorkspaceHome() {
       ])
       setPending(inboxBadge(inbox))
       setUpcoming(next)
-      const noRef = id === 'organizer' ? await matchesWithoutReferee(comps.map((c) => c.id)) : []
+      const noRef = id === 'organizer' ? await matchesWithoutReferee(myComps.map((c) => c.id)) : []
       setTodo(pickNextAction(id, { invitations: inbox.invitations, toReview: inbox.to_review.length, designations: desig, next, noReferee: noRef }, when))
     })()
     if (['coach', 'team_manager', 'club', 'player', 'general', 'camera'].includes(id)) void myTeams(uid).then(setTeams)
     if (id === 'fan') void followedTeams(uid).then(setFollows)
     if (id === 'organizer') void myCompetitions(uid).then(setComps)
+    if (id === 'player' || id === 'general') {
+      void loadMyPlayerMatchHistory(uid).then((res) => setPlayerHistory(res.history))
+    }
   }, [uid, id])
 
-  // Espace inconnu ou non attribué : on revient à l'espace permis.
+  const { upcoming: upcomingList, played: playedList } = useMemo(
+    () => splitUpcomingAndPlayed(matches ?? [], nowMs),
+    [matches, nowMs],
+  )
+
+  const filteredMatches = useMemo(() => {
+    if (matches === null) return null
+    if (matchFilter === 'upcoming') return upcomingList
+    if (matchFilter === 'played') return playedList
+    return matches.slice(0, 8)
+  }, [matches, matchFilter, upcomingList, playedList])
+
+  const playerAvgRating = useMemo(() => {
+    if (!playerHistory.length) return null
+    const sum = playerHistory.reduce((acc, r) => acc + r.computed.score, 0)
+    return Math.round((sum / playerHistory.length) * 10) / 10
+  }, [playerHistory])
+
+  const analyzedCount = useMemo(
+    () => (matches ?? []).filter((m) => m.status === 'ready').length,
+    [matches],
+  )
+
+  const nextKickoffCountdown = useMemo(
+    () => (upcoming?.kickoff_at ? computeCountdown(upcoming.kickoff_at, nowMs) : null),
+    [upcoming, nowMs],
+  )
+  const nextCheckinCountdown = useMemo(
+    () => (upcoming?.checkin_at ? computeCountdown(upcoming.checkin_at, nowMs) : null),
+    [upcoming, nowMs],
+  )
+
   if (space && (!isWorkspaceId(space) || !available.includes(space))) return <Navigate to={`/e/${current}`} replace />
   if (id === 'admin') return <Navigate to="/admin" replace />
 
@@ -230,8 +289,16 @@ export default function WorkspaceHome() {
   const HeroIcon = hero.cta.icon
   const firstName = (session?.user.user_metadata?.display_name as string | undefined)?.split(' ')[0]
 
+  const quickActions: { label: string; to: string; icon: typeof Plus }[] = [
+    { label: 'Nouveau match', to: '/match/nouveau', icon: Plus },
+    { label: 'Mon profil & notes', to: '/profil', icon: UserCircle2 },
+    { label: 'Mes stats', to: '/mes-stats', icon: BarChart3 },
+    { label: 'Terrains satellite', to: '/complexes/nouveau', icon: MapPin },
+    { label: 'Créer groupe / équipe', to: '/espaces?creer=1', icon: Users },
+  ]
+
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       {todo && (
         <Link to={todo.to} className="sm-enter group flex min-h-[72px] items-center gap-4 rounded-2xl border border-pitch/40 bg-pitch/10 px-4 py-3 transition hover:bg-pitch/15">
           <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pitch text-white"><Zap className="h-5 w-5" aria-hidden /></span>
@@ -243,16 +310,33 @@ export default function WorkspaceHome() {
           <ArrowRight className="h-5 w-5 shrink-0 text-ink/50 transition group-hover:translate-x-0.5" aria-hidden />
         </Link>
       )}
-      <section className="sm-enter relative overflow-hidden rounded-3xl border border-line bg-card p-5 sm:p-7">
+
+      {/* En-tête rôle + actions rapides */}
+      <section className="sm-enter relative overflow-hidden rounded-3xl border border-line bg-card p-5 sm:p-6">
         <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-pitch/15 blur-3xl" />
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-pitch">{ws.label}</p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-          {firstName ? `${firstName}, ` : ''}{hero.title.charAt(0).toLowerCase() + hero.title.slice(1)}
-        </h1>
-        <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink/70">{hero.text}</p>
-        <Link to={hero.cta.to} className="btn-primary mt-5 min-h-[48px]">
-          <HeroIcon className="h-4 w-4" aria-hidden /> {hero.cta.label}
-        </Link>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-pitch">{ws.label}</p>
+            <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+              {firstName ? `${firstName}, ` : ''}{hero.title.charAt(0).toLowerCase() + hero.title.slice(1)}
+            </h1>
+            <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-ink/70">{hero.text}</p>
+          </div>
+          <Link to={hero.cta.to} className="btn-primary min-h-[44px] shrink-0">
+            <HeroIcon className="h-4 w-4" aria-hidden /> {hero.cta.label}
+          </Link>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-1.5 border-t border-line/60 pt-3">
+          {quickActions.map(({ label, to, icon: Icon }) => (
+            <Link
+              key={to}
+              to={to}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-night/50 px-3 py-1.5 text-xs font-medium text-ink/80 transition hover:border-pitch/50 hover:text-ink"
+            >
+              <Icon className="h-3.5 w-3.5 text-pitch" aria-hidden /> {label}
+            </Link>
+          ))}
+        </div>
       </section>
 
       {pending > 0 && todo?.kind !== 'invitation' && todo?.kind !== 'review' && (
@@ -263,23 +347,143 @@ export default function WorkspaceHome() {
         </Link>
       )}
 
-      {(id === 'team_manager' || id === 'coach') && upcoming && (
-        <Section title="Prochain match">
-          <div className="card flex flex-wrap items-center gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold text-ink">{upcoming.home} – {upcoming.away}</p>
-              <p className="text-sm text-ink/60">{when(upcoming.kickoff_at)}</p>
+      {/* Carte Prochain match avec compte à rebours temps réel */}
+      {upcoming && id !== 'recruiter' && (
+        <section className="sm-enter rounded-2xl border border-pitch/40 bg-gradient-to-br from-pitch/15 via-card to-card p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-pitch px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                  <Clock className="h-3 w-3" aria-hidden /> Prochain match
+                </span>
+                {nextKickoffCountdown && (
+                  <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-bold text-warn">
+                    Coup d’envoi : {nextKickoffCountdown.label}
+                  </span>
+                )}
+                {nextCheckinCountdown && nextCheckinCountdown.phase !== 'passed' && (
+                  <span className="rounded-full bg-ink/10 px-2.5 py-0.5 text-xs font-medium text-ink/80">
+                    Check-in : {nextCheckinCountdown.label}
+                  </span>
+                )}
+              </div>
+              <p className="text-lg font-bold text-ink">{upcoming.home} – {upcoming.away}</p>
+              <p className="text-xs text-ink/65">{when(upcoming.kickoff_at)}</p>
             </div>
-            <a href={`https://wa.me/?text=${encodeURIComponent(convocationText(upcoming, window.location.origin, upcoming.id))}`} target="_blank" rel="noreferrer" className="btn-primary min-h-[44px] px-4 text-sm">
-              <Share2 className="h-4 w-4" aria-hidden /> Convoquer sur WhatsApp
-            </a>
-            <Link to={`/match/${upcoming.id}`} className="btn-ghost min-h-[44px] px-4 text-sm">Fiche du match</Link>
+            <div className="flex flex-wrap gap-2">
+              <Link to={`/match/${upcoming.id}`} className="btn-primary min-h-[40px] px-4 text-xs">
+                Fiche & check-in
+              </Link>
+              <Link to={`/match/${upcoming.id}/filmer`} className="btn-ghost min-h-[40px] px-3 text-xs">
+                <Video className="h-3.5 w-3.5" aria-hidden /> Filmer
+              </Link>
+              {(id === 'team_manager' || id === 'coach' || id === 'general') && (
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(convocationText(upcoming, window.location.origin, upcoming.id))}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-ghost min-h-[40px] px-3 text-xs"
+                >
+                  <Share2 className="h-3.5 w-3.5" aria-hidden /> Convoquer
+                </a>
+              )}
+            </div>
           </div>
-        </Section>
+        </section>
+      )}
+
+      {/* Bandeau KPIs chiffrés */}
+      {id !== 'recruiter' && (
+        <div className="sm-enter grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <KpiCard
+            label="Matchs à venir"
+            value={upcomingList.length}
+            hint={upcoming ? shortDate(upcoming.kickoff_at) : 'Aucun programmé'}
+            icon={<CalendarDays className="h-4 w-4" aria-hidden />}
+          />
+          <KpiCard
+            label="Matchs joués"
+            value={playedList.length}
+            hint={`${analyzedCount} analysé${analyzedCount > 1 ? 's' : ''} IA`}
+            icon={<BarChart3 className="h-4 w-4" aria-hidden />}
+          />
+          {id === 'player' ? (
+            <KpiCard
+              label="Note moyenne"
+              value={playerAvgRating != null ? `${playerAvgRating.toFixed(1)}/10` : '—'}
+              hint={playerHistory.length ? `Sur ${playerHistory.length} match${playerHistory.length > 1 ? 's' : ''}` : 'Aucun match noté'}
+              accent={playerAvgRating != null && playerAvgRating >= 7 ? 'text-pitch' : 'text-ink'}
+              icon={<Award className="h-4 w-4" aria-hidden />}
+            />
+          ) : (
+            <KpiCard
+              label="Groupes & équipes"
+              value={teams?.length ?? 0}
+              hint={teams?.[0]?.name ?? 'Aucun espace'}
+              icon={<Users className="h-4 w-4" aria-hidden />}
+            />
+          )}
+          <KpiCard
+            label={id === 'player' ? 'Buts + Passes déc.' : 'Taux analysés IA'}
+            value={
+              id === 'player'
+                ? playerHistory.reduce((s, r) => s + (r.goals ?? 0) + (r.assists ?? 0), 0)
+                : playedList.length > 0
+                  ? `${Math.round((analyzedCount / Math.max(1, playedList.length)) * 100)} %`
+                  : '—'
+            }
+            hint={id === 'player' ? 'Saison en cours' : 'Rapports complets prêts'}
+            icon={<Trophy className="h-4 w-4" aria-hidden />}
+          />
+        </div>
+      )}
+
+      {/* Graphiques analytiques par rôle */}
+      {id !== 'recruiter' && (
+        <div className="sm-enter grid gap-4 lg:grid-cols-2">
+          {id === 'player' || playerHistory.length > 0 ? (
+            <RatingTrendChart
+              title="Ma progression — Notes /10"
+              points={playerHistory.map((h) => ({
+                label: shortDate(h.kickoff_at ?? h.created_at),
+                score: h.computed.score,
+                manual: h.computed.source === 'manual',
+              }))}
+            />
+          ) : null}
+          <MatchGoalsBarChart
+            title="Derniers matchs joués (buts Éq. A vs Éq. B)"
+            matches={playedList.slice(0, 7).map((m) => ({
+              label: shortDate(m.kickoff_at ?? m.created_at),
+              scoreA: m.score_a ?? 0,
+              scoreB: m.score_b ?? 0,
+              analyzed: m.status === 'ready',
+            }))}
+          />
+          {id === 'player' && playerHistory.length > 0 && (
+            <div className="card space-y-2 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-semibold text-ink">Mes dernières notes</p>
+                <Link to="/profil" className="text-xs font-semibold text-pitch">Profil complet →</Link>
+              </div>
+              <ul className="divide-y divide-line/60 text-xs">
+                {playerHistory.slice(0, 4).map((h) => (
+                  <li key={h.lineup_id} className="flex items-center justify-between gap-2 py-2">
+                    <Link to={`/match/${h.match_id}`} className="min-w-0 flex-1 truncate font-medium text-ink hover:text-pitch">
+                      {h.home} {h.score_a}–{h.score_b} {h.away}
+                    </Link>
+                    <span className={`shrink-0 rounded-full border px-2 py-0.5 font-mono font-bold ${ratingBadgeTone(h.computed.score)}`}>
+                      {h.computed.score.toFixed(1)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
 
       {id === 'referee' && <Section title="Matchs à arbitrer"><Designations /></Section>}
-
       {id === 'camera' && <Section title="Avant de filmer"><CameraTips /></Section>}
 
       {id === 'organizer' && (
@@ -328,15 +532,38 @@ export default function WorkspaceHome() {
       )}
 
       {id !== 'recruiter' && (
-        <Section title={id === 'referee' ? 'Derniers matchs' : 'Derniers matchs'} action={<Link to="/matchs" className="text-sm text-pitch">Tous les matchs</Link>}>
-          <MatchList matches={matches} />
+        <Section
+          title="Matchs"
+          action={
+            <div className="flex items-center gap-1.5">
+              {([
+                ['all', 'Tous'],
+                ['upcoming', `À venir (${upcomingList.length})`],
+                ['played', `Joués (${playedList.length})`],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setMatchFilter(key)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    matchFilter === key ? 'bg-pitch text-white' : 'bg-ink/5 text-ink/70 hover:text-ink'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              <Link to="/matchs" className="ml-1 text-xs font-semibold text-pitch">Voir tout</Link>
+            </div>
+          }
+        >
+          <MatchList matches={filteredMatches} nowMs={nowMs} />
         </Section>
       )}
 
       {id === 'recruiter' && (
         <Section title="Comment ça marche">
           <ul className="grid gap-2 sm:grid-cols-3">
-            {['Filtre par poste, âge et ville.', 'Regarde les clips et stats validés.', 'Contacte via le joueur ou son club.'].map((t, i) => (
+            {['Filtre par poste, âge et ville.', 'Regarde les clips, stats et notes /10 validés.', 'Contacte via le joueur ou son club.'].map((t, i) => (
               <li key={t} className="card text-sm text-ink/75"><span className="mb-1 block text-xs font-bold text-pitch">0{i + 1}</span>{t}</li>
             ))}
           </ul>
