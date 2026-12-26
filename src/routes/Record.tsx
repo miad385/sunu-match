@@ -128,6 +128,8 @@ export default function Record() {
   const [aboutToStart, setAboutToStart] = useState(false)
   const [iosTrial, setIosTrial] = useState(false)
   const previewStream = useRef<MediaStream | null>(null)
+  /** Flux en cours d’enregistrement, à rebrancher quand l’écran de captation remplace l’aperçu. */
+  const liveStream = useRef<MediaStream | null>(null)
   const [previewing, setPreviewing] = useState(false)
   const [viewFiles, setViewFiles] = useState<Record<string, string>>({})
   const [online, setOnline] = useState(navigator.onLine)
@@ -166,6 +168,15 @@ export default function Record() {
     }, 1000)
     return () => window.clearInterval(timer)
   }, [refresh, state])
+
+  // L’écran de captation a son propre lecteur : on lui rend l’image, sinon il reste noir.
+  useEffect(() => {
+    const video = videoRef.current
+    const stream = liveStream.current
+    if (state !== 'recording' || !video || !stream || video.srcObject === stream) return
+    video.srcObject = stream
+    void video.play().catch(() => undefined)
+  }, [state])
 
   // Empêche la mise en veille pendant le cadrage, la captation ou l’envoi Wi-Fi.
   useEffect(() => {
@@ -288,7 +299,6 @@ export default function Record() {
     if (!owner || working) return
     setWorking(true)
     setError('')
-    setStep(4)
     try {
       void navigator.storage?.persist?.().catch(() => undefined)
       stopPreview()
@@ -308,7 +318,10 @@ export default function Record() {
         videoBitsPerSecond: phones > 1 ? 6_000_000 : undefined,
         onStateChange: (nextState) => {
           setState(nextState)
-          if (nextState === 'recording') sensors.current?.start()
+          if (nextState !== 'recording') return
+          // Pas avant : quitter l’étape 3 plus tôt couperait la liaison pendant le compte à rebours.
+          setStep(4)
+          sensors.current?.start()
         },
         onError: (err) => {
           setError(`${err.message} Les segments déjà enregistrés sont conservés.`)
@@ -324,6 +337,7 @@ export default function Record() {
       recorderRef.current = recorder
       await recorder.start({
         onReady: (stream) => {
+          liveStream.current = stream
           if (videoRef.current) {
             videoRef.current.srcObject = stream
             void videoRef.current.play().catch(() => undefined)
@@ -350,6 +364,7 @@ export default function Record() {
     try {
       await recorderRef.current?.stop(false)
       recorderRef.current = null
+      liveStream.current = null
       if (videoRef.current) videoRef.current.srcObject = null
       setState('stopped')
     } finally { setWorking(false) }
@@ -379,6 +394,7 @@ export default function Record() {
     try {
       await recorderRef.current?.stop(false)
       recorderRef.current = null
+      liveStream.current = null
       if (videoRef.current) videoRef.current.srcObject = null
       if (current.current) await finish(current.current)
     } catch (err) { setError((err as Error).message) }
@@ -760,7 +776,7 @@ export default function Record() {
                   : 'Place ton téléphone en paysage, stable, puis démarre quand tu es prêt.'}
               </p>
             </div>
-            <button type="button" onClick={() => { stopPreview(); setStep(phones > 1 ? 2 : 1) }} className="btn-ghost px-3 py-1.5 text-xs">
+            <button type="button" disabled={working} onClick={() => { stopPreview(); setStep(phones > 1 ? 2 : 1) }} className="btn-ghost px-3 py-1.5 text-xs">
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Retour
             </button>
           </div>
@@ -783,7 +799,7 @@ export default function Record() {
                 <video ref={videoRef} muted playsInline className="aspect-video w-full" />
                 {previewing && <FramingOverlay phones={phones} slot={slot || 1} />}
                 {aboutToStart && (
-                  <p role="status" className="absolute inset-0 flex items-center justify-center bg-black/70 text-lg font-bold text-white">
+                  <p role="status" className="absolute inset-0 flex items-center justify-center bg-black/70 px-4 text-center text-lg font-bold text-white">
                     Départ synchronisé dans un instant…
                   </p>
                 )}
@@ -803,7 +819,7 @@ export default function Record() {
                   phones={phones}
                   slot={slot}
                   videoRef={videoRef}
-                  active={previewing}
+                  active={previewing || working}
                   recording={false}
                   onStart={(at) => void start(at)}
                   onStop={() => { if (recorderRef.current) void stop() }}

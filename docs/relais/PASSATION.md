@@ -1,5 +1,15 @@
 # PASSATION — le bâton du relais
 
+## 26/12/2026 (après-midi) — Contrôle avant le match SN Boys / DSC (Claude)
+
+- **Vérifié** : image RunPod construite et active sur `08c8c14` (26/12, 11 h 00 UTC), aucune tâche en attente ; Netlify production sur `08c8c14` ; migrations 0040–0043 présentes ; `dispatch-runpod` v18 inchangée. Web : 220 tests passés.
+- **Corrigé sur la branche `fix/captation-apercu-depart`** (`Record.tsx`, à fusionner dans `main` après accord de Miad) :
+  - l’image était noire sur tous les téléphones pendant l’enregistrement (la vidéo, elle, était bien enregistrée) : le lecteur de l’étape 4 ne recevait pas le flux ;
+  - pendant le compte à rebours, l’écran passait trop tôt à l’étape 4 : « Prêt pour une nouvelle captation » s’affichait, la liaison était coupée et le second envoi de l’ordre de départ était perdu.
+  - Contrôle : 3 navigateurs simulés, horloges décalées, départs à moins de 0,04 s, image visible partout.
+- **Reste** : CI `worker` rouge sur 2 règles de style (`PLR1730`, `studio/analysis.py` lignes 991 et 995). À corriger **après** le match : toucher `worker/` reconstruit l’image GPU.
+- **Non prouvé** : match réel à 2 ou 3 téléphones, qualité des tirs/passes du lot 3A sur une vraie vidéo.
+
 ## 26/12/2026 (après-midi) — Lots 2C, 2D & 3A : Sélecteur comptes joueurs, Check-in & Countdown, Carte satellite 4 coins & Suivi ballon réaliste (Antigravity)
 
 - **Lot 2C — Composition par comptes, Check-in, Compte à rebours & Édition avant captation (`0043_match_checkin_schedule_gps.sql` appliquée et verrouillée `43`)** :
